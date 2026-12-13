@@ -45,23 +45,27 @@ export function findJobModel(models: ModelRuntime, ref: string): JobModel | unde
   return rest;
 }
 
-/** 一次转发请求结束时（成功或失败）上游报告的用量，交给调用方按任务累计。 */
-export type UsageSink = (usage: Usage) => void;
+/**
+ * 一个有效的任务令牌对应的内容。`session` 作为 pi 的 `sessionId` 发给上游，同一个 Bot 的同一个会话每次请求都相同：
+ * 上游用它做路由和提示词缓存，opencode 没有它会直接拒绝请求。`onUsage` 在一次请求结束时（成功或失败）
+ * 收到上游报告的用量，由调用方按任务累计。
+ */
+export type StreamGrant = { session: string; onUsage: (usage: Usage) => void };
 
 /**
  * 生成 `POST /api/stream` 的处理函数。
- * @param authorize 用任务令牌查出这次请求记用量的位置；令牌无效或任务已结束时返回 `undefined`，响应 401
+ * @param authorize 用任务令牌查出这次请求属于哪个会话、用量记在哪；令牌无效或任务已结束时返回 `undefined`，响应 401
  * @returns 收 `Request` 返回 `Response` 的函数。请求体不对响应 400；上游的失败作为流里的 `error` 事件返回。
  *   客户端断开时取消上游请求。
  */
 export function streamHandler(
   models: ModelRuntime,
-  authorize: (token: string) => UsageSink | undefined,
+  authorize: (token: string) => StreamGrant | undefined,
 ): (req: Request) => Promise<Response> {
   return async (req) => {
     const token = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
-    const onUsage = authorize(token);
-    if (!onUsage) return Response.json({ error: "任务令牌无效或任务已结束" }, { status: 401 });
+    const grant = authorize(token);
+    if (!grant) return Response.json({ error: "任务令牌无效或任务已结束" }, { status: 401 });
 
     const body = await req.json().catch(() => undefined);
     const ref = body?.model;
@@ -84,7 +88,11 @@ export function streamHandler(
     const context: Context = { messages: body.context.messages };
     let events: AsyncIterator<AssistantMessageEvent>;
     try {
-      const options = { ...pickOptions(body.options), signal: abort.signal };
+      const options = {
+        ...pickOptions(body.options),
+        sessionId: grant.session,
+        signal: abort.signal,
+      };
       events = models.streamSimple(model, context, options)[Symbol.asyncIterator]();
     } catch (error) {
       // 没有凭证时 pi 同步抛错，这时还没开始写流，可以直接返回错误状态码。
@@ -97,8 +105,8 @@ export function streamHandler(
         const next = await events.next();
         if (next.done) return controller.close();
         const event = next.value;
-        if (event.type === "done") onUsage(event.message.usage);
-        if (event.type === "error") onUsage(event.error.usage);
+        if (event.type === "done") grant.onUsage(event.message.usage);
+        if (event.type === "error") grant.onUsage(event.error.usage);
         const out = toProxyEvent(event);
         if (out) controller.enqueue(encoder.encode(`data: ${JSON.stringify(out)}\n\n`));
       },
@@ -112,7 +120,7 @@ export function streamHandler(
   };
 }
 
-// 只转发影响生成结果的选项。headers、metadata 这类会原样发给上游的字段不收。
+// 只转发影响生成结果的选项。headers、metadata 这类会原样发给上游的字段不收；sessionId 由 server 按任务定，也不收。
 function pickOptions(options: unknown): SimpleStreamOptions {
   if (typeof options !== "object" || options === null) return {};
   const o = options as Record<string, unknown>;
@@ -122,7 +130,6 @@ function pickOptions(options: unknown): SimpleStreamOptions {
     "maxTokens",
     "reasoning",
     "cacheRetention",
-    "sessionId",
     "thinkingBudgets",
     "maxRetryDelayMs",
   ] as const;

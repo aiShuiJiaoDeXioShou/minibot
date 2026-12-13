@@ -13,7 +13,7 @@ async function setup() {
   models.registerNativeProvider(faux.provider);
   const usages: Usage[] = [];
   const handle = streamHandler(models, (token) =>
-    token === "ok" ? (u) => usages.push(u) : undefined,
+    token === "ok" ? { session: "s1", onUsage: (u) => usages.push(u) } : undefined,
   );
   return { models, faux, usages, handle };
 }

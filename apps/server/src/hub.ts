@@ -5,7 +5,7 @@
  * 任务状态目前只在内存里，server 重启后丢失；接上数据库后改为 `done` 时写 `runs` 和 `messages` 表。
  * 事件按 `seq` 去重：runner 重连后会补发 server 没确认的部分，重复的直接丢掉。
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
   type Hello,
@@ -19,7 +19,7 @@ import {
   parseRunnerMessage,
 } from "@minibot/protocol";
 import type { WebSocket } from "ws";
-import type { UsageSink } from "./llm.ts";
+import type { StreamGrant } from "./llm.ts";
 
 // Bot 回复里的一段：文字，或一次工具调用（`ok` 和 `output` 在工具结束后才有）。
 type Part =
@@ -183,14 +183,21 @@ export function createHub(
     job: (id: string): JobState | undefined => jobs.get(id),
 
     /** 给 `/api/stream` 用：执行中任务的令牌才有效，用量累加到这个任务上。 */
-    authorize(token: string): UsageSink | undefined {
+    authorize(token: string): StreamGrant | undefined {
       const job = tokens.get(token);
       if (!job) return undefined;
-      return (u: Usage) => {
-        job.usage.input += u.input;
-        job.usage.output += u.output;
-        job.usage.cacheRead += u.cacheRead;
-        job.usage.cacheWrite += u.cacheWrite;
+      return {
+        // Bot 和会话的 id 长度不固定，取定长的哈希；同一个 Bot 的同一个会话得到同一个值。
+        session: createHash("sha256")
+          .update(`${job.botId}\n${job.sessionId}`)
+          .digest("hex")
+          .slice(0, 32),
+        onUsage(u: Usage) {
+          job.usage.input += u.input;
+          job.usage.output += u.output;
+          job.usage.cacheRead += u.cacheRead;
+          job.usage.cacheWrite += u.cacheWrite;
+        },
       };
     },
   };

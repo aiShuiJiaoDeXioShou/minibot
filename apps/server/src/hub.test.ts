@@ -118,3 +118,15 @@ test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失�
 test("机器不在线时不创建任务", () => {
   assert.equal(createHub("k").startJob(input), undefined);
 });
+
+test("同一个 Bot 的同一个会话，每个任务给上游的会话标识相同；换了会话或 Bot 就不同", () => {
+  const hub = createHub("k");
+  connect(hub);
+  const session = (over: Partial<typeof input>) =>
+    hub.authorize(hub.job(hub.startJob({ ...input, ...over })!)!.token)!.session;
+  const first = session({});
+  assert.match(first, /^[0-9a-f]{32}$/);
+  assert.equal(session({}), first);
+  assert.notEqual(session({ sessionId: "t2" }), first);
+  assert.notEqual(session({ bot: { ...input.bot, id: "b2" } }), first);
+});

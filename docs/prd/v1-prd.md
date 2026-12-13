@@ -37,6 +37,7 @@
 | 2026-12-13 | 对齐 GrokBot、OpenBot、Orca 的对话结构：Bot 自己的对话是一条长对话，没有线程，也没有「新话题」，靠自动压缩撑住；例行任务每次触发仍单独开线程、用全新的上下文；群聊保留线程。新增 **Bot 记忆**：每个 Bot 一份 `bots/<botId>/memory.md`，Bot 自己维护，每次任务放进提示词，有变化时同步到 server |
 | 2026-12-13 | 读了 DS Bot、OpenBot、Orca 三家的文档后，对话结构按它们共同的做法定下来：**整个产品不再有线程**。群聊是一条消息流，每个 Bot 在每个群聊里有一段自己的连续上下文，和它自己的对话分开；群聊里仍然必须 @ 才有 Bot 回答，「群聊负责人」排到 P1（C-10）；例行任务每次触发用全新的会话，开头带一份交接，结果发回目标对话（R-5）；重开 Bot 的对话排到 P1（C-11）；Bot 记忆补两条规则：只记事实，不记密钥（K-3）。协议里的线程 id 改叫会话 id，`messages` 表去掉 `thread_id` |
 | 2026-12-13 | web 加设计稿：按 DESIGN.md 做出全部 P0 页面的界面（`apps/web/src/views/`）和可爱的 Bot 头像；`/design` 用假数据和模拟的 Bot 执行把它们跑起来，正式页面以后直接用同一套界面。拷入 shadcn/ui 的 button、badge、card、dialog、alert-dialog、input、select、switch、sheet，加了它们的依赖（6.1 节） |
+| 2026-12-14 | 用真实模型跑通了模型转发（opencode-go 的 `deepseek-v4.1-flash`），调试模型从 DeepSeek 官方接口改成它。server 转发时自己给上游带会话标识（pi 的 `sessionId`，由 Bot 和会话的 id 算出），不收 runner 传来的：opencode 没有它会拒绝请求，其他上游用它做提示词缓存。`pnpm dev:server` 读仓库根目录的 `.env` |
 
 ## 1. 定位与目标
 
@@ -290,7 +291,7 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 | 用途 | 做法 |
 |---|---|
 | 包管理 | pnpm workspace。每个包只能引用自己声明的依赖 |
-| 开发时运行 TypeScript | Node 直接运行 `.ts`（`node --watch apps/cli/src/cli.ts server`），不用 tsx |
+| 开发时运行 TypeScript | Node 直接运行 `.ts`（`node --env-file-if-exists=.env --watch apps/cli/src/cli.ts server`），不用 tsx |
 | 构建 | `vite build` 构建 web，`tsdown` 把其余代码打成 `apps/cli/dist/`；`bun build --compile` 按平台编译 runner 的可执行文件 |
 | 格式化 | oxfmt（`docs/` 和 `DESIGN.md` 不参与） |
 | lint | oxlint。另有一条规则禁止用相对路径引用别的包，三条自己写的规则检查注释：只用中文、每个文件开头有模块注释、每个导出有 JSDoc；还有一条禁止在图标组件以外写 `<svg>` |
@@ -308,7 +309,7 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 - 主机上的 runner 由 server 拉起：`minibot server` 开始监听后，用 Node 启动 `runner` 子进程，连 `127.0.0.1`，带上加入密钥和机器名「主机」。除了启动方式和运行时，它和其他机器上的 runner 没有区别。
 - 内核是 `pi-agent-core` 的 `Agent`：模型与工具之间的循环、插话（`steer`）、停止（`abort`）、工具调用前后的钩子都用它的。收到 `job` 就立即开始，不排队；每个任务一个 `Agent` 实例，多个任务在同一个进程里并发。
 - 模型请求不从机器直接发出，用 `pi-agent-core` 自带的 `streamProxy`：它把模型、请求上下文和选项用 HTTP 发给 server 的 `/api/stream`，再把 server 流回来的事件还原成 pi 的事件。请求带的令牌是 server 在 `job` 里下发的任务令牌，机器上没有任何模型凭证。
-- server 端（`apps/server/src/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
+- server 端（`apps/server/src/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
 - 网页登录也在 `apps/server/src/llm.ts`：调用 `ModelRuntime.login(provider, 类型, interaction)`，其中 `interaction.prompt`（文本、密钥、选项）和 `interaction.notify`（授权链接、设备码、提示信息）经 WebSocket 转给发起登录的那个浏览器，用户的回答再传回来；关闭弹窗即取消。API key 就是一次密钥输入。
 - 工具自己实现（`tools.ts`）：`bash`、`read`、`write`、`edit`，以 runner 的系统用户身份直接操作本机；另有 `routine`（创建、查看、修改、删除），Bot 调用时 runner 发 `call` 消息请 server 执行，把结果作为工具结果交还给模型，server 只允许 Bot 操作自己名下的例行任务。
 - 会话自己存盘（`sessions.ts`）：每个会话一个文件，`~/.minibot/bots/<botId>/sessions/<会话 id>.jsonl`，每条消息和工具调用追加一行；会话 id 相同的下一个任务读回它继续。它同时就是完整工作日志。会话 id 由 server 在 `job` 里给，runner 不关心它的含义：成员发消息或 @ 触发的任务用对话的 id，所以每个 Bot 在每个对话里固定是一个文件；例行任务每次触发用一个新的 id（R-5）。
@@ -379,10 +380,10 @@ running → succeeded | failed | cancelled
 | 里程碑 | 交付 | 完成标志 |
 |---|---|---|
 | M0 技术验证 | **模型转发**（runner 的 `streamProxy` ↔ server 的 `/api/stream`，含一次账号登录的 provider）；runner 用 `pi-agent-core`：执行任务、流式事件、插话、停止；自己写的四个工具、会话存盘与同一会话续接、上下文压缩、操作日志、`routine` 工具；**同一进程并发多个任务**；**用 Bun 编译成可执行文件，在 Linux x64 和 arm64 上跑通同样的动作并记录内存**，同一份代码用 Node 也能跑 | 命令行连一个只有 `/api/stream` 和任务下发的最小 server，两个 Bot 同时跑通全部动作，机器上不放任何模型凭证，也没有装 Node |
-| M1 对话闭环 | server（含自动拉起的主机 Bot）、Bot 页（对话与设置）、群聊、机器页、流式显示、在网页里接入模型（API key 与账号登录） | 在网页里接入 DeepSeek 后，@ 两台机器上的三个 Bot，各自完成一个真实任务 |
+| M1 对话闭环 | server（含自动拉起的主机 Bot）、Bot 页（对话与设置）、群聊、机器页、流式显示、在网页里接入模型（API key 与账号登录） | 在网页里接入 opencode-go 后，@ 两台机器上的三个 Bot，各自完成一个真实任务 |
 | M2 触发与发布 | 例行任务（`routine` 工具、定时与 webhook 触发、Bot 页里的例行任务标签）、团队记忆、台账同步、`--install-service`、部署文档、发布 npm 包和各平台的 runner 可执行文件 | 第 1 节成功标准 1、2 达成，交付种子团队 |
 
-开发、调试和验收统一用 DeepSeek（pi 的 `deepseek` provider）。
+开发、调试和验收统一用 opencode-go 里的 DeepSeek V4.1 Flash（pi 的 `opencode-go/deepseek-v4.1-flash`）。开发时把 key 写进仓库根目录的 `.env`（`OPENCODE_API_KEY=…`，不提交），`pnpm dev:server` 会读它。
 
 ## 8. 风险
 
@@ -393,7 +394,7 @@ running → succeeded | failed | cancelled
 | webhook 被高频调用 | 每次调用都开始一个任务，消耗 token，任务大量并发 | v1 不限流，由调用方控制频率；Bot 页里显示上次触发时间和累计次数 |
 | server 没有公网地址 | 外部服务（GitHub、云上的监控）调不到 webhook；不在同一个网络里的机器连不上 server | 需要这两样时，把 server 放在有公网地址的机器上；只在办公室里用不受影响 |
 | 模型目录随 pi 的版本固定 | pi 版本固定在 1.9.1，目录就是这个版本自带的；之后新出的模型选不到 | 升级 pi 时更新；急用时在 server 的 `models.json` 里当作自定义 provider 填 |
-| 模型转发还没实际跑过 | 客户端用的是 pi 自带的 `streamProxy`，是 pi 支持的用法；server 端的 `/api/stream` 要自己按它的格式实现，账号登录的 provider 经它转发是否正常还不知道 | M0 第一项就验证 |
+| 账号登录的 provider 经转发还没跑过 | 用 API key 的 provider 已经跑通（opencode-go 的 `deepseek-v4.1-flash`：工具调用、同一会话续接、用量统计都正常）。账号登录这类特殊鉴权由 server 上的 pi 处理，经 `/api/stream` 转发是否正常还不知道 | M1 做网页登录时用一个账号登录的 provider 验证 |
 | runner 跑在 Bun 上还没验证 | 只测过加载和空闲时的内存，没跑过真实任务和长时间运行；Linux、arm64 上的表现未知 | 代码只用 Node 的接口，Bun 上有问题时用 Node 运行同一份代码（D-5 的 npm 方式）；M0 在目标平台上实测 |
 | 工具和上下文压缩是自己写的 | 不如完整的 pi 成熟：长输出的处理、编辑时的容错、压缩后丢信息，都要自己打磨 | 参照 pi 的实现；种子期收集出问题的任务 |
 | 账号登录的跳转到不了 server | 浏览器和 server 不在同一台机器时，要多一步把跳转后的地址粘贴回来 | 网页上给出明确提示；用设备码登录的 provider 和 API key 不受影响；终端命令作为备用 |
