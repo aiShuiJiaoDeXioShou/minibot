@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { PROTOCOL_VERSION, REJECT_CODE } from "@minibot/protocol";
 import type { WebSocket } from "ws";
-import { createHub } from "./hub.ts";
+import { type CallSource, createHub } from "./hub.ts";
 
 class FakeSocket extends EventEmitter {
   sent: any[] = [];
@@ -128,4 +128,145 @@ test("同一个 Bot 的同一个会话，每个任务给上游的会话标识相
   assert.equal(session({}), first);
   assert.notEqual(session({ sessionId: "t2" }), first);
   assert.notEqual(session({ bot: { ...input.bot, id: "b2" } }), first);
+});
+
+const routineCall = (jobId: string, callId = "c1") => ({
+  type: "call",
+  jobId,
+  callId,
+  tool: "routine",
+  args: { action: "create", name: "巡检", instruction: "查磁盘", webhook: true },
+});
+// 处理函数是异步的，result 要等几轮微任务之后才发出。
+const settled = () => new Promise((r) => setImmediate(r));
+
+test("call 交给处理函数，结果用 result 发回", async () => {
+  const seen: [CallSource, unknown][] = [];
+  const hub = createHub("k", {
+    onRoutine: async (source, args) => {
+      seen.push([source, args]);
+      return "已创建，链接 http://s/hook/abc";
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const msg = routineCall(jobId);
+  ws.receive(msg);
+  await settled();
+  assert.deepEqual(seen, [[{ jobId, machineId: "m1", botId: "b1", sessionId: "t1" }, msg.args]]);
+  assert.deepEqual(ws.sent.at(-1), {
+    type: "result",
+    callId: "c1",
+    ok: true,
+    content: "已创建，链接 http://s/hook/abc",
+  });
+});
+
+test("同一个 callId 重发时不再执行，回的是第一次的结果", async () => {
+  const runs: ((content: string) => void)[] = [];
+  const hub = createHub("k", { onRoutine: () => new Promise((r) => runs.push(r)) });
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  first.receive(routineCall(jobId));
+  // 处理函数还没返回时 runner 断线重连，在新连接上重发
+  const second = connect(hub, { ...hello, running: [jobId] });
+  second.receive(routineCall(jobId));
+  await settled();
+  assert.equal(runs.length, 1);
+  runs[0]("已创建");
+  await settled();
+  // 结果已经有了之后再重发一次；换一个 callId 才是一次新的调用
+  second.receive(routineCall(jobId));
+  second.receive(routineCall(jobId, "c2"));
+  await settled();
+  assert.equal(runs.length, 2);
+  runs[1]("又建了一条");
+  await settled();
+
+  assert.deepEqual(
+    second.sent.filter((m) => m.type === "result").map((m) => [m.callId, m.content]),
+    [
+      ["c1", "已创建"],
+      ["c1", "已创建"],
+      ["c2", "又建了一条"],
+    ],
+  );
+});
+
+test("没有处理函数、处理函数抛错时回失败的 result", async () => {
+  const bare = createHub("k");
+  const ws = connect(bare);
+  ws.receive(routineCall(bare.startJob(input)!));
+  await settled();
+  assert.deepEqual(ws.sent.at(-1), {
+    type: "result",
+    callId: "c1",
+    ok: false,
+    error: "server 还不支持例行任务",
+  });
+
+  let mode = "reject";
+  const hub = createHub("k", {
+    onRoutine: () => {
+      if (mode === "throw") throw new Error("cron 写得不对");
+      return Promise.reject(mode === "reject" ? new Error("数据库连不上") : "不是 Error");
+    },
+  });
+  const failing = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const errors: string[] = [];
+  for (mode of ["reject", "throw", "string"]) {
+    failing.receive(routineCall(jobId, mode));
+    await settled();
+    const last = failing.sent.at(-1);
+    assert.deepEqual([last.type, last.callId, last.ok], ["result", mode, false]);
+    errors.push(last.error);
+  }
+  assert.deepEqual(errors, ["数据库连不上", "cron 写得不对", "不是 Error"]);
+  assert.equal(hub.job(jobId)?.status, "running");
+});
+
+test("任务已结束、不存在或在别的机器上时拒绝 call", async () => {
+  let runs = 0;
+  const hub = createHub("k", {
+    onRoutine: async () => {
+      runs += 1;
+      return "ok";
+    },
+  });
+  const ws = connect(hub);
+  const other = connect(hub, { ...hello, machineId: "m2" });
+  const jobId = hub.startJob(input)!;
+  const rejected = { type: "result", ok: false, error: "任务已经结束或不存在，不能再调用 routine" };
+
+  other.receive(routineCall(jobId, "别的机器"));
+  ws.receive(routineCall("unknown", "不存在"));
+  ws.receive({ type: "done", jobId, seq: 1, status: "succeeded" });
+  ws.receive(routineCall(jobId, "已结束"));
+  await settled();
+
+  assert.deepEqual(other.sent.at(-1), { ...rejected, callId: "别的机器" });
+  assert.deepEqual(ws.sent.slice(-2), [
+    { ...rejected, callId: "不存在" },
+    { ...rejected, callId: "已结束" },
+  ]);
+  assert.equal(runs, 0);
+});
+
+test("格式不对的 call 被丢掉，不调用处理函数也不回复", async () => {
+  let runs = 0;
+  const hub = createHub("k", {
+    onRoutine: async () => {
+      runs += 1;
+      return "ok";
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const before = ws.sent.length;
+  ws.receive({ ...routineCall(jobId), args: { action: "create", name: "巡检" } });
+  ws.receive({ ...routineCall(jobId), tool: "bash" });
+  await settled();
+  assert.equal(runs, 0);
+  assert.equal(ws.sent.length, before);
 });

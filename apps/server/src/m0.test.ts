@@ -1,8 +1,8 @@
 // M0 的端到端验证：真实的 runner 进程连上 hub，模型请求经 /api/stream 转发到 pi 的 faux 模型，不需要网络和凭证。
-// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、操作日志、Bot 记忆。
+// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、操作日志、Bot 记忆、routine 工具经 call / result 到 server 再回来。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,13 +19,26 @@ import {
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
-import { createHub } from "./hub.ts";
+import { type CallSource, createHub } from "./hub.ts";
 import { createModels, findJobModel, streamHandler } from "./llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
 const file = join(home, "a.txt");
 const memories: [string, string][] = [];
-const hub = createHub("k", { onMemory: (botId, m) => memories.push([botId, m]) });
+const routineCalls: [CallSource, unknown][] = [];
+const hub = createHub("k", {
+  onMemory: (botId, m) => memories.push([botId, m]),
+  onRoutine: async (source, args) => {
+    routineCalls.push([source, args]);
+    if (args.action !== "delete") return "已创建 r1，下次触发：明天 09:00";
+    // 执行到一半时断开 runner 的连接，等它重连之后才返回：结果只能靠 runner 重发的那条 call 取回。
+    for (const client of wss.clients) client.terminate();
+    await until(() => hub.machines().length === 0);
+    await until(() => hub.machines().length === 1);
+    return "已删除 r1";
+  },
+});
+const wss = new WebSocketServer({ noServer: true });
 let runner: ChildProcess;
 let close: () => void;
 let model: NonNullable<ReturnType<typeof findJobModel>>;
@@ -35,7 +48,7 @@ const text = (m: Message) =>
     ? m.content
     : m.content.map((c) => ("text" in c ? c.text : "")).join("");
 
-const call = (name: string, args: Record<string, string>) =>
+const call = (name: string, args: Record<string, string | boolean>) =>
   fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 
 // 按「最后一条带 [标签] 的用户消息」决定扮演哪个 Bot，按它之后的工具结果数决定走到第几步。
@@ -62,6 +75,20 @@ function respond(messages: Message[]): AssistantMessage {
     if (step === 0) return call("write", { path, content: "老板喜欢简短的回复" });
     return fauxAssistantMessage(fauxText("记下了"));
   }
+  if (tag === "R") {
+    if (step === 0)
+      return call("routine", {
+        action: "create",
+        name: "每日巡检",
+        instruction: "查磁盘和昨晚的备份",
+        cron: "0 9 * * 1-5",
+      });
+    return fauxAssistantMessage(fauxText(`建好了。${text(results[0])}`));
+  }
+  if (tag === "R2") {
+    if (step === 0) return call("routine", { action: "delete", id: "r1" });
+    return fauxAssistantMessage(fauxText(`删了。${text(results[0])}`));
+  }
   if (tag === "M2") {
     const system = text(messages[0]);
     return fauxAssistantMessage(
@@ -84,7 +111,6 @@ before(async () => {
   app.post("/api/stream", (c) => stream(c.req.raw));
   const server = serve({ fetch: app.fetch, port: 0 });
   await new Promise((r) => server.once("listening", r));
-  const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, socket, head) =>
     wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws)),
   );
@@ -172,4 +198,42 @@ test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里�
   await until(finished(next));
   assert.deepEqual(lastText(next), { type: "text", text: "记得" });
   assert.equal(memories.length, 1);
+});
+
+test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容，操作日志里没有这次调用", async () => {
+  const id = start("bot-r", "[R] 以后每个工作日 9 点巡检", "t-routine");
+  await until(finished(id));
+  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.deepEqual(routineCalls, [
+    [
+      { jobId: id, machineId: hub.machines()[0].machineId, botId: "bot-r", sessionId: "t-routine" },
+      {
+        action: "create",
+        name: "每日巡检",
+        instruction: "查磁盘和昨晚的备份",
+        schedule: { cron: "0 9 * * 1-5" },
+        webhook: false,
+      },
+    ],
+  ]);
+  assert.deepEqual(lastText(id), { type: "text", text: "建好了。已创建 r1，下次触发：明天 09:00" });
+  const tool = hub.job(id)?.parts.find((p) => p.type === "tool");
+  assert.ok(tool?.type === "tool" && tool.name === "routine" && tool.ok);
+
+  const dir = join(home, "bots", "bot-r");
+  assert.equal(existsSync(join(dir, "oplog.jsonl")), false);
+  const session = readFileSync(join(dir, "sessions", "t-routine.jsonl"), "utf8");
+  assert.match(session, /"name":"routine"/);
+  assert.match(session, /已创建 r1/);
+});
+
+test("routine 执行到一半时断线：runner 重连后重发，server 不执行第二遍，Bot 照常拿到结果", async () => {
+  const id = start("bot-r", "[R2] 不用巡检了", "t-routine-2");
+  await until(finished(id));
+  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.deepEqual(lastText(id), { type: "text", text: "删了。已删除 r1" });
+  assert.deepEqual(
+    routineCalls.filter(([source]) => source.jobId === id).map(([, args]) => args),
+    [{ action: "delete", id: "r1" }],
+  );
 });
