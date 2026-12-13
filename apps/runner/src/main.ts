@@ -18,8 +18,11 @@ import {
   type RunnerMessage,
   parseServerMessage,
 } from "@minibot/protocol";
+// 版本号取自本包的 package.json：Node 直接读它，tsdown 和 bun build 在构建时把它打进产物，三种运行方式得到同一个值。
+import pkg from "../package.json" with { type: "json" };
 import { createCalls } from "./calls.ts";
 import { isSafeId, listBots, loadMachineId, readMemory, saveBotName } from "./home.ts";
+import { runnerArgs } from "./launch.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { appendOplog } from "./oplog.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
@@ -29,14 +32,19 @@ import { openSession } from "./sessions.ts";
 import { tools } from "./tools.ts";
 
 const { values } = parseArgs({
-  args: process.argv.slice(3),
+  args: runnerArgs(),
   options: {
     server: { type: "string" },
     key: { type: "string", default: "" },
     name: { type: "string", default: hostname() },
     host: { type: "boolean", default: false },
+    version: { type: "boolean", default: false },
   },
 });
+if (values.version) {
+  console.log(pkg.version);
+  process.exit(0);
+}
 if (!values.server) throw new Error("缺少 --server URL");
 const serverUrl = values.server.replace(/\/+$/, "");
 const machineId = await loadMachineId();
@@ -164,8 +172,7 @@ async function connect() {
     name: values.name,
     os: platform(),
     arch: arch(),
-    // shortcut: 版本号暂时只在用 pnpm 脚本启动时有，发布（M2）时由构建写进代码。
-    version: process.env.npm_package_version ?? "0.0.0",
+    version: pkg.version,
     host: values.host,
     running: [...jobs.keys()],
     ledger: await readLedger(),
