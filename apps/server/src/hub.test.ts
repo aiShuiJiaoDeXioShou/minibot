@@ -62,11 +62,10 @@ test("加入密钥或协议版本不对时拒绝连接", () => {
 test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   const ledgers: string[] = [];
   const memories: string[][] = [];
-  const hub = createHub(
-    "k",
-    (_, l) => ledgers.push(l),
-    (botId, m) => memories.push([botId, m]),
-  );
+  const hub = createHub("k", {
+    onLedger: (_, l) => ledgers.push(l),
+    onMemory: (botId, m) => memories.push([botId, m]),
+  });
   const ws = connect(hub);
   assert.deepEqual(ws.sent[0], { type: "welcome", acked: {} });
   const jobId = hub.startJob(input)!;

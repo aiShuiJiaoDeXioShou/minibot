@@ -25,7 +25,7 @@ import { createModels, findJobModel, streamHandler } from "./llm.ts";
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
 const file = join(home, "a.txt");
 const memories: [string, string][] = [];
-const hub = createHub("k", undefined, (botId, m) => memories.push([botId, m]));
+const hub = createHub("k", { onMemory: (botId, m) => memories.push([botId, m]) });
 let runner: ChildProcess;
 let close: () => void;
 let model: NonNullable<ReturnType<typeof findJobModel>>;
