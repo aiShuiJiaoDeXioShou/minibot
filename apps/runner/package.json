@@ -10,6 +10,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
-    "@minibot/protocol": "workspace:*"
+    "@minibot/protocol": "workspace:*",
+    "@minibot/service": "workspace:*"
   }
 }

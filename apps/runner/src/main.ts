@@ -28,16 +28,21 @@ import { appendOplog } from "./oplog.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { routineTool } from "./routine.ts";
+import { installRunnerService } from "./service.ts";
 import { openSession } from "./sessions.ts";
 import { tools } from "./tools.ts";
 
-const { values } = parseArgs({
+const { values, tokens } = parseArgs({
   args: runnerArgs(),
+  tokens: true,
   options: {
     server: { type: "string" },
-    key: { type: "string", default: "" },
+    // 注册成服务后，加入密钥来自环境变量文件，不出现在启动命令里。
+    key: { type: "string", default: process.env.MINIBOT_JOIN_KEY ?? "" },
     name: { type: "string", default: hostname() },
     host: { type: "boolean", default: false },
+    "install-service": { type: "boolean", default: false },
+    "service-user": { type: "string" },
     version: { type: "boolean", default: false },
   },
 });
@@ -47,6 +52,19 @@ if (values.version) {
 }
 if (!values.server) throw new Error("缺少 --server URL");
 const serverUrl = values.server.replace(/\/+$/, "");
+if (values["install-service"]) {
+  const named = tokens.some((t) => t.kind === "option" && t.name === "name");
+  process.exit(
+    await installRunnerService({
+      serverUrl,
+      key: values.key,
+      name: named ? values.name : undefined,
+      user: values["service-user"],
+    }),
+  );
+}
+// 密钥读进来以后从环境里去掉，Bot 用 bash 执行的命令不会继承到它。
+delete process.env.MINIBOT_JOIN_KEY;
 const machineId = await loadMachineId();
 await ensureLedger();
 

@@ -240,6 +240,9 @@ importers:
       '@minibot/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@minibot/service':
+        specifier: workspace:*
+        version: link:../../packages/service
 
   apps/server:
     dependencies:
