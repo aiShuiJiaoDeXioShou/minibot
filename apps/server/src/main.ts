@@ -9,6 +9,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
+import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { mountDev } from "./dev.ts";
 import { createHub } from "./hub.ts";
@@ -31,10 +32,11 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 const stream = streamHandler(models, hub.authorize);
 app.post("/api/stream", (c) => stream(c.req.raw));
 if (process.env.MINIBOT_DEV === "1") mountDev(app, hub, models);
+// 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到下面的网页上。
+app.route("/", createApi(db));
 // 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。
 const webRoot = fileURLToPath(new URL("./web", import.meta.url));
 if (existsSync(webRoot)) {
-  app.all("/api/*", (c) => c.notFound());
   app.use("*", serveStatic({ root: webRoot }));
   // 前端路由的地址（如 /machines）没有对应的文件，一律返回 index.html。
   app.get("*", serveStatic({ root: webRoot, path: "index.html" }));

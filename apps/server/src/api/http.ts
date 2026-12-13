@@ -1,0 +1,93 @@
+/**
+ * 各个接口文件共用的写法：出错怎么返回、请求体怎么校验、登录的成员从哪取、会话 cookie 怎么写。
+ * 新加接口时照 `session.ts`、`invites.ts` 的样子写，用到的零件都从这里拿。
+ *
+ * - 出错一律 `throw new HttpError(状态码, "一句中文原因")`，由 `createApi` 里的 `onError` 统一转成
+ *   `{ "error": "原因" }`。处理函数里不自己拼错误响应。
+ * - 请求体来自网络，不可信：处理函数的第一步用 `jsonBody` 读出来，再用 `text` 这样的函数逐个取字段，
+ *   拼成 `@minibot/protocol/api` 里对应的请求体类型，之后只用这个校验过的值。
+ * - 响应体用 `satisfies` 标上 `@minibot/protocol/api` 里的类型，字段和约定对不上时类型检查会报错。
+ */
+import type { Member } from "@minibot/protocol/api";
+import type { Context } from "hono";
+import { deleteCookie, setCookie } from "hono/cookie";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
+
+/** 接口处理函数里能用 `c.get` 取到的值。`member` 是当前登录的成员，不用登录的接口里没登录时是 `undefined`。 */
+export type ApiEnv = { Variables: { member: Member | undefined } };
+
+/** 接口处理函数的上下文。 */
+export type ApiContext = Context<ApiEnv>;
+
+/** 要返回给调用方的错误：`status` 是状态码，`message` 是可以直接显示给用户的中文原因。 */
+export class HttpError extends Error {
+  status: ContentfulStatusCode;
+  constructor(status: ContentfulStatusCode, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * 当前登录的成员。要登录的接口里一定有；写成函数是为了不用在每个处理函数里判断 `undefined`。
+ * @throws 没登录时抛 401（只会发生在不用登录的接口里）
+ */
+export function currentMember(c: ApiContext): Member {
+  const member = c.get("member");
+  if (!member) throw new HttpError(401, "请先登录");
+  return member;
+}
+
+/**
+ * 读 JSON 请求体。
+ * @throws 不是 JSON，或者不是一个对象时抛 400
+ */
+export async function jsonBody(c: ApiContext): Promise<Record<string, unknown>> {
+  const body: unknown = await c.req.json().catch(() => undefined);
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new HttpError(400, "请求体必须是一个 JSON 对象");
+  return body as Record<string, unknown>;
+}
+
+/**
+ * 从请求体里取一个必填的文字字段。
+ * @param label 出错时提示里用的中文名，如「名称」
+ * @param limits `max` 是最多几个字符；`min` 是最少几个，默认 1；`trim` 为 `false` 时不去掉首尾空白（密码）
+ * @returns 去掉首尾空白后的值
+ * @throws 不是字符串、太短、太长时抛 400，原因里带 `label`
+ */
+export function text(
+  body: Record<string, unknown>,
+  key: string,
+  label: string,
+  limits: { max: number; min?: number; trim?: boolean },
+): string {
+  const raw = body[key];
+  if (typeof raw !== "string") throw new HttpError(400, `请填写${label}`);
+  const value = limits.trim === false ? raw : raw.trim();
+  const min = limits.min ?? 1;
+  if (value.length === 0) throw new HttpError(400, `请填写${label}`);
+  if (value.length < min) throw new HttpError(400, `${label}至少 ${min} 个字符`);
+  if (value.length > limits.max) throw new HttpError(400, `${label}不能超过 ${limits.max} 个字符`);
+  return value;
+}
+
+/**
+ * 把登录会话的随机串写进 cookie：HttpOnly（页面脚本读不到）、SameSite=Lax（别的网站发起的 POST 不带它）。
+ * 经 HTTPS 访问时加 Secure；server 自己只提供 HTTP，是不是 HTTPS 看反向代理带来的 `X-Forwarded-Proto`。
+ */
+export function setSessionCookie(c: ApiContext, token: string): void {
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    maxAge: SESSION_TTL / 1000,
+    secure: c.req.header("x-forwarded-proto") === "https",
+  });
+}
+
+/** 让浏览器删掉会话 cookie。 */
+export function clearSessionCookie(c: ApiContext): void {
+  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+}

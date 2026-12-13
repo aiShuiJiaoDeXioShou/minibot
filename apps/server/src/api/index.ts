@@ -1,0 +1,63 @@
+/**
+ * 网页用的 HTTP 接口的总装：鉴权、统一的出错响应，再把 `api/` 下每类资源的路由挂上。
+ * 接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
+ *
+ * 加一类资源：在 `api/` 下新建一个文件，导出一个收依赖、返回 `Hono<ApiEnv>` 的函数（照 `members.ts`），
+ * 然后在 `createApi` 里加一行 `api.route("/api", xxxApi(db))`。新接口默认要登录，不用另外声明。
+ */
+import type { ApiError } from "@minibot/protocol/api";
+import { Hono } from "hono";
+import { findSession } from "../auth.ts";
+import type { Db } from "../db.ts";
+import { type ApiEnv, HttpError, setSessionCookie } from "./http.ts";
+import { invitesApi } from "./invites.ts";
+import { membersApi } from "./members.ts";
+import { sessionApi } from "./session.ts";
+
+// 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
+const PUBLIC: [method: string, path: RegExp][] = [
+  ["GET", /^\/api\/health$/],
+  // 模型转发给 runner 用，它自己用任务令牌鉴权（llm.ts）。
+  ["POST", /^\/api\/stream$/],
+  ["GET", /^\/api\/session$/],
+  ["POST", /^\/api\/(setup|login|logout)$/],
+  ["GET", /^\/api\/invites\/[^/]+$/],
+  ["POST", /^\/api\/invites\/[^/]+\/accept$/],
+];
+
+/**
+ * 创建 `/api/*` 的全部路由（路径里已经带 `/api`）。可以直接 `app.request("/api/…")` 测试，
+ * 也可以用 `app.route("/", createApi(db))` 挂到 server 的应用上。
+ *
+ * 出错的响应都是 `{ "error": "原因" }`：处理函数抛的 `HttpError` 按它的状态码返回；其他异常是程序的问题，
+ * 打印出来并返回 500，不把内部信息给调用方。没有匹配的 `/api/*` 返回 404。
+ */
+export function createApi(db: Db) {
+  const api = new Hono<ApiEnv>();
+
+  api.onError((error, c) => {
+    if (error instanceof HttpError)
+      return c.json({ error: error.message } satisfies ApiError, error.status);
+    console.error(error);
+    return c.json({ error: "server 出错了，请看 server 的日志" } satisfies ApiError, 500);
+  });
+
+  api.use("/api/*", async (c, next) => {
+    const session = await findSession(db, c.req.header("cookie"));
+    c.set("member", session?.member);
+    if (session?.renewed) setSessionCookie(c, session.token);
+    const open = PUBLIC.some(([method, path]) => c.req.method === method && path.test(c.req.path));
+    if (!session && !open) throw new HttpError(401, "请先登录");
+    await next();
+  });
+
+  api.route("/api", sessionApi(db));
+  api.route("/api", invitesApi(db));
+  api.route("/api", membersApi(db));
+
+  api.all("/api/*", () => {
+    throw new HttpError(404, "没有这个接口");
+  });
+
+  return api;
+}
