@@ -1,14 +1,18 @@
 /**
- * 只给测试用的工具，正式代码不引用：每个测试文件一个临时数据库，加一个带着 cookie 调接口的小客户端。
+ * 只给测试用的工具，正式代码不引用：每个测试文件一个临时数据库，假的 WebSocket 连接，加一个带着 cookie 调接口的小客户端。
  *
  * 临时数据库建在 `DATABASE_URL` 指向的那个 PostgreSQL 实例上，名字是 `minibot_test_<时间>_<随机串>`，
  * 所以同时跑的测试文件、别的检出里同时在跑的测试互不影响；测试结束后删掉。进程被强行结束时删不掉，
  * 下一次跑测试会顺手删掉一小时以前留下的。没有 `DATABASE_URL` 时这些测试要跳过，写法见 `useTestDatabase`。
  */
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { after, before } from "node:test";
+import { type Hello, PROTOCOL_VERSION } from "@minibot/protocol";
 import postgres from "postgres";
+import type { WebSocket } from "ws";
 import { type Database, type Db, openDatabase } from "./db.ts";
+import type { Hub } from "./hub.ts";
 
 const adminUrl = process.env.DATABASE_URL;
 const PREFIX = "minibot_test_";
@@ -79,6 +83,63 @@ export function useTestDatabase(): { readonly db: Db; readonly url: string } {
       return ready(url);
     },
   };
+}
+
+// 测试里 hub 的加入密钥，`connectRunner` 默认用它。
+const TEST_JOIN_KEY = "test-join-key";
+
+/**
+ * 假的 WebSocket 连接，代替 `ws` 的连接交给 hub 或 events：`sent` 记下 server 发来的每条消息（已解析），
+ * `receive` 假装对方发来一条，`close` 假装连接关闭（server 主动关时 `closed` 里是关闭码和原因）。
+ * 只实现了 hub 和 events 用到的成员，传进去时要转成 `WebSocket`（`asWebSocket`）。
+ */
+export class FakeSocket extends EventEmitter {
+  readonly OPEN = 1;
+  readyState = 1;
+  // 各个测试断言的消息种类不同，这里不限定类型。
+  sent: any[] = [];
+  closed?: { code: number; reason: string };
+  send(text: string) {
+    this.sent.push(JSON.parse(text));
+  }
+  close(code = 1005, reason = "") {
+    this.closed = { code, reason };
+    this.readyState = 3;
+    this.emit("close");
+  }
+  receive(message: unknown) {
+    this.emit("message", typeof message === "string" ? message : JSON.stringify(message));
+  }
+  /** 当成 `ws` 的连接传给 hub 或 events。 */
+  asWebSocket(): WebSocket {
+    return this as unknown as WebSocket;
+  }
+}
+
+/**
+ * 假扮一台 runner 连上 hub 并发 `hello`。默认是机器 `m1`、名称「主机」、带 `host`、加入密钥 `TEST_JOIN_KEY`。
+ * @param over 要换掉的 `hello` 字段
+ * @returns 这条假连接：`sent[0]` 是 hub 回的 `welcome`；被拒绝时 `closed` 有值
+ */
+export function connectRunner(hub: Hub, over: Partial<Hello> = {}): FakeSocket {
+  const hello: Hello = {
+    type: "hello",
+    protocol: PROTOCOL_VERSION,
+    key: TEST_JOIN_KEY,
+    machineId: "m1",
+    name: "主机",
+    os: "linux",
+    arch: "x64",
+    version: "0",
+    host: true,
+    running: [],
+    ledger: "# 台账",
+    ...over,
+  };
+  const ws = new FakeSocket();
+  hub.attach(ws.asWebSocket());
+  ws.receive(hello);
+  return ws;
 }
 
 /** `testClient` 一次调用的结果。`body` 是响应的 JSON，不是 JSON 时是 `undefined`。 */

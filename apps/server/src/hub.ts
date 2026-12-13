@@ -7,6 +7,9 @@
  *
  * `routine` 工具的 `call` 转给外面传进来的处理函数，结果用 `result` 发回。按 `callId` 去重：runner 重连后会把没等到
  * `result` 的 `call` 再发一遍，这时不再执行，回的是第一次的结果。例行任务的存储和调度不在这里。
+ *
+ * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆时调用 `HubOptions` 里的回调，由 `persist.ts` 写库。
+ * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -57,11 +60,21 @@ export type JobInput = Omit<Job, "type" | "jobId" | "token"> & {
  */
 export type CallSource = { jobId: string; machineId: string; botId: string; sessionId: string };
 
-/** `createHub` 的回调，都可以不传。 */
+/** 执行中的一个任务：在哪台机器上、是哪个 Bot 的、接着哪个会话。 */
+export type RunningJob = { id: string; machineId: string; botId: string; sessionId: string };
+
+/** `createHub` 的回调，都可以不传。除 `onRoutine` 外都不等结果，要写库的自己安排，不能抛错。 */
 export type HubOptions = {
-  /** runner 连上时、在 `done` 里带回台账时调用。 */
+  /**
+   * 一台机器的 `hello` 通过了校验、连接登记好之后调用，这时 `isOnline` 已经是真。台账全文在 `hello.ledger` 里，
+   * 不会再另外调用 `onLedger`。同一台机器换了一条新连接时也会调用，这时不会先调用 `onDisconnect`。
+   */
+  onConnect?: (hello: Hello) => void;
+  /** 一台机器的连接断开、而且没有新连接接替它时调用。被 `kick` 断开的不调用。 */
+  onDisconnect?: (machineId: string) => void;
+  /** runner 在 `done` 里带回台账时调用（这次任务改了台账才会带）。 */
   onLedger?: (machineId: string, ledger: string) => void;
-  /** runner 在 `done` 里带回 Bot 记忆时调用。 */
+  /** runner 在 `done` 里带回 Bot 记忆时调用（这次任务改了它才会带）。 */
   onMemory?: (botId: string, memory: string) => void;
   /**
    * 执行 Bot 的一次 `routine` 调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
@@ -75,6 +88,15 @@ type Outcome = { ok: true; content: string } | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 
+// 调用 `HubOptions` 里的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
+function notify(call: () => void) {
+  try {
+    call();
+  } catch (error) {
+    console.error("hub 的回调出错：", error);
+  }
+}
+
 /** 在线的 runner 连接与它们上面的任务。 */
 export type Hub = ReturnType<typeof createHub>;
 
@@ -82,7 +104,8 @@ export type Hub = ReturnType<typeof createHub>;
  * 创建 hub。
  * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝
  */
-export function createHub(joinKey: string, { onLedger, onMemory, onRoutine }: HubOptions = {}) {
+export function createHub(joinKey: string, options: HubOptions = {}) {
+  const { onRoutine } = options;
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
   // shortcut: 结束的任务一直留在内存里，接上数据库（M1）后在 done 时落库并从这里删掉。
   const jobs = new Map<string, JobState>();
@@ -97,11 +120,13 @@ export function createHub(joinKey: string, { onLedger, onMemory, onRoutine }: Hu
         `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}`,
       );
     if (hello.key !== joinKey) return ws.close(REJECT_CODE, "加入密钥不对");
-    runners.get(hello.machineId)?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
+    // 先登记新连接再关旧的：旧连接的 close 回调看到自己已经被接替，就不会当成这台机器断开了。
+    const previous = runners.get(hello.machineId);
     runners.set(hello.machineId, { ws, hello });
+    previous?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
     const acked = Object.fromEntries(hello.running.map((id) => [id, jobs.get(id)?.seq ?? 0]));
     send(ws, { type: "welcome", acked });
-    onLedger?.(hello.machineId, hello.ledger);
+    notify(() => options.onConnect?.(hello));
     // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。
     for (const job of jobs.values())
       if (
@@ -158,8 +183,9 @@ export function createHub(joinKey: string, { onLedger, onMemory, onRoutine }: Hu
       if (!job || job.status !== "running") return;
       job.seq = msg.seq;
       finish(job, msg.status, msg.error);
-      if (msg.ledger !== undefined) onLedger?.(job.machineId, msg.ledger);
-      if (msg.memory !== undefined) onMemory?.(job.botId, msg.memory);
+      const { ledger, memory } = msg;
+      if (ledger !== undefined) notify(() => options.onLedger?.(job.machineId, ledger));
+      if (memory !== undefined) notify(() => options.onMemory?.(job.botId, memory));
       return;
     }
     if (!job || msg.seq <= job.seq) return;
@@ -188,12 +214,54 @@ export function createHub(joinKey: string, { onLedger, onMemory, onRoutine }: Hu
         if (msg) onMessage(ws, hello.machineId, msg);
       });
       ws.on("close", () => {
-        if (hello && runners.get(hello.machineId)?.ws === ws) runners.delete(hello.machineId);
+        // 被新连接接替、或者被 `kick` 的连接，这时已经不在 `runners` 里了。
+        if (!hello || runners.get(hello.machineId)?.ws !== ws) return;
+        const { machineId } = hello;
+        runners.delete(machineId);
+        notify(() => options.onDisconnect?.(machineId));
       });
+      // 连接出错（对方发了不合规的帧、网络中断）之后 ws 会接着触发 close，这里只需要有人接住 error：
+      // 没有监听函数的 error 事件会变成未捕获的异常，让进程退出。
+      ws.on("error", () => {});
     },
 
     /** 在线的机器。 */
     machines: () => [...runners.values()].map((r) => r.hello),
+
+    /** 这台机器现在有没有连接。机器是否在线只看这里，数据库里不存。 */
+    isOnline: (machineId: string): boolean => runners.has(machineId),
+
+    /** 执行中的全部任务。机器断线期间，它上面没结束的任务仍然算执行中（网页上显示成失联）。 */
+    running: (): RunningJob[] =>
+      [...jobs.values()]
+        .filter((job) => job.status === "running")
+        .map(({ id, machineId, botId, sessionId }) => ({ id, machineId, botId, sessionId })),
+
+    /**
+     * 停掉一个 Bot 执行中的全部任务，删除 Bot 之前调用。机器在线的发 `abort`；不管在不在线，任务都立即标成已停止、
+     * 收回任务令牌，不等 runner 的 `done`：机器离线时 `abort` 发不过去，但令牌失效后它的模型请求会被拒绝，任务也就停了。
+     */
+    stopBot(botId: string): void {
+      for (const job of jobs.values()) {
+        if (job.botId !== botId || job.status !== "running") continue;
+        const runner = runners.get(job.machineId);
+        if (runner) send(runner.ws, { type: "abort", jobId: job.id });
+        finish(job, "cancelled");
+      }
+    },
+
+    /**
+     * 拒绝一台机器，移除机器时调用：它上面执行中的任务标成失败，连接用 `REJECT_CODE` 关闭（runner 收到后退出，不重连），
+     * 不调用 `onDisconnect`。机器不在线时只处理任务。这之后同一个机器 id 再发 `hello`，仍然会被当成一台新机器接受。
+     * @param reason 写给那台机器上的人看的原因，会出现在 runner 的日志里
+     */
+    kick(machineId: string, reason: string): void {
+      for (const job of jobs.values())
+        if (job.machineId === machineId && job.status === "running") finish(job, "failed", reason);
+      const runner = runners.get(machineId);
+      runners.delete(machineId);
+      runner?.ws.close(REJECT_CODE, reason);
+    },
 
     /**
      * 把任务下发给它所在的机器。
