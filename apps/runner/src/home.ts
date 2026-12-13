@@ -36,6 +36,14 @@ export async function loadMachineId(): Promise<string> {
   }
 }
 
+/** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护。 */
+export const memoryPath = (botId: string) => join(botDir(botId), "memory.md");
+
+/** 读 Bot 记忆全文。文件不存在时返回空字符串。 */
+export function readMemory(botId: string): Promise<string> {
+  return readFile(memoryPath(botId), "utf8").catch(() => "");
+}
+
 /** 记下 Bot 的名称，供本机其他 Bot 从目录名对应到名称。 */
 export async function saveBotName(botId: string, name: string) {
   await mkdir(botDir(botId), { recursive: true });

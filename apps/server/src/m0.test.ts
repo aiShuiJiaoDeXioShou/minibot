@@ -1,5 +1,5 @@
 // M0 的端到端验证：真实的 runner 进程连上 hub，模型请求经 /api/stream 转发到 pi 的 faux 模型，不需要网络和凭证。
-// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一线程续接、操作日志。
+// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一线程续接、操作日志、Bot 记忆。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -24,7 +24,8 @@ import { createModels, findJobModel, streamHandler } from "./llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
 const file = join(home, "a.txt");
-const hub = createHub("k");
+const memories: [string, string][] = [];
+const hub = createHub("k", undefined, (botId, m) => memories.push([botId, m]));
 let runner: ChildProcess;
 let close: () => void;
 let model: NonNullable<ReturnType<typeof findJobModel>>;
@@ -56,6 +57,17 @@ function respond(messages: Message[]): AssistantMessage {
     return fauxAssistantMessage(fauxText(steer ? `收到插话：${text(steer)}` : "没有插话"));
   }
   if (tag === "C") return call("bash", { command: "sleep 30" });
+  if (tag === "M") {
+    const path = join(home, "bots", "bot-m", "memory.md");
+    if (step === 0) return call("write", { path, content: "老板喜欢简短的回复" });
+    return fauxAssistantMessage(fauxText("记下了"));
+  }
+  if (tag === "M2") {
+    const system = text(messages[0]);
+    return fauxAssistantMessage(
+      fauxText(system.includes("老板喜欢简短的回复") ? "记得" : "不记得"),
+    );
+  }
   const tasks = messages.filter((m) => m.role === "user" && /^\[\w+\]/.test(text(m)));
   return fauxAssistantMessage(fauxText(`看到 ${tasks.length} 条任务`));
 }
@@ -148,4 +160,16 @@ test("同一线程的下一个任务带着之前的上下文", async () => {
   const other = start("bot-a", "[A2] 新线程", "t2");
   await until(finished(other));
   assert.deepEqual(lastText(other), { type: "text", text: "看到 1 条任务" });
+});
+
+test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它", async () => {
+  const id = start("bot-m", "[M] 记一下");
+  await until(finished(id));
+  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
+
+  const next = start("bot-m", "[M2] 还记得吗", "t9");
+  await until(finished(next));
+  assert.deepEqual(lastText(next), { type: "text", text: "记得" });
+  assert.equal(memories.length, 1);
 });

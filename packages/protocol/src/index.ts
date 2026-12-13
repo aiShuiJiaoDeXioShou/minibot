@@ -46,7 +46,7 @@ export type Hello = {
 /** 任务的一条事件，`seq` 从 1 开始，同一任务内递增。 */
 export type EventMessage = { type: "event"; jobId: string; seq: number; event: JobEvent };
 
-/** 任务结束，是这个任务的最后一条消息。`ledger` 只在本次任务改了台账时带上全文。 */
+/** 任务结束，是这个任务的最后一条消息。`ledger`、`memory`（Bot 记忆）只在本次任务改了它们时带上全文。 */
 export type Done = {
   type: "done";
   jobId: string;
@@ -54,6 +54,7 @@ export type Done = {
   status: JobStatus;
   error?: string;
   ledger?: string;
+  memory?: string;
 };
 
 /** runner 发给 server 的消息。 */
@@ -151,6 +152,7 @@ const runnerShapes: Record<string, Record<string, Check>> = {
     status: oneOf("succeeded", "failed", "cancelled"),
     error: optional(str),
     ledger: optional(str),
+    memory: optional(str),
   },
 };
 

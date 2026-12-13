@@ -61,7 +61,12 @@ test("加入密钥或协议版本不对时拒绝连接", () => {
 
 test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   const ledgers: string[] = [];
-  const hub = createHub("k", (_, l) => ledgers.push(l));
+  const memories: string[][] = [];
+  const hub = createHub(
+    "k",
+    (_, l) => ledgers.push(l),
+    (botId, m) => memories.push([botId, m]),
+  );
   const ws = connect(hub);
   assert.deepEqual(ws.sent[0], { type: "welcome", acked: {} });
   const jobId = hub.startJob(input)!;
@@ -75,7 +80,14 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   const end = { kind: "tool_end", id: "c1", ok: true, output: "ok" };
   ws.receive({ type: "event", jobId, seq: 2, event: end });
   ws.receive({ type: "event", jobId, seq: 3, event: { kind: "text", text: "完成" } });
-  ws.receive({ type: "done", jobId, seq: 4, status: "succeeded", ledger: "# 台账" });
+  ws.receive({
+    type: "done",
+    jobId,
+    seq: 4,
+    status: "succeeded",
+    ledger: "# 台账",
+    memory: "记住",
+  });
 
   assert.deepEqual(job.parts, [
     { type: "tool", id: "c1", name: "bash", args: {}, ok: true, output: "ok" },
@@ -85,6 +97,7 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   assert.deepEqual(ws.sent.at(-1), { type: "ack", jobId });
   assert.equal(hub.authorize(job.token), undefined);
   assert.deepEqual(ledgers, ["# 台账", "# 台账"]);
+  assert.deepEqual(memories, [["b1", "记住"]]);
 });
 
 test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失败", () => {

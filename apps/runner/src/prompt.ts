@@ -1,16 +1,17 @@
 /**
- * 拼每次任务的系统提示词：固定说明、Bot 的职责说明、团队记忆、本机台账，以及自己和本机其他 Bot 的目录。
+ * 拼每次任务的系统提示词：固定说明、Bot 的职责说明、团队记忆、Bot 记忆、本机台账，以及自己和本机其他 Bot 的目录。
  * 不替 Bot 决定看哪些日志，只告诉它日志在哪里。
  */
 import { hostname, type, userInfo } from "node:os";
-import { botDir, botsDir } from "./home.ts";
+import { botDir, botsDir, memoryPath } from "./home.ts";
 import { ledgerPath } from "./ledger.ts";
 
-/** 拼系统提示词需要的内容。`bots` 是本机所有 Bot 的目录名（id）和名称，包括自己。 */
+/** 拼系统提示词需要的内容。`memory` 是团队记忆，`botMemory` 是这个 Bot 自己的记忆；`bots` 是本机所有 Bot 的目录名（id）和名称，包括自己。 */
 export type PromptInput = {
   machine: string;
   bot: { id: string; name: string; prompt: string };
   memory: string;
+  botMemory: string;
   ledger: string;
   bots: { id: string; name: string }[];
 };
@@ -28,6 +29,7 @@ export function buildSystemPrompt(input: PromptInput): string {
 ## 工作约定
 
 - 安装软件、修改配置、增删服务之后，用 edit 更新机器台账 ${ledgerPath}，让它始终反映这台机器现在的样子。
+- 你的记忆在 ${memoryPath(bot.id)}，每次任务都会出现在下面。工作中得知以后还用得上的事（成员的偏好和要求、你负责的事的约定和做法、做到哪一步、下次要注意什么），用 write 或 edit 记进去；过时的删掉。只记事实和约定，不记做过什么的流水（那些在工作日志里）；不记密码、密钥。对话太长时较早的内容会被压缩，没记下来的细节可能丢失。这台机器是什么样写台账，不写这里。
 - 你的目录是 ${botDir(bot.id)}：sessions/ 下是每个线程的完整工作日志（每次工具调用的输入和输出），oplog.jsonl 是你执行过的每条命令、改过的每个文件。这两样由系统自动记录。
 - 本机其他 Bot 的目录都在 ${botsDir} 下，结构和你的相同。需要了解或回滚它们的改动时，自己去看。
 ${others ? `\n本机的其他 Bot：\n${others}\n` : ""}
@@ -38,6 +40,10 @@ ${bot.prompt || "（没有填写）"}
 ## 团队记忆
 
 ${input.memory || "（空）"}
+
+## 你的记忆
+
+${input.botMemory || "（空）"}
 
 ## 机器台账（${ledgerPath}）
 

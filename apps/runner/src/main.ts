@@ -17,7 +17,7 @@ import {
   type RunnerMessage,
   parseServerMessage,
 } from "@minibot/protocol";
-import { isSafeId, listBots, loadMachineId, saveBotName } from "./home.ts";
+import { isSafeId, listBots, loadMachineId, readMemory, saveBotName } from "./home.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { appendOplog } from "./oplog.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
@@ -69,6 +69,7 @@ function emit(
 
 async function runJob(job: Job, state: Running) {
   const ledgerBefore = await readLedger();
+  const memoryBefore = await readMemory(job.bot.id);
   await saveBotName(job.bot.id, job.bot.name);
   const session = await openSession(job.bot.id, job.threadId);
   if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
@@ -77,6 +78,7 @@ async function runJob(job: Job, state: Running) {
     bot: job.bot,
     memory: job.memory,
     ledger: ledgerBefore,
+    botMemory: memoryBefore,
     bots: await listBots(),
   });
   state.run = startAgent({
@@ -93,10 +95,12 @@ async function runJob(job: Job, state: Running) {
   for (const text of state.early) state.run.steer(text);
   const result = await state.run.done;
   const ledger = await readLedger();
+  const memory = await readMemory(job.bot.id);
   emit(job.jobId, {
     type: "done",
     ...result,
     ...(ledger !== ledgerBefore ? { ledger } : {}),
+    ...(memory !== memoryBefore ? { memory } : {}),
   });
 }
 

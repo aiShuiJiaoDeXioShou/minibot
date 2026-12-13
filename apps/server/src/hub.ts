@@ -55,8 +55,13 @@ export type Hub = ReturnType<typeof createHub>;
  * 创建 hub。
  * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝
  * @param onLedger runner 连上时、在 `done` 里带回台账时调用
+ * @param onMemory runner 在 `done` 里带回 Bot 记忆时调用
  */
-export function createHub(joinKey: string, onLedger?: (machineId: string, ledger: string) => void) {
+export function createHub(
+  joinKey: string,
+  onLedger?: (machineId: string, ledger: string) => void,
+  onMemory?: (botId: string, memory: string) => void,
+) {
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
   // shortcut: 结束的任务一直留在内存里，接上数据库（M1）后在 done 时落库并从这里删掉。
   const jobs = new Map<string, JobState>();
@@ -101,6 +106,7 @@ export function createHub(joinKey: string, onLedger?: (machineId: string, ledger
       job.seq = msg.seq;
       finish(job, msg.status, msg.error);
       if (msg.ledger !== undefined) onLedger?.(job.machineId, msg.ledger);
+      if (msg.memory !== undefined) onMemory?.(job.botId, msg.memory);
       return;
     }
     if (!job || msg.seq <= job.seq) return;
