@@ -2,12 +2,11 @@
 import type { Member } from "@minibot/protocol/api";
 import { asc } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
 import { users } from "../schema.ts";
-import type { ApiEnv } from "./http.ts";
+import type { ApiDeps, ApiEnv } from "./http.ts";
 
 /** 成员的接口，挂在 `/api` 下。 */
-export function membersApi(db: Db) {
+export function membersApi({ db }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.get("/members", async (c) => {

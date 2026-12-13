@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { ServerEvent } from "@minibot/protocol/api";
+import { eq } from "drizzle-orm";
+import type { ApiDeps } from "./api/http.ts";
+import { bots, channels, machines, settings } from "./schema.ts";
+import {
+  connectRunner,
+  FakeSocket,
+  skipWithoutDatabase,
+  testDeps,
+  useTestDatabase,
+} from "./testing.ts";
+
+// 接一条假的网页连接，收集发给网页的事件。
+function watch(deps: ApiDeps): ServerEvent[] {
+  const page = new FakeSocket();
+  deps.events.attach(page.asWebSocket(), {
+    sessionId: "s1",
+    member: { id: "u1", name: "老板", email: "boss@example.com" },
+  });
+  return page.sent;
+}
+
+const job = {
+  machineId: "m2",
+  sessionId: "t1",
+  bot: { id: "b1", name: "备份助手", prompt: "" },
+  model: { provider: "faux", id: "m", contextWindow: 1000 },
+  memory: "",
+  prompt: "hi",
+};
+
+// 这一组测试按顺序进行，共用一个库：前面连上的机器，后面接着用。还没有账号，所以不会自动建主机 Bot。
+describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  const machine = async (id: string) =>
+    (await t.db.select().from(machines).where(eq(machines.id, id)))[0];
+
+  test("第一次连上时插入机器，名称用 runner 报的；发 changed 和上线事件", async () => {
+    const deps = await testDeps(t.db);
+    const seen = watch(deps);
+    const before = Date.now();
+    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false, version: "1.0" });
+    await deps.persist.settled();
+
+    const row = (await machine("m2"))!;
+    assert.deepEqual(
+      [row.name, row.os, row.arch, row.runnerVersion, row.isHost, row.ledger],
+      ["file-server", "linux", "x64", "1.0", false, "# 台账"],
+    );
+    assert.ok(row.lastSeenAt.getTime() >= before);
+    assert.equal(row.ledgerSyncedAt?.getTime(), row.lastSeenAt.getTime());
+    assert.deepEqual(seen, [
+      { type: "changed", resource: "machines" },
+      { type: "machine", machineId: "m2", online: true, lastSeenAt: row.lastSeenAt.getTime() },
+    ]);
+  });
+
+  test("再次连上只更新系统、版本、台账这些，不覆盖成员改过的名称", async () => {
+    await t.db.update(machines).set({ name: "文件服务器" }).where(eq(machines.id, "m2"));
+    const deps = await testDeps(t.db);
+    const seen = watch(deps);
+    const over = { machineId: "m2", name: "file-server", host: false };
+    connectRunner(deps.hub, { ...over, os: "darwin", arch: "arm64", version: "1.1", ledger: "新" });
+    await deps.persist.settled();
+    const row = (await machine("m2"))!;
+    assert.deepEqual(
+      [row.name, row.os, row.arch, row.runnerVersion, row.ledger],
+      ["文件服务器", "darwin", "arm64", "1.1", "新"],
+    );
+    assert.deepEqual(
+      seen.map((e) => e.type),
+      ["changed", "machine"],
+    );
+
+    // 什么都没变的重连只发上线事件，网页不用重新取列表。
+    seen.length = 0;
+    connectRunner(deps.hub, { ...over, os: "darwin", arch: "arm64", version: "1.1", ledger: "新" });
+    await deps.persist.settled();
+    assert.deepEqual(
+      seen.map((e) => e.type),
+      ["machine"],
+    );
+    assert.equal((await t.db.select().from(machines)).length, 1);
+  });
+
+  test("断开时更新最后在线时间，发下线事件", async () => {
+    const deps = await testDeps(t.db);
+    const runner = connectRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    await deps.persist.settled();
+    const connectedAt = (await machine("m2"))!.lastSeenAt.getTime();
+    const seen = watch(deps);
+    await new Promise((r) => setTimeout(r, 5));
+    runner.close();
+    await deps.persist.settled();
+    const lastSeenAt = (await machine("m2"))!.lastSeenAt.getTime();
+    assert.ok(lastSeenAt > connectedAt);
+    assert.deepEqual(seen, [{ type: "machine", machineId: "m2", online: false, lastSeenAt }]);
+  });
+
+  test("done 带回的台账和 Bot 记忆写进对应的表，连同同步时间", async () => {
+    const deps = await testDeps(t.db);
+    await t.db.insert(bots).values({ id: "b1", name: "备份助手", machineId: "m2" });
+    const runner = connectRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    await deps.persist.settled();
+    const seen = watch(deps);
+    const before = Date.now();
+
+    const jobId = deps.hub.startJob(job)!;
+    runner.receive({
+      type: "done",
+      jobId,
+      seq: 1,
+      status: "succeeded",
+      ledger: "# 装了 nginx",
+      memory: "老板喜欢简短的回复",
+    });
+    await deps.persist.settled();
+
+    const row = (await machine("m2"))!;
+    assert.equal(row.ledger, "# 装了 nginx");
+    assert.ok(row.ledgerSyncedAt!.getTime() >= before);
+    const [bot] = await t.db.select().from(bots).where(eq(bots.id, "b1"));
+    assert.equal(bot!.memory, "老板喜欢简短的回复");
+    assert.ok(bot!.memorySyncedAt!.getTime() >= before);
+    assert.deepEqual(seen, [
+      { type: "changed", resource: "machines" },
+      { type: "changed", resource: "bots" },
+    ]);
+
+    // 没带台账和记忆的 done 不动这两张表，也不发事件；Bot 已经不在了的记忆直接丢掉。
+    seen.length = 0;
+    runner.receive({ type: "done", jobId: deps.hub.startJob(job)!, seq: 1, status: "failed" });
+    const gone = deps.hub.startJob({ ...job, bot: { ...job.bot, id: "deleted" } })!;
+    runner.receive({ type: "done", jobId: gone, seq: 1, status: "succeeded", memory: "x" });
+    await deps.persist.settled();
+    assert.deepEqual(seen, []);
+    assert.equal((await machine("m2"))!.ledger, "# 装了 nginx");
+  });
+
+  test("主机换了机器 id：新的接替旧的，名称和 Bot 带过来，表里只有一台主机", async () => {
+    const deps = await testDeps(t.db);
+    connectRunner(deps.hub, { machineId: "host-1", name: "主机" }).close();
+    await deps.persist.settled();
+    await t.db.update(machines).set({ name: "办公室服务器" }).where(eq(machines.id, "host-1"));
+    await t.db.insert(bots).values({ id: "hb", name: "总管", machineId: "host-1" });
+    await t.db.insert(channels).values({ botId: "hb" });
+
+    const seen = watch(deps);
+    connectRunner(deps.hub, { machineId: "host-2", name: "主机", ledger: "重装后的台账" });
+    await deps.persist.settled();
+
+    assert.equal(await machine("host-1"), undefined);
+    const now = (await machine("host-2"))!;
+    assert.deepEqual([now.name, now.isHost, now.ledger], ["办公室服务器", true, "重装后的台账"]);
+    const hosts = await t.db.select().from(machines).where(eq(machines.isHost, true));
+    assert.deepEqual(
+      hosts.map((m) => m.id),
+      ["host-2"],
+    );
+    const [bot] = await t.db.select().from(bots).where(eq(bots.id, "hb"));
+    assert.equal(bot!.machineId, "host-2");
+    assert.equal((await t.db.select().from(channels).where(eq(channels.botId, "hb"))).length, 1);
+    // 别的机器和它上面的 Bot 不受影响。
+    assert.equal((await machine("m2"))!.isHost, false);
+    assert.equal((await t.db.select().from(bots).where(eq(bots.id, "b1")))[0]!.machineId, "m2");
+    assert.deepEqual(seen.slice(0, 3), [
+      { type: "changed", resource: "machines" },
+      { type: "changed", resource: "bots" },
+      { type: "machine", machineId: "host-2", online: true, lastSeenAt: now.lastSeenAt.getTime() },
+    ]);
+  });
+
+  test("写库失败只打印，不抛出，也不耽误后面的写入", async () => {
+    const deps = await testDeps(t.db);
+    const logged: unknown[] = [];
+    const original = console.error;
+    console.error = (...args) => logged.push(args);
+    try {
+      // 台账里有 PostgreSQL 的文本存不了的 0 字节，这一条会被数据库拒绝。
+      const runner = connectRunner(deps.hub, { machineId: "m3", host: false, ledger: "坏\0的" });
+      assert.deepEqual(runner.sent[0], { type: "welcome", acked: {} });
+      connectRunner(deps.hub, { machineId: "m4", host: false, name: "db-01" });
+      await deps.persist.settled();
+    } finally {
+      console.error = original;
+    }
+    assert.equal(logged.length, 1);
+    assert.equal(await machine("m3"), undefined);
+    assert.equal((await machine("m4"))?.name, "db-01");
+    assert.ok(deps.hub.isOnline("m3"));
+    // 这一组测试从头到尾没有账号，所以主机连上过也没有建主机 Bot。
+    assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, false);
+  });
+});

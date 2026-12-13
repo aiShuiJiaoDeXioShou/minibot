@@ -111,8 +111,11 @@ function tokenFrom(cookieHeader: string | undefined): string | undefined {
   return pair?.slice(prefix.length) || undefined;
 }
 
-/** 一个有效的登录会话。`renewed` 为真表示这次把有效期续满了，调用方应该把 cookie 也重新写一次。 */
-export type Session = { member: Member; token: string; renewed: boolean };
+/**
+ * 一个有效的登录会话。`id` 是它的标识（cookie 里随机串的哈希，可以放心留在内存里和日志里），`/ws` 用它区分连接属于哪个登录会话；
+ * `renewed` 为真表示这次把有效期续满了，调用方应该把 cookie 也重新写一次。
+ */
+export type Session = { id: string; member: Member; token: string; renewed: boolean };
 
 /**
  * 按请求带来的 cookie 找登录会话。HTTP 接口和 `/ws` 握手都用它。
@@ -144,7 +147,8 @@ export async function findSession(
       .update(sessions)
       .set({ expiresAt: new Date(now + SESSION_TTL) })
       .where(eq(sessions.tokenHash, tokenHash));
-  return { member: { id: row.id, name: row.name, email: row.email }, token, renewed };
+  const member = { id: row.id, name: row.name, email: row.email };
+  return { id: tokenHash, member, token, renewed };
 }
 
 /** 让请求带来的那个登录会话失效（登出）。没带 cookie 或会话本来就不存在时什么都不做。 */

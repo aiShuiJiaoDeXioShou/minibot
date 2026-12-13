@@ -1,5 +1,5 @@
 /**
- * 只给测试用的工具，正式代码不引用：每个测试文件一个临时数据库，假的 WebSocket 连接，加一个带着 cookie 调接口的小客户端。
+ * 只给测试用的工具，正式代码不引用：每个测试文件一个临时数据库，一份接口的依赖（`testDeps`），加一个带着 cookie 调接口的小客户端。
  *
  * 临时数据库建在 `DATABASE_URL` 指向的那个 PostgreSQL 实例上，名字是 `minibot_test_<时间>_<随机串>`，
  * 所以同时跑的测试文件、别的检出里同时在跑的测试互不影响；测试结束后删掉。进程被强行结束时删不掉，
@@ -7,12 +7,21 @@
  */
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before } from "node:test";
+import { fauxProvider } from "@earendil-works/pi-ai";
 import { type Hello, PROTOCOL_VERSION } from "@minibot/protocol";
 import postgres from "postgres";
 import type { WebSocket } from "ws";
+import type { ApiDeps } from "./api/http.ts";
 import { type Database, type Db, openDatabase } from "./db.ts";
-import type { Hub } from "./hub.ts";
+import { createEvents } from "./events.ts";
+import { createHub, type Hub } from "./hub.ts";
+import { createModels, type Models } from "./llm.ts";
+import { createPersist } from "./persist.ts";
+import { loadSettings } from "./settings.ts";
 
 const adminUrl = process.env.DATABASE_URL;
 const PREFIX = "minibot_test_";
@@ -85,8 +94,48 @@ export function useTestDatabase(): { readonly db: Db; readonly url: string } {
   };
 }
 
-// 测试里 hub 的加入密钥，`connectRunner` 默认用它。
-const TEST_JOIN_KEY = "test-join-key";
+/** `testDeps` 里的加入密钥，测试里假扮 runner 发 `hello` 时用。 */
+export const TEST_JOIN_KEY = "test-join-key";
+
+let sharedModels: Promise<Models> | undefined;
+
+// 一个测试进程共用一份模型运行时：只有两个假模型 `faux/m` 和 `faux/m2`，凭证目录是空的临时目录，不读这台机器上的配置。
+function testModels(): Promise<Models> {
+  sharedModels ??= createModels(mkdtempSync(join(tmpdir(), "minibot-test-pi-"))).then((models) => {
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "m" }, { id: "m2" }] });
+    models.registerNativeProvider(faux.provider);
+    return models;
+  });
+  return sharedModels;
+}
+
+/**
+ * 给测试装一份接口的依赖，接法和 `main.ts` 一样：hub 报上来的事经 `persist` 写进 `db`，再由 `events` 通知网页。
+ * 顺带插入 `settings` 那一行（`main.ts` 启动时也会做）。每调用一次得到一套新的 hub 和 events；同一个 `db` 上可以建多套。
+ * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`
+ * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`
+ */
+export async function testDeps(db: Db, over: Partial<ApiDeps> = {}): Promise<ApiDeps> {
+  await loadSettings(db);
+  const events = createEvents();
+  const persist = createPersist(db, events);
+  const hub = createHub(TEST_JOIN_KEY, {
+    onConnect: persist.connected,
+    onDisconnect: persist.disconnected,
+    onLedger: persist.ledger,
+    onMemory: persist.memory,
+  });
+  return {
+    db,
+    hub,
+    models: await testModels(),
+    events,
+    persist,
+    joinKey: TEST_JOIN_KEY,
+    serverUrl: undefined,
+    ...over,
+  };
+}
 
 /**
  * 假的 WebSocket 连接，代替 `ws` 的连接交给 hub 或 events：`sent` 记下 server 发来的每条消息（已解析），
@@ -148,7 +197,7 @@ export type TestResponse<T> = { status: number; body: T; setCookie: string[] };
 /**
  * 包一层 Hono 应用，像浏览器一样记住 server 设置的 cookie 并在后面的请求里带上，用来测登录之后的接口。
  * 每调用一次 `testClient` 得到一个独立的「浏览器」。
- * @param app 有 `request` 方法的 Hono 应用，如 `createApi(db)`
+ * @param app 有 `request` 方法的 Hono 应用，如 `createApi(await testDeps(db))`
  * @returns `get`、`post`、`put`、`patch`、`delete` 五个方法；类型参数是响应体的类型，不做运行时检查
  */
 export function testClient(app: {

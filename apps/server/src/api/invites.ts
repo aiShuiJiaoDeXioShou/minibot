@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { createUser, hashToken, newToken } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { invites } from "../schema.ts";
-import { type ApiEnv, currentMember, HttpError, jsonBody } from "./http.ts";
+import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody } from "./http.ts";
 import { parseAccount, signIn } from "./session.ts";
 
 const INVITE_TTL = 7 * 24 * 3600_000;
@@ -28,7 +28,7 @@ async function inviteStatus(db: Db, token: string): Promise<InviteStatus> {
 }
 
 /** 邀请链接的三个接口，挂在 `/api` 下。 */
-export function invitesApi(db: Db) {
+export function invitesApi({ db, events }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.post("/invites", async (c) => {
@@ -67,6 +67,7 @@ export function invitesApi(db: Db) {
       if (claimed.length === 0) throw new HttpError(410, "这条邀请刚刚被别人用掉了");
       return created;
     });
+    events.publish({ type: "changed", resource: "members" });
     return c.json(await signIn(c, db, member));
   });
 

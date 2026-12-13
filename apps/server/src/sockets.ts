@@ -1,0 +1,71 @@
+/**
+ * HTTP server 上的两个 WebSocket 入口：`/ws/runner` 是各台机器的 runner，交给 hub（它自己用 `hello` 里的加入密钥鉴权）；
+ * `/ws` 是网页，握手时用登录的 cookie 鉴权，通过后交给 `events.ts`。别的地址一律断开。
+ *
+ * 网页没登录时握手直接回 401，不建立连接：浏览器里表现为没有 `open`、只有 `error` 和 `close`。
+ */
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import { WebSocketServer } from "ws";
+import { findSession } from "./auth.ts";
+import type { Db } from "./db.ts";
+import type { Events } from "./events.ts";
+import type { Hub } from "./hub.ts";
+
+// 网页发来的消息只有接入模型时的回答，最长的是粘贴回来的授权地址，64 KB 足够；超过的 ws 会直接断开连接。
+const WEB_MAX_PAYLOAD = 64 * 1024;
+// 每隔这么久给网页连接发一次 ping：中间有反向代理时，长时间没有数据的连接会被它断开（nginx 默认 60 秒）。
+const PING_EVERY = 30_000;
+
+const ignore = () => {};
+
+type UpgradeListener = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+
+/**
+ * 在一个 HTTP server 上接管 WebSocket 的握手。只调用一次。
+ * @param server Node 的 HTTP server（`serve()` 的返回值或 `createServer()`）
+ * @returns `close` 停掉定时的 ping 并断开全部连接，关 server 之前调用
+ */
+export function mountSockets(
+  server: { on(event: "upgrade", listener: UpgradeListener): unknown },
+  { db, hub, events }: { db: Db; hub: Hub; events: Events },
+): { close: () => void } {
+  const runners = new WebSocketServer({ noServer: true });
+  const web = new WebSocketServer({ noServer: true, maxPayload: WEB_MAX_PAYLOAD });
+
+  server.on("upgrade", (req, socket, head) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path === "/ws/runner")
+      return runners.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
+    if (path !== "/ws") return socket.destroy();
+    // 查登录会话要等数据库，这期间连接上的错误（对方已经断开）没有别人接，不接住会让进程退出。
+    socket.on("error", ignore);
+    findSession(db, req.headers.cookie)
+      .then((session) => {
+        socket.off("error", ignore);
+        if (!session)
+          return socket.end(
+            "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+          );
+        const client = { sessionId: session.id, member: session.member };
+        web.handleUpgrade(req, socket, head, (ws) => events.attach(ws, client));
+      })
+      .catch((error: unknown) => {
+        console.error("/ws 握手时查登录会话出错：", error);
+        socket.destroy();
+      });
+  });
+
+  const ping = setInterval(() => {
+    for (const ws of web.clients) if (ws.readyState === ws.OPEN) ws.ping();
+  }, PING_EVERY);
+  // 只剩这个定时器时不拦着进程退出。
+  ping.unref();
+
+  return {
+    close() {
+      clearInterval(ping);
+      for (const ws of [...runners.clients, ...web.clients]) ws.terminate();
+    },
+  };
+}

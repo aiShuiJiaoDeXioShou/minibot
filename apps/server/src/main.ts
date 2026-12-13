@@ -1,6 +1,12 @@
 /**
- * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接，
- * 在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
+ * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接、
+ * 在 `/ws` 上接受网页的连接（`sockets.ts`），在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
+ *
+ * 各模块之间怎么接在这里定：hub 报上来的事交给 `persist.ts` 写库，写完由 `events.ts` 通知网页；
+ * 接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
+ *
+ * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
+ * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -8,13 +14,31 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { WebSocketServer } from "ws";
+import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { mountDev } from "./dev.ts";
+import { createEvents } from "./events.ts";
 import { createHub } from "./hub.ts";
 import { createModels, streamHandler } from "./llm.ts";
+import { createPersist } from "./persist.ts";
 import { loadSettings } from "./settings.ts";
+import { mountSockets } from "./sockets.ts";
+
+// 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
+function configError(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+// `MINIBOT_URL` 会原样拼进加机器的命令和 webhook 链接，所以启动时就检查，并去掉结尾的 `/`。
+function readServerUrl(raw: string | undefined): string | undefined {
+  const value = raw?.trim().replace(/\/+$/, "");
+  if (!value) return undefined;
+  if (!/^https?:\/\//.test(value) || !URL.canParse(value))
+    configError(`MINIBOT_URL 要写成 http:// 或 https:// 开头的地址，现在是：${raw}`);
+  return value;
+}
 
 const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknown) => {
   // 数据库没准备好是部署的问题，只打印说明；其他异常是程序的问题，连同调用栈一起打印。
@@ -24,8 +48,17 @@ const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknow
 // 加入密钥存在数据库里，第一次启动时生成。环境变量可以盖过它（不改数据库里的值），测试和开发时用。
 const settings = await loadSettings(db);
 const joinKey = process.env.MINIBOT_JOIN_KEY ?? settings.joinKey;
+const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
-const hub = createHub(joinKey);
+const events = createEvents();
+const persist = createPersist(db, events);
+const hub = createHub(joinKey, {
+  onConnect: persist.connected,
+  onDisconnect: persist.disconnected,
+  onLedger: persist.ledger,
+  onMemory: persist.memory,
+});
+const deps: ApiDeps = { db, hub, models, events, persist, joinKey, serverUrl };
 
 const app = new Hono();
 app.get("/api/health", (c) => c.json({ ok: true }));
@@ -33,7 +66,7 @@ const stream = streamHandler(models, hub.authorize);
 app.post("/api/stream", (c) => stream(c.req.raw));
 if (process.env.MINIBOT_DEV === "1") mountDev(app, hub, models);
 // 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到下面的网页上。
-app.route("/", createApi(db));
+app.route("/", createApi(deps));
 // 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。
 const webRoot = fileURLToPath(new URL("./web", import.meta.url));
 if (existsSync(webRoot)) {
@@ -48,11 +81,7 @@ const server = serve({ fetch: app.fetch, port }, () => {
   spawnHostRunner();
 });
 
-const runners = new WebSocketServer({ noServer: true });
-server.on("upgrade", (req, socket, head) => {
-  if (req.url !== "/ws/runner") return socket.destroy();
-  runners.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
-});
+mountSockets(server, { db, hub, events });
 
 let stopping = false;
 let hostRunner: ReturnType<typeof spawn> | undefined;

@@ -1,6 +1,8 @@
 /**
  * 登录状态的接口（PRD A-1、D-4 的第一步）：`GET /session`、`POST /setup`、`POST /login`、`POST /logout`，都不用登录。
  * 建账号时的校验（`parseAccount`）和登录后的响应（`signIn`）也给 `invites.ts` 用。
+ *
+ * 建好第一个账号后顺带检查要不要建主机 Bot（`host-bot.ts`）：主机 runner 这时一般已经连上了。
  */
 import type {
   AccountBody,
@@ -14,9 +16,11 @@ import { count, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { checkLogin, createSession, createUser, deleteSession } from "../auth.ts";
 import type { Db } from "../db.ts";
+import { ensureHostBot } from "../host-bot.ts";
 import { users } from "../schema.ts";
 import {
   type ApiContext,
+  type ApiDeps,
   type ApiEnv,
   clearSessionCookie,
   HttpError,
@@ -47,7 +51,7 @@ export async function signIn(c: ApiContext, db: Db, member: Member): Promise<Sig
 }
 
 /** 登录状态的四个接口，挂在 `/api` 下。 */
-export function sessionApi(db: Db) {
+export function sessionApi({ db, events }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.get("/session", async (c) => {
@@ -67,6 +71,15 @@ export function sessionApi(db: Db) {
       return createUser(tx, account);
     });
     if (!member) throw new HttpError(409, "已经有账号了，请直接登录");
+    // 账号已经建好了：主机 Bot 这一步出错不能让建账号失败，下次主机 runner 连上时还会再试。
+    const created = await ensureHostBot(db).catch((error: unknown) => {
+      console.error("建主机 Bot 失败：", error);
+      return false;
+    });
+    if (created) {
+      events.publish({ type: "changed", resource: "bots" });
+      events.publish({ type: "changed", resource: "chats" });
+    }
     return c.json(await signIn(c, db, member));
   });
 
@@ -84,6 +97,8 @@ export function sessionApi(db: Db) {
   api.post("/logout", async (c) => {
     await deleteSession(db, c.req.header("cookie"));
     clearSessionCookie(c);
+    const sessionId = c.get("sessionId");
+    if (sessionId) events.closeSession(sessionId);
     return c.json({ ok: true } satisfies Ok);
   });
 

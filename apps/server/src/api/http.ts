@@ -1,7 +1,10 @@
 /**
- * 各个接口文件共用的写法：出错怎么返回、请求体怎么校验、登录的成员从哪取、会话 cookie 怎么写。
- * 新加接口时照 `session.ts`、`invites.ts` 的样子写，用到的零件都从这里拿。
+ * 各个接口文件共用的写法：依赖怎么拿、出错怎么返回、请求体怎么校验、登录的成员从哪取、会话 cookie 怎么写。
+ * 新加接口时照 `session.ts`、`bots.ts` 的样子写，用到的零件都从这里拿。
  *
+ * - 接口要用的东西（数据库、hub、模型、往网页发事件……）都在 `ApiDeps` 这一个对象里：`main.ts` 建一次，传给 `createApi`，
+ *   它再原样传给每个资源的函数，各自解构出要用的那几项。要加一项依赖：在 `ApiDeps` 里加一个字段并写清楚是什么，
+ *   在 `main.ts` 和 `testing.ts` 的 `testDeps` 里各填一处。接口文件不自己建连接、不读环境变量。
  * - 出错一律 `throw new HttpError(状态码, "一句中文原因")`，由 `createApi` 里的 `onError` 统一转成
  *   `{ "error": "原因" }`。处理函数里不自己拼错误响应。
  * - 请求体来自网络，不可信：处理函数的第一步用 `jsonBody` 读出来，再用 `text` 这样的函数逐个取字段，
@@ -13,9 +16,35 @@ import type { Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
+import type { Db } from "../db.ts";
+import type { Events } from "../events.ts";
+import type { Hub } from "../hub.ts";
+import type { Models } from "../llm.ts";
+import type { Persist } from "../persist.ts";
 
-/** 接口处理函数里能用 `c.get` 取到的值。`member` 是当前登录的成员，不用登录的接口里没登录时是 `undefined`。 */
-export type ApiEnv = { Variables: { member: Member | undefined } };
+/** 接口用到的全部依赖，`createApi` 和 `api/` 下每个资源的函数都收它。 */
+export type ApiDeps = {
+  /** 数据库。 */
+  db: Db;
+  /** runner 的连接和执行中的任务：机器是否在线、Bot 是否在执行、停任务、断开机器。 */
+  hub: Hub;
+  /** pi 的模型运行时：判断一个 `provider/id` 是不是 server 上有的模型。 */
+  models: Models;
+  /** 往网页发事件（`/ws`）。数据改动成功之后调用 `events.publish`。 */
+  events: Events;
+  /** runner 上报内容的落库队列。移除机器前要等它排空（`persist.settled()`）。 */
+  persist: Persist;
+  /** 实际生效的加入密钥：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，这里是环境变量的值。 */
+  joinKey: string;
+  /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
+  serverUrl: string | undefined;
+};
+
+/**
+ * 接口处理函数里能用 `c.get` 取到的值。`member` 是当前登录的成员，`sessionId` 是这次请求所属登录会话的标识
+ * （`events.publishTo` 用它只发给这个登录会话的网页）；不用登录的接口里没登录时两个都是 `undefined`。
+ */
+export type ApiEnv = { Variables: { member: Member | undefined; sessionId: string | undefined } };
 
 /** 接口处理函数的上下文。 */
 export type ApiContext = Context<ApiEnv>;
@@ -53,7 +82,8 @@ export async function jsonBody(c: ApiContext): Promise<Record<string, unknown>> 
 /**
  * 从请求体里取一个必填的文字字段。
  * @param label 出错时提示里用的中文名，如「名称」
- * @param limits `max` 是最多几个字符；`min` 是最少几个，默认 1；`trim` 为 `false` 时不去掉首尾空白（密码）
+ * @param limits `max` 是最多几个字符；`min` 是最少几个，默认 1，写 0 表示可以是空字符串（但字段本身还是要有）；
+ *   `trim` 为 `false` 时不去掉首尾空白（密码、Markdown 全文）
  * @returns 去掉首尾空白后的值
  * @throws 不是字符串、太短、太长时抛 400，原因里带 `label`
  */
@@ -67,7 +97,7 @@ export function text(
   if (typeof raw !== "string") throw new HttpError(400, `请填写${label}`);
   const value = limits.trim === false ? raw : raw.trim();
   const min = limits.min ?? 1;
-  if (value.length === 0) throw new HttpError(400, `请填写${label}`);
+  if (value.length === 0 && min > 0) throw new HttpError(400, `请填写${label}`);
   if (value.length < min) throw new HttpError(400, `${label}至少 ${min} 个字符`);
   if (value.length > limits.max) throw new HttpError(400, `${label}不能超过 ${limits.max} 个字符`);
   return value;
