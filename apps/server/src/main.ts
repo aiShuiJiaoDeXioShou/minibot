@@ -1,21 +1,28 @@
 /**
- * server 进程：提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接，
+ * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接，
  * 在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
  */
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
+import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { mountDev } from "./dev.ts";
 import { createHub } from "./hub.ts";
 import { createModels, streamHandler } from "./llm.ts";
+import { loadSettings } from "./settings.ts";
 
-// shortcut: 加入密钥暂时来自环境变量或每次启动随机生成，接上数据库（M1）后存进 settings 表。
-const joinKey = process.env.MINIBOT_JOIN_KEY ?? randomBytes(16).toString("hex");
+const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknown) => {
+  // 数据库没准备好是部署的问题，只打印说明；其他异常是程序的问题，连同调用栈一起打印。
+  console.error(error instanceof DatabaseSetupError ? error.message : error);
+  process.exit(1);
+});
+// 加入密钥存在数据库里，第一次启动时生成。环境变量可以盖过它（不改数据库里的值），测试和开发时用。
+const settings = await loadSettings(db);
+const joinKey = process.env.MINIBOT_JOIN_KEY ?? settings.joinKey;
 const models = await createModels();
 const hub = createHub(joinKey);
 

@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { eq, sql } from "drizzle-orm";
+import { assertVersion, DatabaseSetupError, openDatabase } from "./db.ts";
+import { bots, channels, machines, messages, routines, runs } from "./schema.ts";
+import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
+
+test("没有 DATABASE_URL 时说明要设什么", async () => {
+  await assert.rejects(openDatabase(undefined), (error: Error) => {
+    assert.ok(error instanceof DatabaseSetupError);
+    assert.match(error.message, /没有设置 DATABASE_URL/);
+    assert.match(error.message, /DATABASE_URL=postgres:\/\//);
+    return true;
+  });
+});
+
+test("连不上时说明原因，打印的地址里没有密码", async () => {
+  await assert.rejects(
+    openDatabase("postgres://someone:hunter2@127.0.0.1:1/nothing"),
+    (error: Error) => {
+      assert.ok(error instanceof DatabaseSetupError);
+      assert.match(error.message, /连不上数据库/);
+      assert.match(error.message, /没有 PostgreSQL 在监听/);
+      assert.doesNotMatch(error.message, /hunter2/);
+      return true;
+    },
+  );
+});
+
+test("版本低于 16 时拒绝", () => {
+  assertVersion(160000);
+  assertVersion(170002);
+  assert.throws(() => assertVersion(150013), /PostgreSQL 15.*需要 16/);
+});
+
+describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("库不存在时说明要先建库", async () => {
+    const url = new URL(t.url);
+    url.pathname = "/minibot_no_such_database";
+    await assert.rejects(openDatabase(url.href), /这个库不存在/);
+  });
+
+  test("迁移建好全部的表，再执行一次不出错", async () => {
+    const rows = await t.db.execute<{ table_name: string }>(
+      sql`select table_name from information_schema.tables where table_schema = 'public' order by 1`,
+    );
+    assert.deepEqual(
+      rows.map((r) => r.table_name),
+      [
+        "bots",
+        "channels",
+        "invites",
+        "machines",
+        "messages",
+        "routines",
+        "runs",
+        "sessions",
+        "settings",
+        "users",
+      ],
+    );
+    const again = await openDatabase(t.url);
+    await again.close();
+  });
+
+  test("Bot 名全团队唯一，不区分大小写", async () => {
+    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    await t.db.insert(machines).values({ id: "m-name", ...machine });
+    await t.db.insert(bots).values({ name: "Web-01", machineId: "m-name" });
+    await assert.rejects(t.db.insert(bots).values({ name: "web-01", machineId: "m-name" }));
+  });
+
+  test("对话要么属于一个 Bot，要么是有名字的群聊", async () => {
+    await assert.rejects(t.db.insert(channels).values({}));
+    await assert.rejects(t.db.insert(channels).values({ botId: "nobody", name: "群" }));
+  });
+
+  test("例行任务至少有一种触发方式", async () => {
+    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    await t.db.insert(machines).values({ id: "m-routine", ...machine });
+    const [bot] = await t.db
+      .insert(bots)
+      .values({ name: "巡检", machineId: "m-routine" })
+      .returning();
+    const [own] = await t.db.insert(channels).values({ botId: bot!.id }).returning();
+    const routine = { botId: bot!.id, channelId: own!.id, name: "每日巡检", instruction: "查磁盘" };
+    await assert.rejects(t.db.insert(routines).values(routine));
+    await t.db.insert(routines).values({ ...routine, cron: "0 9 * * 1-5" });
+  });
+
+  test("移除机器时 Bot、它的对话和任务一起删掉，它在群聊里说过的话留着", async () => {
+    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    await t.db.insert(machines).values({ id: "m-gone", ...machine });
+    const [bot] = await t.db
+      .insert(bots)
+      .values({ name: "备份助手", machineId: "m-gone" })
+      .returning();
+    const [own] = await t.db.insert(channels).values({ botId: bot!.id }).returning();
+    const [group] = await t.db.insert(channels).values({ name: "运维" }).returning();
+    const [run] = await t.db
+      .insert(runs)
+      .values({ channelId: group!.id, sessionId: group!.id, botId: bot!.id })
+      .returning();
+    const reply = { authorKind: "bot" as const, authorId: bot!.id };
+    await t.db.insert(messages).values({ ...reply, channelId: own!.id });
+    const [kept] = await t.db
+      .insert(messages)
+      .values({ ...reply, channelId: group!.id, runId: run!.id })
+      .returning();
+
+    await t.db.delete(machines).where(eq(machines.id, "m-gone"));
+
+    assert.deepEqual(await t.db.select().from(bots).where(eq(bots.id, bot!.id)), []);
+    assert.deepEqual(await t.db.select().from(channels).where(eq(channels.id, own!.id)), []);
+    assert.deepEqual(await t.db.select().from(runs).where(eq(runs.id, run!.id)), []);
+    const left = await t.db.select().from(messages).where(eq(messages.authorId, bot!.id));
+    assert.deepEqual(
+      left.map((m) => [m.id, m.channelId, m.runId]),
+      [[kept!.id, group!.id, null]],
+    );
+  });
+});

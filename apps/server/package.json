@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": "./src/main.ts",
+  "scripts": {
+    "db:generate": "drizzle-kit generate"
+  },
   "dependencies": {
     "@earendil-works/pi-ai": "catalog:",
     "@earendil-works/pi-coding-agent": "catalog:",

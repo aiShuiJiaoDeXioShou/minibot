@@ -9,7 +9,7 @@
     "check": "oxfmt --check && oxlint --deny-warnings && knip --treat-config-hints-as-errors && pnpm typecheck",
     "fix": "oxfmt && oxlint --fix",
     "typecheck": "pnpm -r exec tsc --noEmit",
-    "test": "node --test \"{apps,packages}/*/src/**/*.test.ts\"",
+    "test": "node --env-file-if-exists=.env --test \"{apps,packages}/*/src/**/*.test.ts\"",
     "build": "pnpm --filter @minibot/web build && pnpm --filter @linghe/minibot build",
     "icons": "pnpm --filter @minibot/web icons"
   },

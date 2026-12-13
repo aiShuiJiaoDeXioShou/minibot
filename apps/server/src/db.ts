@@ -1,0 +1,120 @@
+/**
+ * 数据库连接（PRD D-3）：用 `postgres` 驱动加 Drizzle 连 PostgreSQL，启动时检查能否连上、版本是否够，然后执行迁移。
+ * 只有 server 连数据库，别的文件从这里拿 `Db`，不自己建连接。
+ *
+ * 迁移 SQL 由 drizzle-kit 按 `schema.ts` 生成，放在 `apps/server/drizzle/`；发布后被拷到 bundle 旁边的 `drizzle/`。
+ * 所以按本文件的位置找两处：旁边的 `./drizzle`（发布后），上一级的 `../drizzle`（从源码运行）。
+ */
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import { drizzle, type PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
+import * as schema from "./schema.ts";
+
+/** 查询用的句柄。事务回调里的 `tx` 也是这个类型，所以收 `Db` 的函数既能直接用，也能放进事务里。 */
+export type Db = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
+
+/** 一个已经检查过、迁移完的数据库。`close` 关掉全部连接，之后 `db` 不能再用。 */
+export type Database = { db: Db; close: () => Promise<void> };
+
+/** 数据库没准备好：`message` 是给部署的人看的中文说明，写了原因和怎么办。启动时遇到它就打印并退出。 */
+export class DatabaseSetupError extends Error {}
+
+const MIN_VERSION = 16;
+
+const HOW_TO_SET = `minibot 需要 PostgreSQL ${MIN_VERSION} 或更高版本。装好并建一个空库后，用 DATABASE_URL 告诉 minibot 怎么连：
+  DATABASE_URL=postgres://用户:密码@主机:5432/库名 minibot server`;
+
+// 打印连接地址时去掉密码。
+function redact(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.password) u.password = "***";
+    return u.href;
+  } catch {
+    // 不是合法的地址，原样打印没有意义，也可能带着密码
+    return "（DATABASE_URL 不是合法的地址）";
+  }
+}
+
+// 按驱动和 PostgreSQL 给的错误码，说明最可能的原因和该做什么。
+function connectHint(code: unknown): string {
+  switch (code) {
+    case "ECONNREFUSED":
+    case "ENOTFOUND":
+    case "EHOSTUNREACH":
+    case "ETIMEDOUT":
+    case "CONNECT_TIMEOUT":
+      return "这个地址上没有 PostgreSQL 在监听。检查它是否已经启动，DATABASE_URL 里的主机和端口对不对。";
+    case "28P01":
+    case "28000":
+      return "用户名或密码不对，或者 pg_hba.conf 不允许这个用户从这里连接。";
+    case "3D000":
+      return "这个库不存在。先建一个空库（createdb 库名），或者把 DATABASE_URL 改成已有的库。";
+    default:
+      return "检查 PostgreSQL 是否已经启动，DATABASE_URL 里的主机、端口、用户名、密码和库名对不对。";
+  }
+}
+
+/**
+ * 检查版本号够不够。
+ * @param versionNum `server_version_num` 的值，如 `160004` 表示 16.4
+ * @throws 低于 16 时抛 `DatabaseSetupError`
+ */
+export function assertVersion(versionNum: number): void {
+  const major = Math.floor(versionNum / 10000);
+  if (major >= MIN_VERSION) return;
+  throw new DatabaseSetupError(
+    `数据库的版本是 PostgreSQL ${major}，minibot 需要 ${MIN_VERSION} 或更高版本。\n请升级 PostgreSQL，或者把 DATABASE_URL 指向一个 ${MIN_VERSION} 以上的实例。`,
+  );
+}
+
+/**
+ * 连上数据库，检查版本，执行还没执行过的迁移。
+ * @param url 连接地址，一般来自环境变量 `DATABASE_URL`
+ * @throws 没给地址、连不上、版本低于 16、迁移失败时抛 `DatabaseSetupError`，这时已经没有打开的连接
+ */
+export async function openDatabase(url: string | undefined): Promise<Database> {
+  if (!url) throw new DatabaseSetupError(`没有设置 DATABASE_URL。\n${HOW_TO_SET}`);
+  let sql: postgres.Sql;
+  try {
+    // 迁移每次启动都会执行「如果不存在就创建」，PostgreSQL 为此发的提示不用打印。
+    sql = postgres(url, { onnotice: false, connect_timeout: 10 });
+  } catch (error) {
+    throw new DatabaseSetupError(
+      `DATABASE_URL 的格式不对：${(error as Error).message}\n${HOW_TO_SET}`,
+    );
+  }
+  try {
+    let versionNum: number;
+    try {
+      const rows = await sql`select current_setting('server_version_num')::int as v`;
+      versionNum = rows[0]?.v;
+    } catch (error) {
+      const { code, message } = error as { code?: unknown; message: string };
+      throw new DatabaseSetupError(
+        `连不上数据库 ${redact(url)}：${message}\n${connectHint(code)}\n${HOW_TO_SET}`,
+      );
+    }
+    assertVersion(versionNum);
+    const db = drizzle(sql, { schema });
+    const migrationsFolder = ["./drizzle", "../drizzle"]
+      .map((path) => fileURLToPath(new URL(path, import.meta.url)))
+      .find((dir) => existsSync(dir));
+    if (!migrationsFolder)
+      throw new DatabaseSetupError("找不到迁移文件（drizzle 目录）。安装包不完整，请重新安装。");
+    try {
+      await migrate(db, { migrationsFolder });
+    } catch (error) {
+      throw new DatabaseSetupError(
+        `数据库迁移失败：${(error as Error).message}\n这个库里的表可能被别的程序改过。换一个空库，或者按上面的错误修复后重试。`,
+      );
+    }
+    return { db, close: () => sql.end() };
+  } catch (error) {
+    await sql.end();
+    throw error;
+  }
+}
