@@ -41,6 +41,7 @@
 | 2026-12-14 | 补上 M0 缺的 `routine` 工具：协议加 `call` / `result`，runner 加 `routine.ts` 和 `calls.ts`，`hub.ts` 把调用交给外面传进来的处理函数（`createHub` 的回调改成一个选项对象）。断线重连后重发、server 按调用 id 去重、60 秒超时。例行任务的存储和调度还没做。以 MIT 许可证开源，仓库在 GitHub `aiShuiJiaoDeXioShou/minibot` |
 | 2026-12-14 | server 接上 PostgreSQL：启动时检查连接和版本、自动迁移，10 张表（新增 `sessions`），加入密钥存进 `settings` 表。实现账号接口（首个账号、登录登出、邀请注册、成员列表），`/api/*` 默认要登录，出错的响应统一为状态码加 `{ error }`。`packages/protocol/src/api.ts` 定下 v1 全部网页接口和 `/ws` 事件的类型。机器是否在线不落库。测试读根目录的 `.env`，需要数据库的测试各自建临时库 |
 | 2026-12-14 | 发布与安装：`pnpm build:runner` 用 Bun 把 runner 编译成可执行文件 `minibot-runner`（Linux x64、arm64 和 macOS arm64）；`--install-service` 把 server 或 runner 注册成 systemd 的系统服务，共用的代码放在新包 `packages/service`；`minibot auth login / logout` 转给 pi，凭证存在 minibot 自己的数据目录。可执行文件在 macOS 上用真实模型跑通，Linux 和 systemd 上没有实测 |
+| 2026-12-14 | server 实现机器、Bot、对话列表、团队记忆、设置的接口；机器上线下线、台账和 Bot 记忆副本落库；建好推给网页的 `/ws`（登录的 cookie 鉴权，登出时断开）；首次初始化时自动建主机 Bot；新环境变量 `MINIBOT_URL`。主机换机器 id 时新的接替旧的；移除在线的机器会让它的 runner 退出 |
 
 ## 1. 定位与目标
 
@@ -92,7 +93,7 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4） | P0 |
+| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`） | P0 |
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
@@ -100,7 +101,7 @@
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
-| D-8 | 主机：`minibot server` 启动后自动在本机拉起一个 runner（子进程，用 Node 运行，和其他机器上的 runner 是同一份代码，退出时自动重启），以 server 的系统用户运行，用户不需要执行加机器的命令。这台机器在机器列表里默认叫「主机」，可以改名。首次访问完成初始化时，自动在它上面建一个叫「主机」的 Bot，只建这一次；它是普通 Bot，可以改名、删除 | P0 |
+| D-8 | 主机：`minibot server` 启动后自动在本机拉起一个 runner（子进程，用 Node 运行，和其他机器上的 runner 是同一份代码，退出时自动重启），以 server 的系统用户运行，用户不需要执行加机器的命令。这台机器在机器列表里默认叫「主机」，可以改名。首次访问完成初始化时，自动在它上面建一个叫「主机」的 Bot，只建这一次；它是普通 Bot，可以改名、删除。主机 Bot 在建好第一个账号时就建（主机 runner 当时还没连上的话，等它连上时建）；「主机」这个名字已经被占时叫「主机 2」。主机的数据目录被清掉后主机 runner 会换一个机器 id：新的接替旧的，原来主机上的 Bot 和成员改过的机器名都带到新的这台上，旧的那一行删掉 | P0 |
 
 ### 4.2 账号
 
@@ -129,9 +130,9 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| N-1 | 机器列表：名称、在线状态、系统、runner 版本、上面的 Bot、正在执行的任务、最近一次任务的时间和状态；可改名、移除（主机不能移除） | P0 |
+| N-1 | 机器列表：名称、在线状态、系统、runner 版本、上面的 Bot、正在执行的任务、最近一次任务的时间和状态；可改名、移除（主机不能移除）。移除一台在线的机器时，server 先断开它并让 runner 退出（原因写在 runner 的日志里），它上面执行中的任务标成失败；之后有人在那台机器上重新启动 runner，它作为一台没有 Bot 的新机器重新加入 | P0 |
 | N-2 | 机器加入时不创建 Bot。一台机器上可以没有 Bot；这时它只出现在机器页里，侧栏里没有它 | P0 |
-| N-3 | Bot 由成员在机器页新建：选一台机器，填名称（全团队唯一）、职责说明（提示词）、选用的模型。新建时自动生成它自己的对话。任何 Bot 都可以编辑、删除，包括主机 Bot | P0 |
+| N-3 | Bot 由成员在机器页新建：选一台机器，填名称（全团队唯一）、职责说明（提示词）、选用的模型。新建时自动生成它自己的对话。任何 Bot 都可以编辑、删除，包括主机 Bot。名称 1～40 个字符，不区分大小写全团队唯一，不能有 `@` 和换行；职责说明最多 20000 个字符 | P0 |
 | N-4 | 每个 Bot 可以单独选用模型（从 server 上可用的模型里选）；不选就用默认模型 | P0 |
 | N-5 | 工具 `bash`、`read`、`write`、`edit` 全部开启，以 runner 的系统用户身份直接操作本机；另有 `routine` 工具（4.6 节） | P0 |
 | N-7 | 把一个 Bot 复制到其他机器 | P1 |
@@ -244,11 +245,15 @@ apps/
       schema.ts           10 张表（6.5 节）
       settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
       auth.ts             密码哈希与登录会话
-      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法
+      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法。已有：session、invites、members、machines、bots、chats、memory、settings
       testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
       service.ts          --install-service：server 这个服务的设置
       auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
-      hub.ts              runner 连接、任务下发与事件汇总、任务令牌，以及 Web 推送
+      hub.ts              runner 连接、任务下发与事件汇总、任务令牌
+      sockets.ts          两个 WebSocket 入口：/ws/runner（runner）和 /ws（网页，用登录的 cookie 鉴权）
+      events.ts           推给网页的事件：发给所有在线的网页或只发给一个登录会话；校验并分发网页发来的消息
+      persist.ts          runner 报上来的事落库：机器上线下线、台账副本、Bot 记忆副本
+      host-bot.ts         首次初始化时建主机 Bot，只建一次
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
       dev.ts              M0 临时的开发接口 /dev/*（MINIBOT_DEV=1 时挂载），M1 删除
       runs.ts             解析 @、创建任务、派发
@@ -295,7 +300,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；`protocol` 的 `api.ts` 已经定下 v1 全部网页接口的类型，其中只有账号这几个接口实现了；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务、模型 provider 这几组；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
