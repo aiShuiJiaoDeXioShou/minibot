@@ -1,6 +1,7 @@
 {
   "name": "minibot",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev:server": "node --env-file-if-exists=.env --watch apps/cli/src/cli.ts server",
