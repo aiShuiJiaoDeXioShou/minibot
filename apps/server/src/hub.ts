@@ -99,7 +99,8 @@ export function createHub(joinKey: string, { onLedger, onMemory }: HubOptions = 
   }
 
   function onMessage(ws: WebSocket, msg: RunnerMessage) {
-    if (msg.type === "hello") return;
+    // shortcut: `call` 先丢掉，routine 的处理函数接上之后再回 `result`。
+    if (msg.type === "hello" || msg.type === "call") return;
     const job = jobs.get(msg.jobId);
     if (msg.type === "done") {
       // 不认识的任务（server 重启过）也要 ack，否则 runner 一直留着它的缓存。
