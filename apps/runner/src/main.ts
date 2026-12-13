@@ -3,6 +3,7 @@
  *
  * 断线后按 1 秒到 30 秒退避重连，执行中的任务不受影响。每个任务的 `event` 和 `done` 都先放进它自己的发件箱，
  * 收到 server 的 `welcome` 后补发对方没收到的部分，收到 `ack` 后才丢掉整个任务。被 server 拒绝（`REJECT_CODE`）时退出。
+ * `routine` 工具的 `call` 不进发件箱，由 `calls.ts` 记着，同样在 `welcome` 之后重发。
  */
 import { arch, hostname, platform } from "node:os";
 import { parseArgs } from "node:util";
@@ -17,11 +18,13 @@ import {
   type RunnerMessage,
   parseServerMessage,
 } from "@minibot/protocol";
+import { createCalls } from "./calls.ts";
 import { isSafeId, listBots, loadMachineId, readMemory, saveBotName } from "./home.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { appendOplog } from "./oplog.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
+import { routineTool } from "./routine.ts";
 import { openSession } from "./sessions.ts";
 import { tools } from "./tools.ts";
 
@@ -52,9 +55,14 @@ let ws: WebSocket | undefined;
 let ready = false;
 let retryMs = 1000;
 
-function send(msg: RunnerMessage) {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+function send(msg: RunnerMessage): boolean {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(msg));
+  return true;
 }
+
+// 收到 `welcome` 之前不发：那时 server 还没有确认这条连接。
+const calls = createCalls((msg) => ready && send(msg));
 
 function emit(
   jobId: string,
@@ -87,7 +95,7 @@ async function runJob(job: Job, state: Running) {
     model: job.model,
     systemPrompt,
     session,
-    tools,
+    tools: [...tools, routineTool((args, signal) => calls.request(job.jobId, args, signal))],
     prompt: job.prompt,
     onEvent: (event) => emit(job.jobId, { type: "event", event }),
     onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
@@ -131,6 +139,7 @@ async function onMessage(text: string) {
     }
     ready = true;
     retryMs = 1000;
+    calls.resend();
     console.log("runner: 已连接", serverUrl);
   } else if (msg.type === "job") startJob(msg);
   else if (msg.type === "steer") {
@@ -142,6 +151,7 @@ async function onMessage(text: string) {
     if (job) job.aborted = true;
     job?.run?.abort();
   } else if (msg.type === "ack") jobs.delete(msg.jobId);
+  else if (msg.type === "result") calls.settle(msg);
 }
 
 async function connect() {
