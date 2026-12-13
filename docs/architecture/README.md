@@ -1,0 +1,30 @@
+# 架构图
+
+用浏览器直接打开 HTML 即可查看（配色依赖 T3 主题变量，单独打开时颜色会偏淡）。
+
+| 文件 | 内容 | 状态 |
+|---|---|---|
+| [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | **当前开发，先看这张** |
+| [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | **当前开发** |
+| [05-v1-ui.html](05-v1-ui.html) | v1 界面示意（以 Bot 为核心）：Bot 页的对话、例行任务、设置，群聊，机器页 | **当前开发** |
+| [06-v1-flows.html](06-v1-flows.html) | v1 流程：一次任务、例行任务的定时触发与 webhook 触发、靠操作日志回滚 | **当前开发** |
+| [07-v1-data-deploy.html](07-v1-data-deploy.html) | v1 部署拓扑与数据放在哪（server 的 9 张表、机器本地目录） | **当前开发** |
+| [08-v1-design.html](08-v1-design.html) | v1 设计规范的效果图：按 [DESIGN.md](../../DESIGN.md) 的 token 画的 Bot 页、例行任务、群聊、机器页、弹窗和组件，自带浅色和深色，不依赖 T3 主题变量 | **当前开发** |
+| [03-team-pi-kernel-arch.html](03-team-pi-kernel-arch.html) | 团队版通用 Bot 平台：角色 Bot、调度器、kernel 子进程 | 历史，与当前方案不一致 |
+| [02-team-arch.html](02-team-arch.html) | 团队版：控制面 / 执行节点分离，含审批与沙箱 | 历史 |
+| [01-personal-arch.html](01-personal-arch.html) | 个人版 GrokBot：个人云电脑 | 历史 |
+
+## 当前方案的关键决定（04）
+
+- 定位：微小企业的机器运维与巡检。所有成员都被信任，不做安全隔离和权限控制。
+- 网络：server 可以在办公室，也可以在云主机上；机器只需要能主动连上 server；模型接口只有 server 需要访问。
+- Bot 固定住在某一台机器上，机器只是接入的节点，加入时不带 Bot；Bot 是建在机器上的应用，由成员新建和删除，一台机器可以有多个，也可以没有；没有调度器。
+- runner 是每台机器上的一个常驻进程，进程内直接嵌入 pi SDK；任务并发执行，不排队。
+- 主机 Bot：server 启动时自动在本机拉起一个 runner，首次安装时在这台机器上建一个普通 Bot（只建一次，可以删除），装好就能对话，不用先加机器。
+- 不设计操作护栏：runner 自动把每条命令和文件改动记进每个 Bot 自己的操作日志（`~/.minibot/bots/<bot>/oplog.jsonl`）；不限制访问，其他 Bot 需要时自己去看，出问题由 Bot 读日志回滚。
+- 全部只用 Node：一个 npm 包（`minibot server` / `minibot runner`）。官方支持最简单的 npm 安装；用户也可以从源码运行，或自己打包成 Docker 镜像（官方不提供镜像）；数据库只用 PostgreSQL 16+，文档说明如何安装。
+- 界面以 Bot 为核心：每个 Bot 有自己的页面（对话、例行任务、设置）；群聊用于多个 Bot 一起干活；机器单独一页。
+- 例行任务对齐 GrokBot 的 routine：属于一个 Bot，一段指令加触发方式（定时、webhook），只能由 Bot 用工具创建；触发时就是在对话里发一条消息唤醒它。
+- 数据分层：server 存对话、团队记忆、台账副本；机器本地存 pi 会话文件（即完整工作日志）、操作日志和机器台账 `~/.minibot/ledger.md`。
+- 模型：配置只在 server，登录和凭证直接用 pi 的那一套，在网页里完成（终端命令 `minibot auth login` 作为备用），pi 支持的 provider 和模型都能用；机器上的模型请求经 server 的 `/llm` 转发（类似 CPA），传的是 pi 自己的统一格式；每个 Bot 可以单独选模型，按 Bot 记用量。DeepSeek 只用于开发调试。
+- 待验证（M0）：runner 内嵌 pi 后的任务执行、流式事件、插话、停止、同一线程续接会话、同一进程并发多个会话。

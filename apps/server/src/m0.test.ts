@@ -1,0 +1,151 @@
+// M0 的端到端验证：真实的 runner 进程连上 hub，模型请求经 /api/stream 转发到 pi 的 faux 模型，不需要网络和凭证。
+// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一线程续接、操作日志。
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  type AssistantMessage,
+  type Message,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { WebSocketServer } from "ws";
+import { createHub } from "./hub.ts";
+import { createModels, findJobModel, streamHandler } from "./llm.ts";
+
+const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
+const file = join(home, "a.txt");
+const hub = createHub("k");
+let runner: ChildProcess;
+let close: () => void;
+let model: NonNullable<ReturnType<typeof findJobModel>>;
+
+const text = (m: Message) =>
+  typeof m.content === "string"
+    ? m.content
+    : m.content.map((c) => ("text" in c ? c.text : "")).join("");
+
+const call = (name: string, args: Record<string, string>) =>
+  fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
+
+// 按「最后一条带 [标签] 的用户消息」决定扮演哪个 Bot，按它之后的工具结果数决定走到第几步。
+function respond(messages: Message[]): AssistantMessage {
+  const at = messages.findLastIndex((m) => m.role === "user" && /^\[\w+\]/.test(text(m)));
+  const tag = text(messages[at]).match(/^\[(\w+)\]/)![1];
+  const rest = messages.slice(at + 1);
+  const results = rest.filter((m) => m.role === "toolResult");
+  const step = results.length;
+  if (tag === "A") {
+    if (step === 0) return call("write", { path: file, content: "hello" });
+    if (step === 1) return call("edit", { path: file, oldText: "hello", newText: "world" });
+    if (step === 2) return call("read", { path: file });
+    return fauxAssistantMessage(fauxText(`内容：${text(results[2])}`));
+  }
+  if (tag === "B") {
+    if (step === 0) return call("bash", { command: "sleep 1; echo done-b" });
+    const steer = rest.find((m) => m.role === "user");
+    return fauxAssistantMessage(fauxText(steer ? `收到插话：${text(steer)}` : "没有插话"));
+  }
+  if (tag === "C") return call("bash", { command: "sleep 30" });
+  const tasks = messages.filter((m) => m.role === "user" && /^\[\w+\]/.test(text(m)));
+  return fauxAssistantMessage(fauxText(`看到 ${tasks.length} 条任务`));
+}
+
+before(async () => {
+  const models = await createModels(join(home, "pi"));
+  const faux = fauxProvider({ provider: "faux", models: [{ id: "m", contextWindow: 100_000 }] });
+  models.registerNativeProvider(faux.provider);
+  faux.setResponses(Array.from({ length: 50 }, () => (context) => respond(context.messages)));
+  model = findJobModel(models, "faux/m")!;
+
+  const app = new Hono();
+  const stream = streamHandler(models, hub.authorize);
+  app.post("/api/stream", (c) => stream(c.req.raw));
+  const server = serve({ fetch: app.fetch, port: 0 });
+  await new Promise((r) => server.once("listening", r));
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) =>
+    wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws)),
+  );
+  const { port } = server.address() as AddressInfo;
+  close = () => server.close();
+
+  const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+  const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", "k"];
+  runner = spawn(process.execPath, args, {
+    env: { ...process.env, MINIBOT_HOME: home },
+    stdio: "inherit",
+  });
+  await until(() => hub.machines().length === 1);
+});
+
+after(() => {
+  runner?.kill();
+  close?.();
+});
+
+async function until(check: () => boolean, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("等待超时");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+function start(botId: string, prompt: string, threadId = "t1") {
+  const machineId = hub.machines()[0].machineId;
+  const bot = { id: botId, name: botId, prompt: "" };
+  return hub.startJob({ machineId, threadId, bot, model, memory: "", prompt })!;
+}
+
+const finished = (id: string) => () => hub.job(id)?.status !== "running";
+const lastText = (id: string) => hub.job(id)?.parts.findLast((p) => p.type === "text");
+
+test("两个 Bot 并发执行，插话和停止生效", async () => {
+  const a = start("bot-a", "[A] 写文件");
+  const b = start("bot-b", "[B] 跑命令");
+  const c = start("bot-c", "[C] 跑很久");
+
+  await until(() => hub.job(b)!.parts.some((p) => p.type === "tool"));
+  assert.ok(hub.control(b, { type: "steer", text: "顺便看看内存" }));
+  await until(() => hub.job(c)!.parts.some((p) => p.type === "tool"));
+  assert.ok(hub.control(c, { type: "abort" }));
+
+  await until(() => [a, b, c].every((id) => finished(id)()));
+  assert.equal(hub.job(a)?.status, "succeeded", hub.job(a)?.error);
+  assert.deepEqual(lastText(a), { type: "text", text: "内容：world" });
+  assert.equal(readFileSync(file, "utf8"), "world");
+  assert.equal(hub.job(b)?.status, "succeeded", hub.job(b)?.error);
+  assert.deepEqual(lastText(b), { type: "text", text: "收到插话：顺便看看内存" });
+  const bash = hub.job(b)?.parts.find((p) => p.type === "tool");
+  assert.ok(bash?.type === "tool" && bash.ok && bash.output?.includes("done-b"));
+  assert.equal(hub.job(c)?.status, "cancelled");
+
+  const oplog = readFileSync(join(home, "bots", "bot-a", "oplog.jsonl"), "utf8")
+    .trim()
+    .split("\n");
+  assert.deepEqual(
+    oplog.map((l) => JSON.parse(l).tool),
+    ["write", "edit"],
+  );
+});
+
+test("同一线程的下一个任务带着之前的上下文", async () => {
+  const id = start("bot-a", "[A2] 还记得吗");
+  await until(finished(id));
+  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.deepEqual(lastText(id), { type: "text", text: "看到 2 条任务" });
+
+  const other = start("bot-a", "[A2] 新线程", "t2");
+  await until(finished(other));
+  assert.deepEqual(lastText(other), { type: "text", text: "看到 1 条任务" });
+});

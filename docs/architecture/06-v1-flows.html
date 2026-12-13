@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; gap: 20px; }
+  .cap { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  .cap small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; margin-left: 6px; }
+  code { font-family: var(--font-mono); font-size: 10.5px; color: var(--primary); }
+
+  /* 时序：4 条泳道 */
+  .seq { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px 0; }
+  .lane { text-align: center; font-weight: 600; font-size: 12px; padding: 6px 4px; border-radius: var(--radius); --c: var(--chart-1); background: color-mix(in srgb, var(--c) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); margin: 0 4px 4px; }
+  .lane small { display: block; font-weight: 400; color: var(--muted-foreground); font-size: 10px; }
+  .step { --c: var(--chart-1); margin: 0 4px; padding: 5px 9px; border-radius: 6px; line-height: 1.4; background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-left: 3px solid var(--c); display: flex; gap: 7px; align-items: baseline; }
+  .step b { color: var(--c); flex: none; font-size: 11px; }
+  .step.r { border-left: 1px solid var(--border); border-right: 3px solid var(--c); }
+  .step .ar { margin-left: auto; color: var(--c); flex: none; font-weight: 700; }
+  .step.r .ar { margin-left: 0; order: -1; }
+  .step.self { background: color-mix(in srgb, var(--c) 8%, var(--card)); }
+
+  .node { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; line-height: 1.45; }
+  .node b { display: block; font-size: 12px; }
+  .node span { color: var(--muted-foreground); font-size: 10.5px; }
+  .node i { font-style: normal; display: inline-block; width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); font-size: 10px; font-weight: 600; margin-bottom: 4px; }
+  .node.ai { border-color: var(--chart-4); box-shadow: inset 0 0 0 1px var(--chart-4); }
+  .chain { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; }
+
+  /* 扇出 */
+  .fan { display: grid; grid-template-columns: 150px 28px 1fr; align-items: center; margin-top: 8px; }
+  .arrowr { text-align: center; color: var(--muted-foreground); font-weight: 700; }
+  .fanout { display: flex; flex-direction: column; gap: 6px; }
+  .fanrow { display: grid; grid-template-columns: 1fr 28px 1fr; align-items: center; }
+  .pill { font-size: 10px; font-weight: 500; padding: 1px 7px; border-radius: 999px; --p: var(--info); background: color-mix(in srgb, var(--p) 18%, transparent); color: var(--foreground); }
+  .pill.ok { --p: var(--success); } .pill.off { --p: var(--muted-foreground); }
+  .note { color: var(--muted-foreground); font-size: 11px; line-height: 1.55; margin-top: 8px; }
+  @media (max-width: 560px) { .fan { grid-template-columns: 1fr; gap: 6px; } .fan > .arrowr { display: none; } }
+</style>
+</head>
+<body>
+<div class="d">
+
+  <div>
+    <div class="cap">① 一次任务：从唤醒 Bot 到回复<small>PRD 6.4</small></div>
+    <div class="seq">
+      <div class="lane" style="--c: var(--chart-1)">成员<small>浏览器</small></div>
+      <div class="lane" style="--c: var(--chart-3)">server<small>+ PostgreSQL</small></div>
+      <div class="lane" style="--c: var(--chart-4)">runner<small>机器上，内嵌 pi</small></div>
+      <div class="lane" style="--c: var(--chart-6)">模型<small>凭证只在 server</small></div>
+
+      <div class="step" style="grid-column: 1 / 3; --c: var(--chart-1)"><b>1</b>在备份助手的对话里发消息：昨晚备份为什么失败<span class="ar">→</span></div>
+      <div class="step self" style="grid-column: 2 / 3; --c: var(--chart-3)"><b>2</b>写消息，创建任务</div>
+      <div class="step" style="grid-column: 2 / 4; --c: var(--chart-3)"><b>3</b><span><code>job</code>：Bot 配置、团队记忆、提示词、线程里的新消息</span><span class="ar">→</span></div>
+      <div class="step self" style="grid-column: 3 / 4; --c: var(--chart-4)"><b>4</b>打开该 Bot 在该线程的 pi 会话，附上台账</div>
+      <div class="step r" style="grid-column: 2 / 4; --c: var(--chart-4)"><b>5</b><span>模型请求：<code>POST /llm</code>，机器上没有凭证</span><span class="ar">←</span></div>
+      <div class="step" style="grid-column: 2 / 5; --c: var(--chart-3)"><b>5′</b><span>server 用自己的凭证（pi 的登录）转发给模型，结果流回 runner</span><span class="ar">⇄</span></div>
+      <div class="step self" style="grid-column: 3 / 4; --c: var(--chart-4)"><b>6</b>执行 bash / 改文件；每一次都追加到该 Bot 自己的 <code>oplog.jsonl</code></div>
+      <div class="step r" style="grid-column: 1 / 4; --c: var(--chart-4)"><b>7</b><span><code>event</code>：文字增量、工具调用，经 server 实时推到浏览器</span><span class="ar">←</span></div>
+      <div class="step" style="grid-column: 1 / 4; --c: var(--chart-1)"><b>8</b><span>可选：在线程里再发一条（插话 <code>steer</code>）或点停止（<code>abort</code>）</span><span class="ar">→</span></div>
+      <div class="step r" style="grid-column: 2 / 4; --c: var(--chart-4)"><b>9</b><span><code>done</code>：状态、token 用量、台账（有变化时）</span><span class="ar">←</span></div>
+      <div class="step self" style="grid-column: 2 / 3; --c: var(--chart-3)"><b>10</b>保存 Bot 的回复，更新任务状态</div>
+    </div>
+    <div class="note">步骤 5、5′、6 会循环多轮，直到模型不再调用工具。任务立即开始，不排队。<b style="color:var(--foreground)">例行任务到点或它的 webhook 被调用时，第 1 步的消息由 server 代发，后面完全相同。</b></div>
+  </div>
+
+  <div>
+    <div class="cap">② 例行任务 · 定时触发：Bot 自己建，到点发一条消息<small>R-1 ~ R-6</small></div>
+    <div class="chain">
+      <div class="node"><i>1</i><b>成员提要求</b><span>在群聊 #巡检：@file-server 以后每个工作日 9 点在这里发起一次全员巡检</span></div>
+      <div class="node ai"><i>2</i><b>Bot 调 routine 工具</b><span>名称、指令、cron 与时区、发到哪个对话</span></div>
+      <div class="node"><i>3</i><b>runner → server</b><span><code>call</code>，server 存进 routines，回 <code>result</code></span></div>
+      <div class="node ai"><i>4</i><b>Bot 回复</b><span>建好了，下次触发：明天 09:00</span></div>
+      <div class="node"><i>5</i><b>到点</b><span>server 在 #巡检 发出那条消息，唤醒创建它的 Bot</span></div>
+    </div>
+    <div class="fan">
+      <div class="node"><b>到点发出的消息</b><span>@file-server @db-01 @web-01 检查磁盘、内存、关键服务、昨晚的备份</span></div>
+      <div class="arrowr">→</div>
+      <div class="fanout">
+        <div class="fanrow"><div class="node"><b>file-server</b><span>在线，立即执行</span></div><div class="arrowr">→</div><div class="node"><span class="pill ok">完成</span> <span>一切正常，磁盘 61%</span></div></div>
+        <div class="fanrow"><div class="node"><b>db-01</b><span>在线，立即执行</span></div><div class="arrowr">→</div><div class="node"><span class="pill ok">完成</span> <span>需要关注：数据盘 82%</span></div></div>
+        <div class="fanrow"><div class="node"><b>web-01</b><span>离线，不执行、不补跑</span></div><div class="arrowr">→</div><div class="node"><span class="pill off">离线</span> <span>server 直接在线程里标记</span></div></div>
+      </div>
+    </div>
+    <div class="note">例行任务默认发到这个 Bot 自己的对话，只唤醒它自己。发到群聊并且 @ 了其他 Bot 时，被 @ 的都在同一个线程里回报，巡检就是这样做的。</div>
+  </div>
+
+  <div>
+    <div class="cap">③ 例行任务 · Webhook 触发：外部系统拿着链接来唤醒 Bot<small>R-4、R-5</small></div>
+    <div class="chain">
+      <div class="node"><i>1</i><b>成员提要求</b><span>在 db-01 的对话里：给我一个链接，监控告警时调用它，你来排查</span></div>
+      <div class="node ai"><i>2</i><b>Bot 调 routine 工具</b><span>名称、指令，触发方式选 webhook</span></div>
+      <div class="node"><i>3</i><b>server 生成链接</b><span>…/hook/&lt;随机串&gt;，经 <code>result</code> 交给 Bot 发在线程里；也能在 Bot 页的例行任务里复制</span></div>
+      <div class="node"><i>4</i><b>成员拿去用</b><span>把链接填进监控系统、CI 或脚本</span></div>
+      <div class="node"><i>5</i><b>外部系统请求链接</b><span>POST 告警内容；server 立即返回 202</span></div>
+      <div class="node"><i>6</i><b>server 发消息唤醒 Bot</b><span>在 db-01 的对话里开新线程，带上请求内容</span></div>
+      <div class="node ai"><i>7</i><b>Bot 处理并回复</b><span>按创建时的说明排查，结果留在线程里</span></div>
+    </div>
+    <div class="note">链接本身就是凭证，不做签名校验，也不限流：每次请求都会开始一个任务。调用方只要能访问到 server 就能调；server 有公网地址时，GitHub 这类外部服务也能直接调。</div>
+  </div>
+
+  <div>
+    <div class="cap">④ 回滚：靠操作日志，不靠护栏<small>L-2、L-3</small></div>
+    <div class="chain">
+      <div class="node"><i>1</i><b>备份助手改配置</b><span>edit /etc/nginx/nginx.conf</span></div>
+      <div class="node"><i>2</i><b>runner 自动记录</b><span>备份助手自己的 oplog.jsonl 追加一行：时间、线程、文件</span></div>
+      <div class="node"><i>3</i><b>成员发现问题</b><span>在 file-server 的对话里：把备份助手刚才对 nginx 的改动恢复回去</span></div>
+      <div class="node ai"><i>4</i><b>另一个 Bot 自己去看</b><span>读备份助手的操作日志找到那次改动，从它的工作日志取回改动前的内容</span></div>
+      <div class="node ai"><i>5</i><b>恢复并记账</b><span>改回原样，reload nginx，更新台账</span></div>
+    </div>
+    <div class="note">每个 Bot 有自己的操作日志，但不限制访问，所以别的 Bot 需要时可以自己去看它做过什么。台账是这台机器上所有 Bot 共用的。</div>
+  </div>
+
+</div>
+</body>
+</html>

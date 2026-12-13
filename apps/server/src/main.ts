@@ -1,0 +1,78 @@
+/**
+ * server 进程：提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接，
+ * 在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
+ */
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { WebSocketServer } from "ws";
+import { mountDev } from "./dev.ts";
+import { createHub } from "./hub.ts";
+import { createModels, streamHandler } from "./llm.ts";
+
+// shortcut: 加入密钥暂时来自环境变量或每次启动随机生成，接上数据库（M1）后存进 settings 表。
+const joinKey = process.env.MINIBOT_JOIN_KEY ?? randomBytes(16).toString("hex");
+const models = await createModels();
+const hub = createHub(joinKey);
+
+const app = new Hono();
+app.get("/api/health", (c) => c.json({ ok: true }));
+const stream = streamHandler(models, hub.authorize);
+app.post("/api/stream", (c) => stream(c.req.raw));
+if (process.env.MINIBOT_DEV === "1") mountDev(app, hub, models);
+// 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。
+const webRoot = fileURLToPath(new URL("./web", import.meta.url));
+if (existsSync(webRoot)) {
+  app.all("/api/*", (c) => c.notFound());
+  app.use("*", serveStatic({ root: webRoot }));
+  // 前端路由的地址（如 /machines）没有对应的文件，一律返回 index.html。
+  app.get("*", serveStatic({ root: webRoot, path: "index.html" }));
+}
+
+const port = Number(process.env.PORT ?? 3000);
+const server = serve({ fetch: app.fetch, port }, () => {
+  console.log(`server: http://localhost:${port}，加入密钥 ${joinKey}`);
+  spawnHostRunner();
+});
+
+const runners = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  if (req.url !== "/ws/runner") return socket.destroy();
+  runners.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
+});
+
+let stopping = false;
+let hostRunner: ReturnType<typeof spawn> | undefined;
+
+// 用同一个 Node 和同一个入口文件启动 runner：开发时是 cli.ts，发布后是 dist 里的 cli.js。
+// 去掉 --watch，否则子进程也会监视文件，和父进程各自重启。
+function spawnHostRunner() {
+  const args = [
+    ...process.execArgv.filter((a) => !a.startsWith("--watch")),
+    process.argv[1],
+    "runner",
+    "--server",
+    `http://127.0.0.1:${port}`,
+    "--key",
+    joinKey,
+    "--name",
+    "主机",
+    "--host",
+  ];
+  hostRunner = spawn(process.execPath, args, { stdio: "inherit" });
+  hostRunner.on("exit", () => {
+    if (!stopping) setTimeout(spawnHostRunner, 1000);
+  });
+}
+
+// SIGINT、SIGTERM 的默认处理不触发 exit 事件，主机 runner 会留下来，所以自己处理。
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => {
+    stopping = true;
+    hostRunner?.kill();
+    process.exit(0);
+  });

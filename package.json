@@ -1,0 +1,27 @@
+{
+  "name": "minibot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:server": "node --watch apps/cli/src/cli.ts server",
+    "dev:runner": "node --watch apps/cli/src/cli.ts runner",
+    "dev:web": "pnpm --filter @minibot/web dev",
+    "check": "oxfmt --check && oxlint --deny-warnings && knip --treat-config-hints-as-errors && pnpm typecheck",
+    "fix": "oxfmt && oxlint --fix",
+    "typecheck": "pnpm -r exec tsc --noEmit",
+    "test": "node --test \"{apps,packages}/*/src/**/*.test.ts\"",
+    "build": "pnpm --filter @minibot/web build && pnpm --filter @linghe/minibot build",
+    "icons": "pnpm --filter @minibot/web icons"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "knip": "^6.55.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "packageManager": "pnpm@12.23.0"
+}

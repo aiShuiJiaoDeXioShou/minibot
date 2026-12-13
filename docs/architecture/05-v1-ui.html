@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; gap: 18px; }
+  .cap { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+  .cap small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; margin-left: 6px; }
+  .win { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+  .app { display: grid; grid-template-columns: 156px 1fr; gap: 12px; }
+  aside { border-right: 1px solid var(--border); padding-right: 10px; font-size: 11.5px; }
+  aside h4 { margin: 0 0 4px; font-size: 10.5px; font-weight: 600; color: var(--muted-foreground); }
+  aside ul { list-style: none; margin: 0 0 12px; padding: 0; }
+  aside li { padding: 4px 6px; border-radius: 6px; display: flex; align-items: center; gap: 6px; line-height: 1.25; }
+  aside li.on { background: var(--secondary); color: var(--secondary-foreground); font-weight: 600; }
+  aside li small { display: block; font-weight: 400; color: var(--muted-foreground); font-size: 9.5px; }
+  aside .foot { border-top: 1px solid var(--border); padding-top: 8px; color: var(--muted-foreground); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; }
+  .dot.off { background: var(--border); }
+  .dot.busy { background: var(--info); box-shadow: 0 0 0 2px color-mix(in srgb, var(--info) 30%, transparent); }
+  .bothead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bothead .name { font-size: 14px; font-weight: 700; }
+  .bothead small { color: var(--muted-foreground); }
+  .tabs { display: flex; gap: 14px; border-bottom: 1px solid var(--border); margin: 8px 0 10px; }
+  .tab { padding: 0 2px 6px; color: var(--muted-foreground); font-size: 12px; }
+  .tab.on { color: var(--foreground); font-weight: 600; border-bottom: 2px solid var(--primary); margin-bottom: -1px; }
+  .head { font-weight: 600; font-size: 12.5px; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .head small { font-weight: 400; color: var(--muted-foreground); }
+  .msg { display: grid; grid-template-columns: 26px 1fr; gap: 8px; margin-bottom: 10px; }
+  .av { width: 26px; height: 26px; border-radius: 6px; background: var(--secondary); color: var(--secondary-foreground); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
+  .av.bot { background: color-mix(in srgb, var(--chart-4) 25%, transparent); color: var(--foreground); }
+  .who { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .who time { font-weight: 400; color: var(--muted-foreground); font-size: 10.5px; }
+  .tag { font-size: 9.5px; font-weight: 500; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); white-space: nowrap; }
+  .pill { font-size: 10px; font-weight: 500; padding: 1px 7px; border-radius: 999px; --p: var(--info); background: color-mix(in srgb, var(--p) 18%, transparent); color: var(--foreground); white-space: nowrap; }
+  .pill.ok { --p: var(--success); } .pill.off { --p: var(--muted-foreground); }
+  .body { line-height: 1.55; margin-top: 2px; }
+  .muted { color: var(--muted-foreground); }
+  .at { color: var(--primary); font-weight: 600; }
+  .mono { font-family: var(--font-mono); font-size: 10.5px; color: var(--primary); }
+  .tool { font-family: var(--font-mono); font-size: 10.5px; background: var(--code-background, var(--muted)); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .tool span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool i { font-style: normal; color: var(--muted-foreground); flex: none; font-family: var(--font-sans); }
+  .btn { font-size: 10.5px; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); white-space: nowrap; }
+  .btn.pri { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+  .input { margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; color: var(--muted-foreground); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .rt { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .rt h5 { margin: 0 0 4px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rt .acts { display: flex; gap: 4px; }
+  .rt .meta { display: flex; gap: 6px 14px; flex-wrap: wrap; color: var(--muted-foreground); font-size: 10.5px; margin-top: 5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th { text-align: left; font-weight: 500; color: var(--muted-foreground); font-size: 10.5px; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .panel { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .panel h5 { margin: 0 0 6px; font-size: 11.5px; display: flex; justify-content: space-between; align-items: center; }
+  .kv { display: grid; grid-template-columns: 62px 1fr; gap: 4px 8px; font-size: 11.5px; line-height: 1.5; }
+  .kv span:nth-child(odd) { color: var(--muted-foreground); }
+  pre { margin: 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; color: var(--foreground); }
+  @media (max-width: 560px) { .app { grid-template-columns: 1fr; } aside { display: none; } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="d">
+
+  <div>
+    <div class="cap">① 主界面：侧栏是 Bot 列表，点开就是这个 Bot 的页面<small>P-1、P-2、C-1 ~ C-5</small></div>
+    <div class="win"><div class="app">
+      <aside>
+        <h4>Bot</h4>
+        <ul>
+          <li><i class="dot"></i><span>主机<small>主机 · server 自带</small></span></li>
+          <li class="on"><i class="dot busy"></i><span>file-server<small>file-server · 执行中</small></span></li>
+          <li><i class="dot"></i><span>备份助手<small>file-server</small></span></li>
+          <li><i class="dot"></i><span>db-01<small>db-01</small></span></li>
+          <li><i class="dot off"></i><span>web-01<small>web-01 · 离线</small></span></li>
+        </ul>
+        <h4>群聊</h4>
+        <ul><li># 巡检</li><li># 运维</li></ul>
+        <ul class="foot" style="margin:0"><li>机器</li><li>团队记忆</li><li>设置</li></ul>
+      </aside>
+      <main>
+        <div class="bothead"><span class="av bot">fs</span><span class="name">file-server</span><span class="pill ok">在线</span><small>住在机器 file-server · Ubuntu 24.04</small></div>
+        <div class="tabs"><span class="tab on">对话</span><span class="tab">例行任务 3</span><span class="tab">设置</span></div>
+
+        <div class="msg"><div class="av">王</div><div>
+          <div class="who">小王 <time>10:02</time></div>
+          <div class="body">磁盘为什么满了</div>
+        </div></div>
+        <div class="msg"><div class="av bot">fs</div><div>
+          <div class="who">file-server <span class="pill ok">完成</span> <time>10:02 · 48 秒</time></div>
+          <div class="tool"><span>$ df -h</span><i>结果 ▸</i></div>
+          <div class="tool"><span>$ du -sh /var/* | sort -h | tail -5</span><i>结果 ▸</i></div>
+          <div class="body">根分区用了 96%。<b>/var/log/nginx 占 41G</b>，access.log 没有做轮转，单个文件 38G。建议清掉 30 天前的日志，并加上每周清理。</div>
+        </div></div>
+        <div class="msg"><div class="av">王</div><div>
+          <div class="who">小王 <time>10:05</time></div>
+          <div class="body">把 30 天前的日志清掉，再加个每周清理</div>
+        </div></div>
+        <div class="msg"><div class="av bot">fs</div><div>
+          <div class="who">file-server <span class="pill">执行中</span> <time>10:05</time> <span class="btn">■ 停止</span></div>
+          <div class="tool"><span>$ find /var/log/nginx -mtime +30 -delete</span><i>结果 ▸</i></div>
+          <div class="tool"><span>write /etc/cron.weekly/clean-nginx-logs</span><i>查看 ▸</i></div>
+          <div class="body">已清理 36G，根分区降到 61%。正在把这次改动记入台账▍</div>
+        </div></div>
+        <div class="input"><span>直接说要它做什么，不用 @。它在执行时再发一条等于插话</span><span class="btn pri">发送</span></div>
+      </main>
+    </div></div>
+  </div>
+
+  <div>
+    <div class="cap">② Bot 页 · 对话：例行任务只能在这里让它自己建<small>R-1 ~ R-4</small></div>
+    <div class="win">
+      <div class="bothead"><span class="av bot">db</span><span class="name">db-01</span><span class="pill ok">在线</span></div>
+      <div class="tabs"><span class="tab on">对话</span><span class="tab">例行任务 1</span><span class="tab">设置</span></div>
+      <div class="msg"><div class="av">王</div><div>
+        <div class="who">小王 <time>16:24</time></div>
+        <div class="body">给我一个链接，监控系统告警时调用它，你来排查</div>
+      </div></div>
+      <div class="msg" style="margin-bottom:0"><div class="av bot">db</div><div>
+        <div class="who">db-01 <span class="pill ok">完成</span> <time>16:24</time></div>
+        <div class="tool"><span>routine 创建「数据库告警」 触发：webhook</span><i>查看 ▸</i></div>
+        <div class="body">建好了，把这个链接填到监控系统的告警通知里：<br><span class="mono">http://192.168.1.10:8080/hook/k3Xf8mQ2…</span><br>收到告警后我会在这里开一个新线程排查并回复。链接之后也能在我的「例行任务」里复制。</div>
+      </div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">③ Bot 页 · 例行任务：这个 Bot 名下的定时与 webhook，只读<small>R-7、P-4</small></div>
+    <div class="win">
+      <div class="bothead"><span class="av bot">fs</span><span class="name">file-server</span><span class="pill ok">在线</span></div>
+      <div class="tabs"><span class="tab">对话</span><span class="tab on">例行任务 3</span><span class="tab">设置</span></div>
+
+      <div class="rt">
+        <h5><span>每日巡检 <span class="tag">定时</span></span><span class="acts"><span class="btn">停用</span><span class="btn">立即触发</span><span class="btn">删除</span></span></h5>
+        <div class="body">@file-server @db-01 @web-01 检查磁盘、内存、关键服务、昨晚的备份是否成功。</div>
+        <div class="meta"><span>工作日 09:00（Asia/Shanghai）</span><span>发到群聊 # 巡检</span><span>下次：明天 09:00</span><span>上次：今天 09:00 完成</span><span>累计 12 次</span></div>
+      </div>
+      <div class="rt">
+        <h5><span>磁盘告警 <span class="tag">webhook</span></span><span class="acts"><span class="btn">停用</span><span class="btn">立即触发</span><span class="btn">删除</span></span></h5>
+        <div class="body">收到监控系统的磁盘告警后，找出占用最大的目录，能安全清理的直接清理，并回报。</div>
+        <div class="meta"><span class="mono">http://192.168.1.10:8080/hook/9pLc2vRt…</span><span class="btn">复制链接</span><span>发到自己的对话</span><span>上次：昨天 22:14 完成</span><span>累计 3 次</span></div>
+      </div>
+      <div class="rt" style="margin-bottom:6px">
+        <h5><span>重启测试服务 <span class="tag">一次性</span> <span class="pill off">已停用</span></span><span class="acts"><span class="btn">启用</span><span class="btn">删除</span></span></h5>
+        <div class="body">重启 staging 上的 app 服务，确认健康检查通过。</div>
+        <div class="meta"><span>12-19 18:00</span><span>发到自己的对话</span><span>累计 0 次</span></div>
+      </div>
+      <div class="body muted">这里没有新建和编辑按钮。要新建或修改，到「对话」里告诉它。</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">④ Bot 页 · 设置<small>N-3、N-4</small></div>
+    <div class="win">
+      <div class="bothead"><span class="av bot">备</span><span class="name">备份助手</span><span class="pill ok">在线</span></div>
+      <div class="tabs"><span class="tab">对话</span><span class="tab">例行任务 1</span><span class="tab on">设置</span></div>
+      <div class="kv">
+        <span>名称</span><span>备份助手</span>
+        <span>所在机器</span><span>file-server（不可更改）</span>
+        <span>职责说明</span><span>负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。</span>
+        <span>模型</span><span>deepseek / deepseek-v4-pro ▾　从 server 上配好的模型里选，不选则用默认模型</span>
+      </div>
+      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:8px"><span class="btn">删除这个 Bot</span><span class="btn pri">保存</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">⑤ 群聊：多个 Bot 一起干活，用 @ 指定；例行任务也可以发到这里<small>C-1、C-2、R-5、R-6</small></div>
+    <div class="win">
+      <div class="head"><span># 巡检 <small>› 每日巡检 12-14</small></span><small>09:00 由 file-server 的例行任务发出</small></div>
+      <div class="msg"><div class="av">⏱</div><div>
+        <div class="who">每日巡检 <span class="tag">例行任务 · file-server</span> <time>09:00</time></div>
+        <div class="body"><span class="at">@file-server @db-01 @web-01</span> 检查磁盘、内存、关键服务、昨晚的备份是否成功。</div>
+      </div></div>
+      <div class="msg"><div class="av bot">fs</div><div>
+        <div class="who">file-server <span class="pill ok">完成</span> <time>09:01</time></div>
+        <div class="body">一切正常。磁盘 61%，内存 42%，nginx / smb 运行中，备份 02:10 完成。</div>
+      </div></div>
+      <div class="msg"><div class="av bot">db</div><div>
+        <div class="who">db-01 <span class="pill ok">完成</span> <time>09:01</time></div>
+        <div class="body">需要关注：数据盘 82%，按最近一周的增长约 20 天后写满。其余正常。</div>
+      </div></div>
+      <div class="msg" style="margin-bottom:0"><div class="av bot">w1</div><div>
+        <div class="who">web-01 <span class="pill off">离线</span> <time>09:00</time></div>
+        <div class="body muted">机器离线，未执行。最后在线：昨天 23:47。</div>
+      </div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">⑥ 机器页：机器单独管理<small>P-3、N-1 ~ N-3、L-4、D-5</small></div>
+    <div class="win">
+      <table>
+        <tr><th>机器</th><th>状态</th><th>系统</th><th>上面的 Bot</th><th>最近任务</th><th></th></tr>
+        <tr><td><b>主机</b> <span class="tag">server 自带</span></td><td><span class="pill ok">在线</span></td><td>Ubuntu 24.04</td>
+          <td><div class="chips"><span class="tag">主机</span></div></td><td>昨天 17:40 完成</td><td><span class="btn">＋ 新建 Bot</span></td></tr>
+        <tr><td><b>file-server</b></td><td><span class="pill ok">在线</span></td><td>Ubuntu 24.04</td>
+          <td><div class="chips"><span class="tag">file-server</span><span class="tag">备份助手</span></div></td><td>10:05 执行中</td><td><span class="btn">＋ 新建 Bot</span></td></tr>
+        <tr><td><b>db-01</b></td><td><span class="pill ok">在线</span></td><td>Debian 12</td>
+          <td><div class="chips"><span class="tag">db-01</span></div></td><td>09:01 完成</td><td><span class="btn">＋ 新建 Bot</span></td></tr>
+        <tr><td><b>web-01</b></td><td><span class="pill off">离线</span></td><td>Ubuntu 22.04</td>
+          <td><div class="chips"><span class="tag">web-01</span></div></td><td>昨天 18:20 完成</td><td><span class="btn">＋ 新建 Bot</span></td></tr>
+      </table>
+      <div class="two" style="margin-top:10px">
+        <div class="panel">
+          <h5>file-server 的台账 <small class="muted" style="font-weight:400">同步于 10:06</small></h5>
+<pre># file-server
+- Ubuntu 24.04，8 核 / 16G，根分区 200G
+- nginx 1.24，配置在 /etc/nginx/sites-enabled
+- 备份脚本 /opt/backup/run.sh，每晚 02:00
+## 改动记录
+- 12-14 清理 30 天前的 nginx 日志；
+  新增 /etc/cron.weekly/clean-nginx-logs</pre>
+        </div>
+        <div class="panel">
+          <h5>加一台机器</h5>
+          <div class="body" style="margin-bottom:6px">在要加入的机器上执行（需要 Node 22.19+）：</div>
+<pre style="background:var(--code-background, var(--muted));border:1px solid var(--border);border-radius:6px;padding:8px">npm i -g @linghe/minibot
+minibot runner \
+  --server http://192.168.1.10:8080 \
+  --key 7Q2M-XXXX-XXXX \
+  --install-service</pre>
+          <div class="body muted" style="margin-top:6px">加入后出现在机器列表里，上面还没有 Bot；点「新建 Bot」建一个，它就出现在侧栏里。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

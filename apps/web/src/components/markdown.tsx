@@ -1,0 +1,119 @@
+/**
+ * 显示 Markdown：台账、团队记忆整篇显示；对话里由 `chat/conversation.tsx` 拆成块，一块一个气泡。
+ * 解析在 `lib/markdown.ts`。`@名称` 只有是已知的 Bot 或成员时才高亮。
+ */
+import { Fragment } from "react";
+import { type Block, parseBlocks, parseInline } from "@/lib/markdown.ts";
+import { cn } from "@/lib/utils.ts";
+
+/** 一行文字里的加粗、行内代码和 @提及。`onPrimary` 表示放在墨色气泡里，提及换成浅一点的蓝。 */
+export function InlineText({
+  text,
+  mentions,
+  onPrimary = false,
+}: {
+  text: string;
+  mentions?: ReadonlySet<string>;
+  onPrimary?: boolean;
+}) {
+  // 一段文字里的片段顺序固定，可以用下标当 key。
+  return parseInline(text).map((piece, i) => {
+    if (piece.kind === "bold")
+      return (
+        <strong key={i} className="font-semibold">
+          {piece.text}
+        </strong>
+      );
+    if (piece.kind === "code")
+      return (
+        <code key={i} className="rounded-sm bg-accent px-1 py-0.5 font-mono text-mono-md">
+          {piece.text}
+        </code>
+      );
+    if (piece.kind === "mention" && mentions?.has(piece.name))
+      return (
+        <span
+          key={i}
+          className={cn("font-medium", onPrimary ? "text-brand-on-primary" : "text-brand")}
+        >
+          @{piece.name}
+        </span>
+      );
+    return <Fragment key={i}>{piece.kind === "mention" ? `@${piece.name}` : piece.text}</Fragment>;
+  });
+}
+
+/** 显示一个块。 */
+export function MarkdownBlock({
+  block,
+  mentions,
+  onPrimary,
+}: {
+  block: Block;
+  mentions?: ReadonlySet<string>;
+  onPrimary?: boolean;
+}) {
+  const inline = (text: string) => (
+    <InlineText text={text} mentions={mentions} onPrimary={onPrimary} />
+  );
+  switch (block.kind) {
+    case "heading":
+      return <p className="font-semibold">{inline(block.text)}</p>;
+    case "paragraph":
+      return <p className="whitespace-pre-wrap">{inline(block.text)}</p>;
+    case "list": {
+      const List = block.ordered ? "ol" : "ul";
+      return (
+        <List className={cn("space-y-0.5 pl-5", block.ordered ? "list-decimal" : "list-disc")}>
+          {block.items.map((item, i) => (
+            <li key={i}>{inline(item)}</li>
+          ))}
+        </List>
+      );
+    }
+    case "code":
+      return (
+        <pre className="overflow-x-auto rounded-md border bg-card px-3 py-2 font-mono text-mono-sm">
+          {block.text}
+        </pre>
+      );
+    case "table":
+      return (
+        <div className="overflow-x-auto">
+          <table className="w-full text-body-sm">
+            <thead>
+              <tr>
+                {block.head.map((cell, i) => (
+                  <th key={i} className="px-2 py-1 text-left font-medium text-muted-foreground">
+                    {inline(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={r} className="border-t">
+                  {row.map((cell, c) => (
+                    <td key={c} className="px-2 py-1 tabular-nums">
+                      {inline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+  }
+}
+
+/** 整篇显示，块与块之间空一行。 */
+export function Markdown({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={cn("space-y-3 text-body-md", className)}>
+      {parseBlocks(text).map((block, i) => (
+        <MarkdownBlock key={i} block={block} />
+      ))}
+    </div>
+  );
+}

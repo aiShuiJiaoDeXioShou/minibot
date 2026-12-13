@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; gap: 20px; }
+  .cap { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  .cap small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; margin-left: 6px; }
+  code { font-family: var(--font-mono); font-size: 10.5px; color: var(--primary); }
+  .muted { color: var(--muted-foreground); }
+
+  /* 总览 */
+  .layer { --c: var(--chart-1); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); border-left: 4px solid var(--c); background: color-mix(in srgb, var(--c) 8%, transparent); border-radius: var(--radius); padding: 9px 11px; }
+  .layer > h3 { margin: 0 0 7px; font-size: 12.5px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .layer > h3 small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 6px; }
+  .box { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 6px 8px; line-height: 1.4; }
+  .box b { display: block; font-size: 11.5px; }
+  .box span { color: var(--muted-foreground); font-size: 10.5px; display: block; }
+  .box.hl { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+  .arrow { text-align: center; color: var(--muted-foreground); font-size: 10.5px; line-height: 22px; }
+  .arrow em { font-style: normal; color: var(--foreground); font-weight: 600; }
+  .row { display: grid; grid-template-columns: 1fr 172px; gap: 8px; }
+  .side .boxes { grid-template-columns: 1fr; }
+
+  /* 决定 */
+  .decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+  .dec { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; line-height: 1.45; }
+  .dec b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .dec span { color: var(--muted-foreground); font-size: 10.5px; }
+
+  /* todo */
+  .ms { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 8px; background: var(--card); color: var(--card-foreground); }
+  .ms > header { --c: var(--chart-1); padding: 7px 11px; background: color-mix(in srgb, var(--c) 14%, transparent); border-bottom: 1px solid var(--border); display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; }
+  .ms > header b { font-size: 12.5px; }
+  .ms > header span { color: var(--muted-foreground); font-size: 10.5px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; padding: 8px 11px; }
+  .cols h5 { margin: 4px 0 3px; font-size: 10.5px; font-weight: 600; color: var(--muted-foreground); }
+  ul.todo { list-style: none; margin: 0 0 6px; padding: 0; }
+  ul.todo li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; line-height: 1.45; padding: 1.5px 0; font-size: 11.5px; }
+  ul.todo li::before { content: ""; width: 11px; height: 11px; margin-top: 3px; border: 1.5px solid var(--border); border-radius: 3px; box-sizing: border-box; }
+  ul.todo li.done::before { background: var(--success); border-color: var(--success); }
+  ul.todo li.done { color: var(--muted-foreground); }
+  ul.todo li.first::before { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 30%, transparent); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 10.5px; color: var(--muted-foreground); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--border); vertical-align: -1px; margin-right: 4px; box-sizing: border-box; }
+  .legend i.done { background: var(--success); border-color: var(--success); }
+  .legend i.first { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 30%, transparent); }
+
+  .open { border: 1px dashed var(--border); border-radius: var(--radius); padding: 8px 11px; line-height: 1.6; font-size: 11.5px; }
+  .open b { color: var(--foreground); }
+  .chip { display: inline-block; border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; margin: 2px 2px 0 0; font-size: 10.5px; color: var(--muted-foreground); }
+  @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="d">
+
+  <div>
+    <div class="cap">① minibot 是什么<small>给微小团队用的机器运维助手</small></div>
+    <div class="layer" style="--c: var(--chart-1)">
+      <h3>入口</h3>
+      <div class="boxes">
+        <div class="box hl"><b>成员的浏览器</b><span>以 Bot 为核心：点开一个 Bot 直接对话；群聊里 @ 多个 Bot</span></div>
+        <div class="box"><b>外部系统</b><span>监控、CI、脚本请求 <code>/hook/&lt;随机串&gt;</code> 唤醒 Bot</span></div>
+        <div class="box"><b>定时</b><span>Bot 给自己建的例行任务到点触发</span></div>
+      </div>
+    </div>
+    <div class="arrow">三种入口做的是同一件事：<em>在对话里出现一条消息，唤醒某个 Bot</em></div>
+
+    <div class="row">
+      <div class="layer" style="--c: var(--chart-3)">
+        <h3>server <small><code>minibot server</code> · Node 22.19+ · npm 安装 · 单实例</small></h3>
+        <div class="boxes">
+          <div class="box"><b>对话与任务</b><span>Bot 的对话、群聊、线程；把任务发给 Bot 所在的机器</span></div>
+          <div class="box hl"><b>模型转发</b><span>凭证只在这里（pi 的登录，网页里完成）；<code>/llm</code> 转给上游，按 Bot 记用量</span></div>
+          <div class="box"><b>例行任务</b><span>定时与 webhook，只能由 Bot 创建</span></div>
+          <div class="box"><b>机器网关</b><span>runner 的长连接、上下线</span></div>
+          <div class="box"><b>团队记忆 · 账号</b><span>一份 Markdown；成员权限相同</span></div>
+          <div class="box hl"><b>主机 Bot</b><span>启动时自动拉起本机 runner，装好就能对话</span></div>
+        </div>
+      </div>
+      <div class="layer side" style="--c: var(--chart-2)">
+        <h3>server 依赖</h3>
+        <div class="boxes">
+          <div class="box"><b>PostgreSQL 16+</b><span>9 张表，用户按文档自行安装</span></div>
+          <div class="box"><b>上游模型</b><span>pi 支持的 provider 都能用；调试用 DeepSeek</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">runner <em>主动连 server</em>：WebSocket 收任务、回事件 · HTTP <code>POST /llm</code> 请求模型 · 机器上没有任何模型凭证</div>
+
+    <div class="layer" style="--c: var(--chart-4)">
+      <h3>机器 × N <small><code>minibot runner</code> · 每台一个进程，内嵌 pi · 可以在不同网络里</small></h3>
+      <div class="boxes">
+        <div class="box hl"><b>Bot 是机器上的应用</b><span>机器加入时没有 Bot；成员新建、删除，可以有多个；任务并发，不排队</span></div>
+        <div class="box"><b>工具</b><span>bash、读写文件，直接操作本机；routine 建例行任务</span></div>
+        <div class="box hl"><b>操作日志（每个 Bot 一份）</b><span><code>~/.minibot/bots/&lt;bot&gt;/oplog.jsonl</code>，自动记每条命令和改动；不限制访问，其他 Bot 需要时自己去看</span></div>
+        <div class="box"><b>机器台账（本机的 Bot 共用）</b><span><code>~/.minibot/ledger.md</code>，机器现状，同步一份到 server</span></div>
+        <div class="box"><b>工作日志</b><span>pi 会话文件，在各个 Bot 自己的目录里，每个线程一份</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">② 已经定下来的设计</div>
+    <div class="decisions">
+      <div class="dec"><b>以 Bot 为核心</b><span>侧栏是 Bot 列表；Bot 页有对话、例行任务、设置三个标签；机器单独一页</span></div>
+      <div class="dec"><b>机器是节点，Bot 是应用</b><span>机器加入时不带 Bot；Bot 建在某台机器上，可建可删，固定不迁移；没有调度器，机器离线就不执行</span></div>
+      <div class="dec"><b>例行任务只能由 Bot 建</b><span>定时和 webhook 是它的两种触发方式；网页上只能看、停用、删除、立即触发</span></div>
+      <div class="dec"><b>模型只在 server 配</b><span>直接用 pi 的登录和模型目录；机器的请求经 server 转发；Bot 只选用哪个模型</span></div>
+      <div class="dec"><b>不做护栏</b><span>不审批、不隔离、不排队、不分权限；靠操作日志和台账让 Bot 自己回滚</span></div>
+      <div class="dec"><b>官方支持 npm 安装</b><span>一个包 <code>@linghe/minibot</code>，全部 Node；也可以从源码运行，或自己打包成 Docker 镜像</span></div>
+      <div class="dec"><b>数据分两处</b><span>server 存对话、团队记忆、台账副本；机器本地存操作日志和工作日志</span></div>
+      <div class="dec"><b>网络不设限</b><span>server 可在办公室或云主机；只提供 HTTP，HTTPS 由用户自己加反向代理</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">③ 开发 todo<small>按里程碑先后；不估工期</small></div>
+    <div class="legend"><span><i class="done"></i>已完成</span><span><i class="first"></i>先做：决定方案是否成立</span><span><i></i>待做</span></div>
+
+    <div class="ms">
+      <header style="--c: var(--success)"><b>准备</b></header>
+      <div class="cols">
+        <div><ul class="todo">
+          <li class="done">单包仓库骨架：<code>cli.ts</code>、<code>server/main.ts</code>、<code>runner/main.ts</code>、web 最小页面</li>
+        </ul></div>
+        <div><ul class="todo">
+          <li class="done">依赖与版本确定，类型检查通过；包名 <code>@linghe/minibot</code></li>
+        </ul></div>
+      </div>
+    </div>
+
+    <div class="ms">
+      <header style="--c: var(--warning)"><b>M0 技术验证</b><span>完成标志：命令行连一个最小 server，两个 Bot 同时跑通全部动作，机器上不放任何模型凭证</span></header>
+      <div class="cols">
+        <div>
+          <h5>模型转发</h5>
+          <ul class="todo">
+            <li class="first">runner 的自定义 provider → <code>POST /llm</code> → server 用 pi 调上游 → 事件流回</li>
+            <li class="first">用 DeepSeek 的 API key 跑通一次完整任务</li>
+            <li class="first">再用一个账号登录的 provider 验证转发</li>
+          </ul>
+          <h5>协议</h5>
+          <ul class="todo">
+            <li><code>protocol.ts</code>：hello、job、steer、abort、event、done、call / result</li>
+          </ul>
+        </div>
+        <div>
+          <h5>runner 内嵌 pi（<code>runner/pi.ts</code>）</h5>
+          <ul class="todo">
+            <li>执行任务，事件带序号流出</li>
+            <li>插话、停止</li>
+            <li>同一线程续接会话（pi 自带持久化）</li>
+            <li class="first">同一进程并发两个会话；不行就退回每个任务一个子进程</li>
+            <li>操作日志：每次 bash、write、edit 追加到该 Bot 自己的日志</li>
+            <li>自定义工具经 call / result 请 server 执行</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="ms">
+      <header style="--c: var(--chart-3)"><b>M1 对话闭环</b><span>完成标志：在网页里接入 DeepSeek 后，@ 两台机器上的三个 Bot，各自完成一个真实任务</span></header>
+      <div class="cols">
+        <div>
+          <h5>server</h5>
+          <ul class="todo">
+            <li><code>schema.ts</code> 9 张表与迁移；启动时检查数据库连接和版本</li>
+            <li>账号：邮箱密码登录、邀请链接</li>
+            <li><code>hub.ts</code>：runner 连接、机器上下线、向网页推送</li>
+            <li>启动时拉起本机 runner（主机 Bot），退出自动重启</li>
+            <li><code>runs.ts</code>：解析 @、建任务、派发、机器离线时直接回复</li>
+            <li><code>llm.ts</code>：模型转发按 Bot 记用量；列出 provider 和模型</li>
+            <li><code>llm.ts</code>：网页登录，把 pi 的提问和通知转给浏览器</li>
+          </ul>
+        </div>
+        <div>
+          <h5>runner</h5>
+          <ul class="todo">
+            <li>断线重连，重连后补发事件</li>
+            <li>新建、删除 Bot（首次安装时建一个主机 Bot）</li>
+            <li><code>ledger.ts</code>：首次启动生成台账初稿</li>
+            <li>提示词拼接：职责说明、台账、自己和其他 Bot 的目录位置</li>
+            <li>把线程里的新消息带给 Bot</li>
+          </ul>
+          <h5>web</h5>
+          <ul class="todo">
+            <li>首次访问：建账号 → 接入模型 → 选默认模型 → 进主机 Bot</li>
+            <li>侧栏：Bot 列表、群聊、机器 / 设置</li>
+            <li>Bot 页 · 对话：流式文字、工具调用折叠、插话、停止、状态</li>
+            <li>Bot 页 · 设置：名称、职责说明、选模型</li>
+            <li>群聊：@ 多个 Bot，各自在线程里回复</li>
+            <li>机器页：列表、台账、新建 Bot、加机器的命令</li>
+            <li>设置：接入模型（填 key、账号登录、粘贴跳转地址）、加入密钥、邀请</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="ms">
+      <header style="--c: var(--chart-4)"><b>M2 触发与发布</b><span>完成标志：15 分钟内装好并得到主机 Bot 的回复；新机器一条命令加入后，在上面新建 Bot 就能对话</span></header>
+      <div class="cols">
+        <div>
+          <h5>例行任务</h5>
+          <ul class="todo">
+            <li><code>routine</code> 工具：创建、查看、修改、删除自己名下的</li>
+            <li><code>routines.ts</code>：cron 与时区、一次性时间，到点发消息开新线程</li>
+            <li><code>/hook/&lt;随机串&gt;</code>：立即返回 202，请求内容附在消息里</li>
+            <li>触发时机器离线：标记离线，不补跑</li>
+            <li>Bot 页 · 例行任务：只读列表，停用、启用、删除、立即触发、复制链接</li>
+          </ul>
+        </div>
+        <div>
+          <h5>记忆与台账</h5>
+          <ul class="todo">
+            <li>团队记忆：网页编辑，随任务下发给 Bot</li>
+            <li>台账有变化时同步到 server，机器页显示</li>
+          </ul>
+          <h5>发布</h5>
+          <ul class="todo">
+            <li><code>minibot auth login / logout</code>：转给 pi，作为网页登录的备用</li>
+            <li><code>--install-service</code>：server 与 runner 注册为 systemd 服务</li>
+            <li>部署文档：安装 PostgreSQL 16 并建库、加机器、反向代理加 HTTPS 的示例</li>
+            <li>构建并发布 <code>@linghe/minibot</code></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cap">④ 还没定的</div>
+    <div class="open">
+      <b>1. 目标机器是哪些？</b> runner 需要 Node 和完整的操作系统，单片机跑不了；要支持就得换做法。Windows 机器多的话，Windows 服务注册和 PowerShell 也要提前。<br>
+      <b>2. 例行任务在网页上</b>保留停用、删除、立即触发，还是连这些也只能找 Bot？<br>
+      <b>3. 同一种 Bot 要放到多台机器</b>：现在是每台各建一个，不需要现在决定。<br>
+      <span class="muted">排在后面（P1）：</span>
+      <span class="chip">macOS / Windows 服务注册</span><span class="chip">附件、私有群聊</span><span class="chip">把 Bot 复制到其他机器</span><span class="chip">浏览器工具、共享技能</span><span class="chip">网页看用量</span><span class="chip">网页看操作日志、编辑台账</span><span class="chip">webhook 归并线程、同步返回</span><span class="chip">Bot 自己写团队记忆</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

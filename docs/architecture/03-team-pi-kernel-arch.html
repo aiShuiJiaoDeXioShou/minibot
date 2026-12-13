@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted-foreground); margin-bottom: 8px; align-items: center; }
+  .tag { font-style: normal; font-size: 9.5px; font-family: var(--font-mono); padding: 1px 5px; border-radius: 999px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+  .tag.pi { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--foreground); }
+  .tag.own { background: color-mix(in srgb, var(--warning) 25%, transparent); color: var(--foreground); }
+  .tag.oss { background: color-mix(in srgb, var(--info) 22%, transparent); color: var(--foreground); }
+  .layer {
+    --c: var(--chart-1);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border));
+    border-left: 4px solid var(--c);
+    background: color-mix(in srgb, var(--c) 8%, transparent);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .layer h3 { margin: 0 0 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .layer h3 small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; }
+  .layer h3 code, .arrow code { font-family: var(--font-mono); font-size: 10.5px; color: var(--primary); }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; }
+  .box {
+    background: var(--card); color: var(--card-foreground);
+    border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px);
+    padding: 6px 7px; line-height: 1.35;
+  }
+  .box b { display: block; font-size: 12px; }
+  .box span { color: var(--muted-foreground); font-size: 10.5px; display: block; }
+  .box.hl { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+  .arrow { text-align: center; color: var(--muted-foreground); font-size: 11px; line-height: 24px; }
+  .arrow em { font-style: normal; color: var(--c); font-weight: 600; }
+  .cp { display: grid; grid-template-columns: 1fr 160px; gap: 8px; }
+  .group { border: 1px dashed var(--border); border-radius: calc(var(--radius) - 2px); padding: 6px; }
+  .group > .t { font-size: 11px; font-weight: 600; margin: 0 0 5px 2px; color: var(--c); }
+  .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+  .groups .boxes { grid-template-columns: 1fr 1fr; }
+  .stack .boxes { grid-template-columns: 1fr; }
+  .runner { display: grid; grid-template-columns: 150px 1fr; gap: 8px; }
+  .kernel {
+    border: 2px solid var(--success); border-radius: var(--radius); padding: 8px;
+    background: color-mix(in srgb, var(--success) 7%, var(--card));
+  }
+  .kernel > .t { font-size: 12px; font-weight: 700; margin: 0 0 6px 2px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+  .kernel > .t small { font-weight: 400; color: var(--muted-foreground); font-size: 10.5px; }
+  .kernel .boxes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .nodes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .node { background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 6px 7px; font-size: 10.5px; color: var(--muted-foreground); line-height: 1.4; }
+  .node b { color: var(--foreground); font-size: 11.5px; display: block; }
+  .node.later { border-style: dashed; opacity: .8; }
+  .flow { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 11px; }
+  .flow .step { background: var(--secondary); color: var(--secondary-foreground); border-radius: 999px; padding: 3px 9px; }
+  .flow .step i { font-style: normal; color: var(--primary); font-weight: 600; margin-right: 4px; }
+  .flow .sep { color: var(--muted-foreground); }
+  @media (max-width: 600px) { .cp, .runner { grid-template-columns: 1fr; } .nodes { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="d">
+  <div class="legend">
+    <span><i class="tag pi">pi</i> pi 现成（SDK / pi-ai / pi-mcp / 扩展）</span>
+    <span><i class="tag oss">开源</i> 现成开源组件</span>
+    <span><i class="tag own">自研</i> 需要自己写</span>
+  </div>
+
+  <div class="layer" style="--c: var(--chart-1)">
+    <h3>① 团队入口</h3>
+    <div class="boxes">
+      <div class="box"><b>Web 控制台<i class="tag own">自研</i></b><span>React：频道、Bot、任务看板、节点</span></div>
+      <div class="box"><b>IM 集成<i class="tag own">自研</i></b><span>飞书长连接 / Slack Socket Mode</span></div>
+      <div class="box"><b>API / CLI<i class="tag own">自研</i></b><span>CI、内部系统触发</span></div>
+      <div class="box"><b>桌面 App<i class="tag own">后做</i></b><span>Tauri + 内置 runner</span></div>
+    </div>
+  </div>
+  <div class="arrow" style="--c: var(--chart-1)">HTTPS / WebSocket · <em>SSO：OIDC / LDAP</em></div>
+
+  <div class="layer" style="--c: var(--chart-3)">
+    <h3>② 控制面 <code>app server</code> <small>Node · npm 或 Docker 部署 · 可多副本</small></h3>
+    <div class="cp">
+      <div class="groups">
+        <div class="group">
+          <div class="t">团队协作</div>
+          <div class="boxes">
+            <div class="box hl"><b>组织 / RBAC<i class="tag own">自研</i></b><span>成员、角色、scope</span></div>
+            <div class="box hl"><b>频道 / 线程<i class="tag own">自研</i></b><span>人和 Bot 同一对话</span></div>
+            <div class="box"><b>共享技能库<i class="tag pi">pi</i></b><span>SKILL.md 格式，入库带版本</span></div>
+            <div class="box"><b>核心记忆<i class="tag own">自研</i></b><span>个人 / 团队 / 组织，只放 server</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="t">Bot 编排</div>
+          <div class="boxes">
+            <div class="box hl"><b>Bot 配置<i class="tag own">自研</i></b><span>→ 生成 pi session 参数：提示词、工具、技能、模型</span></div>
+            <div class="box"><b>Routines<i class="tag oss">croner</i></b><span>cron / 事件触发</span></div>
+            <div class="box"><b>插话转发<i class="tag pi">pi</i></b><span>频道消息 → steer / followUp</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="t">调度</div>
+          <div class="boxes">
+            <div class="box hl"><b>任务调度器<i class="tag own">自研</i></b><span>标签匹配 + 租约</span></div>
+            <div class="box"><b>节点注册表<i class="tag own">自研</i></b><span>一次性 token、心跳</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="t">模型与安全</div>
+          <div class="boxes">
+            <div class="box hl"><b>模型代理<i class="tag pi">pi-ai</i></b><span>CPA 式：每个 Bot 一个账号，真实 key 只在这里</span></div>
+            <div class="box"><b>凭证 / 审计<i class="tag own">自研</i></b><span>信封加密、事件回放</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="group stack" style="--c: var(--chart-2)">
+        <div class="t">状态</div>
+        <div class="boxes">
+          <div class="box hl"><b>PostgreSQL</b><span>业务表 · 会话条目 · 审计 · pgvector 记忆 · SKIP LOCKED 队列</span></div>
+          <div class="box"><b>对象存储</b><span>本地盘 / Garage：文件、截图</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="arrow" style="--c: var(--chart-4)">runner <em>主动出站</em> WebSocket + mTLS · 下发任务 / 上报事件 · 节点可在 NAT 后</div>
+
+  <div class="layer" style="--c: var(--chart-4)">
+    <h3>③ 执行节点 <code>app runner</code> <small>npm 包 · 每节点一个</small></h3>
+    <div class="runner">
+      <div class="group stack">
+        <div class="t">runner 进程<i class="tag own">自研</i></div>
+        <div class="boxes">
+          <div class="box"><b>连接 & 心跳</b><span>领任务、续租约</span></div>
+          <div class="box"><b>进程管理</b><span>每任务一个 kernel 子进程组</span></div>
+          <div class="box"><b>事件转发</b><span>kernel stdout → server</span></div>
+          <div class="box"><b>本地数据</b><span>完整工作日志 · 机器台账</span></div>
+        </div>
+      </div>
+      <div class="kernel">
+        <div class="t">节点上：pi 内核 <small>直接跑在宿主机，拥有 runner 用户的全部权限</small></div>
+        <div class="boxes">
+          <div class="box"><b>createAgentSession<i class="tag pi">pi</i></b><span>推理↔工具循环、压缩、重试、abort</span></div>
+          <div class="box"><b>SessionManager.inMemory<i class="tag pi">pi</i></b><span>启动时从数据库灌入历史条目</span></div>
+          <div class="box"><b>自定义 ResourceLoader<i class="tag pi">pi</i></b><span>技能/提示词来自 server，不读 ~/.pi</span></div>
+          <div class="box"><b>pi-mcp<i class="tag pi">pi</i></b><span>Playwright MCP、内部 MCP 工具</span></div>
+          <div class="box"><b>节点本机能力<i class="tag pi">pi</i></b><span>bash / 读写文件作用于宿主机，可用已装软件</span></div>
+          <div class="box"><b>事件扩展<i class="tag own">几十行</i></b><span>subscribe → stdout JSON 行</span></div>
+          <div class="box"><b>模型<i class="tag pi">pi-ai</i></b><span>→ server 模型代理，只持有 Bot key</span></div>
+          <div class="box"><b>浏览器 / 桌面<i class="tag oss">开源</i></b><span>Chromium、Xvfb + noVNC</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="nodes">
+      <div class="node"><b>Linux 服务器</b>linux · browser · ops<br>团队共享算力池，先做</div>
+      <div class="node"><b>GPU 节点</b>gpu · llm<br>vLLM / Ollama，供模型代理调用</div>
+      <div class="node later"><b>员工 Mac</b>macos · owner:alice<br>操作本机 GUI，后做</div>
+      <div class="node later"><b>Windows 工作站</b>windows · erp<br>UI 自动化，最后做</div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <span class="step"><i>1</i>频道里 @Bot</span><span class="sep">→</span>
+    <span class="step"><i>2</i>server 组装 Bot 配置，入队</span><span class="sep">→</span>
+    <span class="step"><i>3</i>runner 领任务、起 kernel 进程</span><span class="sep">→</span>
+    <span class="step"><i>4</i>pi session 在节点上跑循环</span><span class="sep">→</span>
+    <span class="step"><i>5</i>事件流回频道并入库</span><span class="sep">→</span>
+    <span class="step"><i>6</i>节点掉线：租约到期，人点重试，从已存条目继续</span>
+  </div>
+</div>
+</body>
+</html>

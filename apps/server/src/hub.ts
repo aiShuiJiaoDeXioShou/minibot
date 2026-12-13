@@ -1,0 +1,191 @@
+/**
+ * runner 连接与执行中的任务：校验 `hello`、每台机器只保留最新的一条连接、下发任务、
+ * 收 `event`/`done` 并拼出 Bot 的回复、发放和回收 `/api/stream` 用的任务令牌。
+ *
+ * 任务状态目前只在内存里，server 重启后丢失；接上数据库后改为 `done` 时写 `runs` 和 `messages` 表。
+ * 事件按 `seq` 去重：runner 重连后会补发 server 没确认的部分，重复的直接丢掉。
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Usage } from "@earendil-works/pi-ai";
+import {
+  type Hello,
+  type Job,
+  type JobModel,
+  type JobStatus,
+  PROTOCOL_VERSION,
+  REJECT_CODE,
+  type RunnerMessage,
+  type ServerMessage,
+  parseRunnerMessage,
+} from "@minibot/protocol";
+import type { WebSocket } from "ws";
+import type { UsageSink } from "./llm.ts";
+
+// Bot 回复里的一段：文字，或一次工具调用（`ok` 和 `output` 在工具结束后才有）。
+type Part =
+  | { type: "text"; text: string }
+  | { type: "tool"; id: string; name: string; args: unknown; ok?: boolean; output?: string };
+
+/** 一次任务在 server 上的状态。`seq` 是已收到的最后一条事件。 */
+export type JobState = {
+  id: string;
+  machineId: string;
+  botId: string;
+  threadId: string;
+  status: "running" | JobStatus;
+  error?: string;
+  parts: Part[];
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  seq: number;
+  token: string;
+};
+
+/** `startJob` 的参数：除 id 和令牌以外 `job` 消息需要的内容。 */
+export type JobInput = Omit<Job, "type" | "jobId" | "token"> & {
+  machineId: string;
+  model: JobModel;
+};
+
+const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
+
+/** 在线的 runner 连接与它们上面的任务。 */
+export type Hub = ReturnType<typeof createHub>;
+
+/**
+ * 创建 hub。
+ * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝
+ * @param onLedger runner 连上时、在 `done` 里带回台账时调用
+ */
+export function createHub(joinKey: string, onLedger?: (machineId: string, ledger: string) => void) {
+  const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
+  // shortcut: 结束的任务一直留在内存里，接上数据库（M1）后在 done 时落库并从这里删掉。
+  const jobs = new Map<string, JobState>();
+  const tokens = new Map<string, JobState>();
+
+  function onHello(ws: WebSocket, hello: Hello) {
+    if (hello.protocol !== PROTOCOL_VERSION)
+      return ws.close(
+        REJECT_CODE,
+        `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}`,
+      );
+    if (hello.key !== joinKey) return ws.close(REJECT_CODE, "加入密钥不对");
+    runners.get(hello.machineId)?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
+    runners.set(hello.machineId, { ws, hello });
+    const acked = Object.fromEntries(hello.running.map((id) => [id, jobs.get(id)?.seq ?? 0]));
+    send(ws, { type: "welcome", acked });
+    onLedger?.(hello.machineId, hello.ledger);
+    // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。
+    for (const job of jobs.values())
+      if (
+        job.machineId === hello.machineId &&
+        job.status === "running" &&
+        !hello.running.includes(job.id)
+      )
+        finish(job, "failed", "runner 重启，任务中断");
+    console.log(`runner 已连接：${hello.name}（${hello.machineId}）`);
+  }
+
+  function finish(job: JobState, status: JobStatus, error?: string) {
+    job.status = status;
+    job.error = error;
+    tokens.delete(job.token);
+  }
+
+  function onMessage(ws: WebSocket, msg: RunnerMessage) {
+    if (msg.type === "hello") return;
+    const job = jobs.get(msg.jobId);
+    if (msg.type === "done") {
+      // 不认识的任务（server 重启过）也要 ack，否则 runner 一直留着它的缓存。
+      send(ws, { type: "ack", jobId: msg.jobId });
+      if (!job || job.status !== "running") return;
+      job.seq = msg.seq;
+      finish(job, msg.status, msg.error);
+      if (msg.ledger !== undefined) onLedger?.(job.machineId, msg.ledger);
+      return;
+    }
+    if (!job || msg.seq <= job.seq) return;
+    job.seq = msg.seq;
+    const e = msg.event;
+    if (e.kind === "text") job.parts.push({ type: "text", text: e.text });
+    else if (e.kind === "tool_start")
+      job.parts.push({ type: "tool", id: e.id, name: e.name, args: e.args });
+    else if (e.kind === "tool_end") {
+      const part = job.parts.find((p) => p.type === "tool" && p.id === e.id);
+      if (part?.type === "tool") Object.assign(part, { ok: e.ok, output: e.output });
+    }
+  }
+
+  return {
+    /** 接管一条刚建立的 runner 连接。第一条消息必须是合法的 `hello`，否则关闭连接。之后的非法消息直接丢掉。 */
+    attach(ws: WebSocket) {
+      let hello: Hello | undefined;
+      ws.on("message", (data) => {
+        const msg = parseRunnerMessage(String(data));
+        if (!hello) {
+          if (msg?.type !== "hello") return ws.close(REJECT_CODE, "第一条消息必须是 hello");
+          hello = msg;
+          return onHello(ws, msg);
+        }
+        if (msg) onMessage(ws, msg);
+      });
+      ws.on("close", () => {
+        if (hello && runners.get(hello.machineId)?.ws === ws) runners.delete(hello.machineId);
+      });
+    },
+
+    /** 在线的机器。 */
+    machines: () => [...runners.values()].map((r) => r.hello),
+
+    /**
+     * 把任务下发给它所在的机器。
+     * @returns 任务 id；机器不在线时返回 `undefined`，不创建任务
+     */
+    startJob(input: JobInput): string | undefined {
+      const runner = runners.get(input.machineId);
+      if (!runner) return undefined;
+      const { machineId, ...rest } = input;
+      const job: JobState = {
+        id: randomUUID(),
+        machineId,
+        botId: input.bot.id,
+        threadId: input.threadId,
+        status: "running",
+        parts: [],
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        seq: 0,
+        token: randomBytes(24).toString("base64url"),
+      };
+      jobs.set(job.id, job);
+      tokens.set(job.token, job);
+      send(runner.ws, { type: "job", jobId: job.id, token: job.token, ...rest });
+      return job.id;
+    },
+
+    /**
+     * 插话或停止。任务不存在、已结束或机器不在线时什么都不做。
+     * @returns 是否发出了消息
+     */
+    control(jobId: string, action: { type: "steer"; text: string } | { type: "abort" }): boolean {
+      const job = jobs.get(jobId);
+      const runner = job && runners.get(job.machineId);
+      if (job?.status !== "running" || !runner) return false;
+      send(runner.ws, { ...action, jobId });
+      return true;
+    },
+
+    /** 查任务状态。 */
+    job: (id: string): JobState | undefined => jobs.get(id),
+
+    /** 给 `/api/stream` 用：执行中任务的令牌才有效，用量累加到这个任务上。 */
+    authorize(token: string): UsageSink | undefined {
+      const job = tokens.get(token);
+      if (!job) return undefined;
+      return (u: Usage) => {
+        job.usage.input += u.input;
+        job.usage.output += u.output;
+        job.usage.cacheRead += u.cacheRead;
+        job.usage.cacheWrite += u.cacheWrite;
+      };
+    },
+  };
+}

@@ -1,0 +1,414 @@
+/**
+ * 设计稿首页（`/design`）：全部页面的入口，以及组件一览——Bot 头像的形状和神态、按钮、状态、表单、对话零件、弹窗的每一步。
+ * 改了组件或 token 后先在这里看一遍浅色和深色。
+ */
+import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
+import {
+  BOT_SHAPES,
+  BotAvatar,
+  type BotMood,
+  botLook,
+  MemberAvatar,
+} from "@/components/bot-avatar.tsx";
+import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.tsx";
+import { CopyField } from "@/components/copy-field.tsx";
+import { Icon } from "@/components/icon.tsx";
+import { InlineText } from "@/components/markdown.tsx";
+import { ModelLoginDialog } from "@/components/model-login.tsx";
+import { OnlineBadge, RunBadge } from "@/components/status.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
+import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
+import type { LoginStep, RunStatus } from "@/lib/model.ts";
+import { usePaths } from "@/lib/paths.ts";
+import { ThemePicker } from "@/views/settings.tsx";
+
+const MOODS: { mood: BotMood; label: string }[] = [
+  { mood: "idle", label: "空闲：偶尔眨眼" },
+  { mood: "working", label: "执行中：晃动、左右看" },
+  { mood: "happy", label: "完成：眯眼跳一下" },
+  { mood: "sad", label: "失败：眼角下垂" },
+  { mood: "offline", label: "离线：闭眼、变灰" },
+];
+
+// 给每种形状找一个 id，并让六种形状各用一种颜色，方便一眼看全。
+const SAMPLES = BOT_SHAPES.map((shape, i) => {
+  for (let n = 0; ; n++) {
+    const id = `样例-${n}`;
+    const look = botLook(id);
+    if (look.shape === shape && look.color === i + 1) return id;
+  }
+});
+
+const LOGIN_STEPS: { label: string; step: LoginStep }[] = [
+  {
+    label: "选接入方式",
+    step: {
+      kind: "choose",
+      options: [
+        { id: "oauth", label: "用账号登录", hint: "用 Anthropic 的订阅账号授权，不需要 API key" },
+        { id: "apiKey", label: "填 API key", hint: "按用量付费的 key" },
+      ],
+    },
+  },
+  {
+    label: "填 API key",
+    step: { kind: "prompt", message: "Anthropic 的 API key", secret: true, placeholder: "sk-…" },
+  },
+  {
+    label: "授权并粘贴地址",
+    step: {
+      kind: "open-url",
+      message: "在浏览器里打开下面的地址，用你的 Anthropic 账号授权。",
+      url: "https://auth.example.com/authorize?client_id=pi",
+      pasteBack: true,
+    },
+  },
+  {
+    label: "设备码",
+    step: { kind: "device-code", url: "https://github.com/login/device", code: "7F3K-Q2MD" },
+  },
+  { label: "等待", step: { kind: "waiting", message: "正在验证…" } },
+  { label: "完成", step: { kind: "done", message: "已接入 Anthropic，可以选用它的 2 个模型。" } },
+  {
+    label: "出错",
+    step: { kind: "error", message: "API key 不对：provider 返回 401（未授权）。检查后重试。" },
+  },
+];
+
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="space-y-1">
+        <h2 className="text-headline-md">{title}</h2>
+        {description && <p className="text-body-sm text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** 设计稿首页。 */
+export function Gallery() {
+  const paths = usePaths();
+  const [login, setLogin] = useState<LoginStep>();
+  // 示例任务的开始时刻，只在第一次渲染时取一次。
+  const [started] = useState(() => Date.now() - 21_000);
+  const pages = [
+    {
+      to: paths.bot("bot-fs-26"),
+      title: "Bot 页 · 对话",
+      note: "排障、清理日志；发消息后 Bot 会模拟执行（P-2、C-1 ~ C-8）",
+    },
+    {
+      to: paths.bot("bot-backup-23"),
+      title: "Bot 页 · 执行中",
+      note: "打开时它正在执行，可以点「停止」或插话",
+    },
+    { to: paths.bot("bot-fin-30"), title: "Bot 页 · 空对话", note: "空状态和推荐的问题" },
+    { to: paths.bot("bot-web-10"), title: "Bot 页 · 机器离线", note: "离线时的回复和提示（C-7）" },
+    {
+      to: paths.botRoutines("bot-fs-26"),
+      title: "Bot 页 · 例行任务",
+      note: "定时、一次性；启用、立即触发、删除（R-7）",
+    },
+    {
+      to: paths.botRoutines("bot-db-4"),
+      title: "例行任务 · webhook",
+      note: "可以复制的 webhook 链接（R-4）",
+    },
+    {
+      to: paths.botSettings("bot-backup-23"),
+      title: "Bot 页 · 设置",
+      note: "名称、职责说明、模型、删除（N-3、N-4）",
+    },
+    {
+      to: paths.chat("g-patrol"),
+      title: "群聊 · 线程列表",
+      note: "每日巡检的两个线程（C-1、R-5）",
+    },
+    {
+      to: paths.thread("g-patrol", "th-p1"),
+      title: "群聊 · 一个线程",
+      note: "同时 @ 几个 Bot、失败、离线、接着 @ 一个 Bot（C-2、C-6）",
+    },
+    { to: paths.machines, title: "机器", note: "列表、台账、上面的 Bot、加机器的命令（P-3）" },
+    { to: paths.memory, title: "团队记忆", note: "所有 Bot 每次任务都会读到（K-1）" },
+    {
+      to: paths.settings,
+      title: "设置",
+      note: "接入模型、默认模型、时区、加入密钥、成员、外观（M-3、M-5）",
+    },
+    { to: "/design/setup", title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
+    { to: "/design/login", title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
+    { to: "/design/invite", title: "通过邀请注册", note: "A-1" },
+  ];
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-page flex-col gap-10 px-4 py-8 md:px-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-headline-lg">minibot 设计稿</h1>
+            <p className="text-body-sm text-muted-foreground">
+              和正式版用同一套页面组件，数据是假的，刷新页面后恢复。在对话里发消息，Bot
+              会模拟执行；在设置里接入模型会模拟登录流程。
+            </p>
+          </div>
+          <ThemePicker />
+        </header>
+
+        <Section title="页面">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {pages.map((p) => (
+              <Link key={p.to} to={p.to} className="rounded-xl border bg-card p-4 hover:bg-accent">
+                <span className="block text-title">{p.title}</span>
+                <span className="mt-1 block text-body-sm text-muted-foreground">{p.note}</span>
+              </Link>
+            ))}
+          </div>
+        </Section>
+
+        <Section
+          title="Bot 头像"
+          description="形状和颜色由 Bot 的 id 决定，改名后不变。神态表示它此刻在做什么，系统设置了「减少动态效果」时全部静止。"
+        >
+          <Card className="overflow-x-auto">
+            <table className="text-center">
+              <thead>
+                <tr className="text-label-sm text-muted-foreground">
+                  <th className="px-3 pb-2 text-left font-normal">形状</th>
+                  {MOODS.map((m) => (
+                    <th key={m.mood} className="px-3 pb-2 font-normal">
+                      {m.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {SAMPLES.map((id, i) => (
+                  <tr key={id}>
+                    <td className="px-3 py-2 text-left font-mono text-mono-sm text-muted-foreground">
+                      {BOT_SHAPES[i]}
+                    </td>
+                    {MOODS.map((m) => (
+                      <td key={m.mood} className="px-3 py-2">
+                        <BotAvatar id={id} size={56} mood={m.mood} className="mx-auto" />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <Card className="flex-row flex-wrap items-end gap-6">
+            {[20, 24, 28, 40, 72].map((size) => (
+              <span
+                key={size}
+                className="flex flex-col items-center gap-2 text-label-sm text-muted-foreground"
+              >
+                <BotAvatar
+                  id={SAMPLES[0]!}
+                  size={size}
+                  presence="online"
+                  ringClassName="border-card"
+                />
+                {size}px
+              </span>
+            ))}
+            <span className="flex flex-col items-center gap-2 text-label-sm text-muted-foreground">
+              <BotAvatar
+                id={SAMPLES[3]!}
+                size={40}
+                mood="offline"
+                presence="offline"
+                ringClassName="border-card"
+              />
+              离线
+            </span>
+            <span className="flex flex-col items-center gap-2 text-label-sm text-muted-foreground">
+              <MemberAvatar name="小王" size={40} />
+              成员
+            </span>
+          </Card>
+        </Section>
+
+        <Section title="按钮与状态">
+          <Card>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button>保存</Button>
+              <Button variant="outline">立即触发</Button>
+              <Button variant="ghost">停用</Button>
+              <Button variant="destructive">删除这个 Bot</Button>
+              <Button variant="destructive-soft">确认删除</Button>
+              <Button disabled>保存</Button>
+              <Button size="icon" aria-label="发送">
+                <Icon name="send" />
+              </Button>
+              <Button variant="outline" size="icon" aria-label="复制">
+                <Icon name="copy" />
+              </Button>
+              <Button variant="outline" size="sm">
+                停止
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(["running", "succeeded", "failed", "cancelled", "lost"] as RunStatus[]).map((s) => (
+                <RunBadge key={s} status={s} />
+              ))}
+              <OnlineBadge online />
+              <OnlineBadge online={false} />
+              <Badge variant="outline">定时</Badge>
+              <Badge variant="outline">webhook</Badge>
+              <Badge variant="outline">一次性</Badge>
+            </div>
+          </Card>
+        </Section>
+
+        <Section title="表单">
+          <Card className="grid gap-4 md:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="g-name">名称</Label>
+              <Input id="g-name" placeholder="例如：备份助手" />
+              <FieldHint>全团队唯一，在群聊里用 @名称 找它。</FieldHint>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="g-bad">名称（出错）</Label>
+              <Input id="g-bad" defaultValue="db-01" aria-invalid />
+              <FieldHint error>这个名称已经被别的 Bot 用了</FieldHint>
+            </div>
+            <div className="flex flex-col gap-1.5 md:col-span-2">
+              <Label htmlFor="g-prompt">职责说明</Label>
+              <Textarea
+                id="g-prompt"
+                defaultValue="负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。"
+              />
+            </div>
+            <label className="flex items-center gap-3 text-body-sm">
+              <Switch defaultChecked /> 已启用
+            </label>
+            <CopyField value="http://192.168.1.10:3000/hook/9pLc2vRtXw7Bq4mZ" label="复制链接" />
+          </Card>
+        </Section>
+
+        <Section
+          title="对话零件"
+          description="提要求的在右边的墨色气泡里；Bot 的话在左边的灰色气泡里；它执行的命令是气泡之间的灰色小行，点开看输出。"
+        >
+          <Card className="gap-2">
+            <EventLine>今天 10:02</EventLine>
+            <div className="flex flex-col items-end">
+              <Bubble self>
+                <InlineText
+                  text="@db-01 看看是哪张表涨得最快"
+                  mentions={new Set(["db-01"])}
+                  onPrimary
+                />
+              </Bubble>
+            </div>
+            <ToolCall
+              part={{
+                kind: "tool",
+                id: "g1",
+                tool: "bash",
+                target: "df -h",
+                state: "ok",
+                output: "/dev/sda2  200G  122G   78G  61% /",
+              }}
+            />
+            <ToolCall
+              part={{
+                kind: "tool",
+                id: "g2",
+                tool: "write",
+                target: "/etc/cron.weekly/clean-nginx-logs",
+                state: "ok",
+                output: "#!/bin/sh",
+              }}
+            />
+            <ToolCall
+              part={{
+                kind: "tool",
+                id: "g3",
+                tool: "bash",
+                target: "ls /mnt/nas/backup",
+                state: "error",
+                output: "Permission denied",
+              }}
+            />
+            <ToolCall
+              part={{
+                kind: "tool",
+                id: "g4",
+                tool: "bash",
+                target: "apt-get upgrade -y",
+                state: "running",
+              }}
+            />
+            <div className="flex flex-col items-start gap-1.5">
+              <Bubble>
+                根分区用了 96%。<strong className="font-semibold">/var/log/nginx 占 41G</strong>。
+              </Bubble>
+              <Bubble muted>机器离线，未执行。最后在线：昨天 23:47。</Bubble>
+            </div>
+            <RunLine
+              botId={SAMPLES[1]!}
+              run={{ id: "r1", status: "running", startedAt: started }}
+              onStop={() => {}}
+            />
+            <RunLine
+              botId={SAMPLES[1]!}
+              run={{ id: "r2", status: "succeeded", startedAt: started, endedAt: started + 48_000 }}
+            />
+            <RunLine
+              botId={SAMPLES[1]!}
+              run={{ id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 }}
+            />
+            <EventLine icon="clock">file-server 的例行任务「每日巡检」· 今天 09:00</EventLine>
+          </Card>
+        </Section>
+
+        <Section
+          title="接入模型的每一步"
+          description="server 把 pi 登录过程中的提问转成这几种，网页按顺序显示（PRD M-5、M-6）。"
+        >
+          <Card>
+            <CardTitle>点一个看弹窗</CardTitle>
+            <CardDescription>
+              在「设置」里点「接入」会走一遍完整的模拟流程；API key 填 wrong 会出错。
+            </CardDescription>
+            <div className="flex flex-wrap gap-2">
+              {LOGIN_STEPS.map((s) => (
+                <Button key={s.label} variant="outline" size="sm" onClick={() => setLogin(s.step)}>
+                  {s.label}
+                </Button>
+              ))}
+            </div>
+          </Card>
+          <ModelLoginDialog
+            provider={{
+              id: "anthropic",
+              name: "Anthropic",
+              connected: false,
+              auth: ["oauth", "apiKey"],
+              models: [],
+            }}
+            step={login}
+            onAnswer={() => {}}
+            onClose={() => setLogin(undefined)}
+          />
+        </Section>
+      </div>
+    </div>
+  );
+}

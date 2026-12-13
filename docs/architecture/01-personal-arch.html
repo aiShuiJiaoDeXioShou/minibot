@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .wrap { display: grid; grid-template-columns: 1fr 168px; gap: 10px; font-size: 12px; }
+  .main { display: flex; flex-direction: column; gap: 0; }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  .layer {
+    --c: var(--chart-1);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border));
+    border-left: 4px solid var(--c);
+    background: color-mix(in srgb, var(--c) 8%, transparent);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .layer h3 { margin: 0 0 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .layer h3 small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
+  .box {
+    background: var(--card); color: var(--card-foreground);
+    border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px);
+    padding: 6px 7px; line-height: 1.35;
+  }
+  .box b { display: block; font-size: 12px; }
+  .box span { color: var(--muted-foreground); font-size: 10.5px; }
+  .box.core { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+  .arrow { text-align: center; color: var(--muted-foreground); font-size: 11px; line-height: 22px; height: 22px; }
+  .arrow::before { content: "▼ "; color: var(--c, var(--muted-foreground)); }
+  .side .layer { flex: 1; }
+  .side .boxes { grid-template-columns: 1fr; }
+  .flow { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; }
+  .flow .step { background: var(--secondary); color: var(--secondary-foreground); border-radius: 999px; padding: 3px 9px; }
+  .flow .step i { font-style: normal; color: var(--primary); font-weight: 600; margin-right: 4px; }
+  .flow .sep { color: var(--muted-foreground); }
+  @media (max-width: 560px) { .wrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="main">
+    <div class="layer" style="--c: var(--chart-1)">
+      <h3>① 客户端接入 <small>像发消息给同事一样使用 Bot</small></h3>
+      <div class="boxes">
+        <div class="box"><b>桌面 App</b><span>Mac / Win（Electron/Tauri）</span></div>
+        <div class="box"><b>移动 App</b><span>iOS / Android，推送</span></div>
+        <div class="box"><b>IM 集成</b><span>Slack / Teams / 飞书</span></div>
+        <div class="box"><b>语音 & 会议</b><span>语音消息、入会旁听</span></div>
+        <div class="box"><b>远程桌面</b><span>实时查看/接管云电脑</span></div>
+      </div>
+    </div>
+    <div class="arrow" style="--c: var(--chart-1)">WebSocket / HTTPS / Webhook</div>
+
+    <div class="layer" style="--c: var(--chart-2)">
+      <h3>② 接入网关 <small>统一入口</small></h3>
+      <div class="boxes">
+        <div class="box"><b>API Gateway</b><span>鉴权、限流、路由</span></div>
+        <div class="box"><b>实时通道</b><span>流式输出、状态推送</span></div>
+        <div class="box"><b>事件入口</b><span>邮件/IM/Webhook 触发</span></div>
+        <div class="box"><b>多租户</b><span>用户 / 团队 / 工作区</span></div>
+      </div>
+    </div>
+    <div class="arrow" style="--c: var(--chart-2)">消息 → 指定 Bot 的会话线程</div>
+
+    <div class="layer" style="--c: var(--chart-3)">
+      <h3>③ Bot 编排核心 <small>每个 Bot = 名字 + 职责 + 记忆 + 技能</small></h3>
+      <div class="boxes">
+        <div class="box core"><b>Agent Runtime</b><span>LLM 推理 ↔ 工具调用循环</span></div>
+        <div class="box"><b>Bot 注册表</b><span>角色、系统提示、权限</span></div>
+        <div class="box"><b>会话 / 线程</b><span>每个 Bot 独立上下文</span></div>
+        <div class="box"><b>Skills 技能</b><span>录制/提示词沉淀的工作流</span></div>
+        <div class="box"><b>Routines 调度</b><span>Cron 定时 + 事件触发</span></div>
+        <div class="box"><b>Bot 间协作</b><span>消息总线、任务交接</span></div>
+        <div class="box"><b>审批 HITL</b><span>敏感操作需人确认</span></div>
+        <div class="box"><b>任务队列</b><span>长任务、重试、断点续跑</span></div>
+      </div>
+    </div>
+    <div class="arrow" style="--c: var(--chart-3)">工具调用（MCP / Computer Use）</div>
+
+    <div class="layer" style="--c: var(--chart-4)">
+      <h3>④ 工具与执行层 <small>API 优先，没有 API 就操作界面</small></h3>
+      <div class="boxes">
+        <div class="box"><b>MCP / 插件</b><span>Gmail、日历、Drive、Notion</span></div>
+        <div class="box"><b>浏览器自动化</b><span>Playwright / CDP</span></div>
+        <div class="box"><b>Computer Use</b><span>截图 → 鼠标/键盘</span></div>
+        <div class="box"><b>代码执行</b><span>终端、脚本、编码代理</span></div>
+        <div class="box"><b>操作录制器</b><span>示范一次 → 生成 Skill</span></div>
+      </div>
+    </div>
+    <div class="arrow" style="--c: var(--chart-4)">在隔离环境中执行</div>
+
+    <div class="layer" style="--c: var(--chart-5)">
+      <h3>⑤ 个人云电脑 <small>每用户一台，持久化，7×24 运行</small></h3>
+      <div class="boxes">
+        <div class="box core"><b>VM / 沙箱</b><span>Firecracker / gVisor / K8s</span></div>
+        <div class="box"><b>桌面环境</b><span>Xvfb + VNC/WebRTC 串流</span></div>
+        <div class="box"><b>持久浏览器</b><span>保留登录 Cookie / 会话</span></div>
+        <div class="box"><b>文件系统</b><span>卷快照、休眠/唤醒</span></div>
+        <div class="box"><b>本机桥接</b><span>可选：访问用户本地电脑</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="layer" style="--c: var(--chart-6)">
+      <h3>模型层</h3>
+      <div class="boxes">
+        <div class="box"><b>LLM 网关</b><span>Grok / Claude / GPT / 开源</span></div>
+        <div class="box"><b>模型路由</b><span>强模型规划，便宜模型执行</span></div>
+        <div class="box"><b>视觉 / 语音</b><span>截图理解、ASR / TTS</span></div>
+      </div>
+    </div>
+    <div class="layer" style="--c: var(--chart-2)">
+      <h3>数据与记忆</h3>
+      <div class="boxes">
+        <div class="box"><b>长期记忆</b><span>向量库 + 结构化偏好</span></div>
+        <div class="box"><b>业务数据库</b><span>Postgres：Bot、会话、任务</span></div>
+        <div class="box"><b>对象存储</b><span>文件、截图、录屏</span></div>
+      </div>
+    </div>
+    <div class="layer" style="--c: var(--destructive)">
+      <h3>安全与治理</h3>
+      <div class="boxes">
+        <div class="box"><b>凭证保险库</b><span>OAuth Token 加密，密码不入模型</span></div>
+        <div class="box"><b>审计日志</b><span>每次操作可回放</span></div>
+        <div class="box"><b>用量计费</b><span>Token + 云电脑时长</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="flow">
+  <span class="step"><i>1</i>用户发消息 / 定时触发</span><span class="sep">→</span>
+  <span class="step"><i>2</i>网关路由到 Bot 线程</span><span class="sep">→</span>
+  <span class="step"><i>3</i>Runtime 载入记忆+技能并规划</span><span class="sep">→</span>
+  <span class="step"><i>4</i>调用 MCP 或在云电脑操作</span><span class="sep">→</span>
+  <span class="step"><i>5</i>敏感步骤请求审批</span><span class="sep">→</span>
+  <span class="step"><i>6</i>回传结果、写入记忆</span>
+</div>
+</body>
+</html>

@@ -1,0 +1,58 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
+  "jsPlugins": ["./packages/lint-rules/src/index.ts"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["**/src/**"],
+            "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+          }
+        ]
+      }
+    ],
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": ["**/*.css"]
+      }
+    ],
+    "minibot/chinese-comments": "error",
+    "minibot/no-raw-svg": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/**"],
+      "rules": {
+        "minibot/module-comment": "error",
+        "minibot/export-jsdoc": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        "minibot/module-comment": "off",
+        "minibot/export-jsdoc": "off"
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/components/icon.tsx",
+        "apps/web/src/components/bot-avatar.tsx",
+        "apps/web/src/components/logo.tsx"
+      ],
+      "rules": {
+        "minibot/no-raw-svg": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist"]
+}

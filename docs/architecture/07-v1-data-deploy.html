@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; gap: 20px; }
+  .cap { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  .cap small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; margin-left: 6px; }
+  code, pre { font-family: var(--font-mono); font-size: 10.5px; }
+  code { color: var(--primary); }
+  .zone { --c: var(--chart-1); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); border-left: 4px solid var(--c); background: color-mix(in srgb, var(--c) 8%, transparent); border-radius: var(--radius); padding: 10px 12px; }
+  .zone > h3 { margin: 0 0 8px; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .zone > h3 small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; }
+  .node { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 7px 9px; line-height: 1.45; }
+  .node b { display: block; font-size: 12px; }
+  .node span { color: var(--muted-foreground); font-size: 10.5px; display: block; }
+  .topo { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; align-items: stretch; }
+  .col { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .link { text-align: center; color: var(--muted-foreground); font-size: 10.5px; line-height: 1.5; }
+  .link em { font-style: normal; font-weight: 700; color: var(--foreground); }
+  .split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; }
+  .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+  .tb { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); overflow: hidden; }
+  .tb h4 { margin: 0; padding: 4px 8px; font-size: 11.5px; font-family: var(--font-mono); background: var(--secondary); color: var(--secondary-foreground); }
+  .tb ul { list-style: none; margin: 0; padding: 5px 8px; font-size: 10.5px; line-height: 1.55; color: var(--muted-foreground); }
+  .tb li b { color: var(--foreground); font-weight: 500; }
+  .tb li.fk { color: var(--primary); }
+  pre { margin: 0; line-height: 1.6; white-space: pre; overflow-x: auto; color: var(--foreground); }
+  pre i { font-style: normal; color: var(--muted-foreground); font-family: var(--font-sans); }
+  .note { color: var(--muted-foreground); font-size: 11px; line-height: 1.55; margin-top: 8px; }
+  @media (max-width: 600px) { .topo, .split { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="d">
+
+  <div>
+    <div class="cap">① 部署拓扑：机器只要能连上 server<small>D-1 ~ D-6</small></div>
+    <div class="zone" style="--c: var(--chart-3)">
+      <h3>网络 <small>server 可以在办公室，也可以在云主机上；机器主动连它，可以分布在不同网络里</small></h3>
+      <div class="topo">
+        <div class="col">
+          <div class="node"><b>成员的浏览器</b><span>打开 Web 控制台</span></div>
+          <div class="link"><em>→</em> HTTP + WebSocket</div>
+          <div class="node"><b>其他系统</b><span>监控、CI、脚本，以及 GitHub 这类外部服务</span></div>
+          <div class="link"><em>→</em> POST /hook/&lt;随机串&gt;</div>
+        </div>
+        <div class="col">
+          <div class="node" style="border-color: var(--chart-3); box-shadow: inset 0 0 0 1px var(--chart-3)">
+            <b>server 那台机器</b>
+            <span><code>minibot server</code>（Node 22.19+）含 Web 静态文件</span>
+            <span>PostgreSQL 16+</span>
+            <span style="margin-top:4px">npm 安装，直接跑在机器上<br>PostgreSQL 按文档自行安装</span>
+          </div>
+          <div class="link">server 启动时自动拉起本机 runner，首次安装时建一个<em>主机 Bot</em></div>
+        </div>
+        <div class="col">
+          <div class="link"><em>←</em> runner 主动连出来的 WebSocket</div>
+          <div class="node"><b>file-server</b><span><code>minibot runner</code> · 2 个 Bot</span></div>
+          <div class="node"><b>db-01</b><span><code>minibot runner</code> · 1 个 Bot</span></div>
+          <div class="node"><b>web-01 …</b><span>每台只需 Node + 一条命令</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="note" style="text-align:center"><b style="color:var(--foreground)">只有 server → 模型接口</b>（pi 支持的任意 provider，凭证在 server 的 ~/.minibot/pi）。机器上的模型请求都发给 server 转发，机器本身不需要能访问模型接口。</div>
+  </div>
+
+  <div>
+    <div class="cap">② 数据放在哪<small>PRD 2、4.5、6.5</small></div>
+    <div class="split">
+      <div class="zone" style="--c: var(--chart-2)">
+        <h3>server · PostgreSQL <small>9 张表（字段为示意）</small></h3>
+        <div class="tables">
+          <div class="tb"><h4>users</h4><ul><li><b>email</b>, name</li><li>password_hash</li></ul></div>
+          <div class="tb"><h4>invites</h4><ul><li><b>token</b></li><li class="fk">→ users（谁发的、谁用了）</li></ul></div>
+          <div class="tb"><h4>channels</h4><ul><li><b>name</b></li><li class="fk">→ bots（可空）：为空是群聊，否则是该 Bot 自己的对话</li></ul></div>
+          <div class="tb"><h4>messages</h4><ul><li class="fk">→ channels</li><li><b>thread_id</b></li><li class="fk">作者 → users 或 bots</li><li>parts：文字 + 工具调用（结果截断 4 KB）</li></ul></div>
+          <div class="tb"><h4>machines</h4><ul><li><b>name</b>, os, runner_version</li><li>status, last_seen</li><li>ledger：台账副本</li></ul></div>
+          <div class="tb"><h4>bots</h4><ul><li><b>name</b>（全团队唯一）</li><li class="fk">→ machines</li><li>prompt：职责说明</li><li>model：选用的模型</li></ul></div>
+          <div class="tb"><h4>runs</h4><ul><li><b>thread_id</b></li><li class="fk">→ bots</li><li>status, tokens</li><li>started_at, ended_at</li></ul></div>
+          <div class="tb"><h4>routines</h4><ul><li class="fk">→ bots（创建它的 Bot）</li><li><b>name</b>, instruction：指令</li><li>cron + timezone，或 run_at（可空）</li><li>hook_token：webhook 随机串（可空）</li><li class="fk">→ channels（发到哪个对话）</li><li>enabled, last_run, next_run, count</li></ul></div>
+          <div class="tb"><h4>settings</h4><ul><li>team_memory</li><li>default_model, timezone</li><li>join_key</li></ul></div>
+        </div>
+      </div>
+      <div class="zone" style="--c: var(--chart-4)">
+        <h3>每台机器本地 <small>runner 用户的主目录</small></h3>
+        <div class="node">
+<pre>~/.minibot/
+├─ ledger.md        <i>机器台账，本机的 Bot 共用</i>
+├─ bots/            <i>每个 Bot 一个目录，互相可读</i>
+│  ├─ file-server/
+│  │  ├─ oplog.jsonl     <i>它的操作日志</i>
+│  │  └─ sessions/&lt;线程&gt;.jsonl  <i>工作日志</i>
+│  └─ 备份助手/
+│     ├─ oplog.jsonl
+│     └─ sessions/&lt;线程&gt;.jsonl
+└─ pi/              <i>pi 的独立配置目录</i></pre>
+        </div>
+        <div class="note" style="margin-top:8px">
+          <b style="color:var(--foreground)">只有台账</b>会在任务结束、内容有变化时同步一份到 server。操作日志和工作日志只在机器上，Web 上查看是 P1。
+        </div>
+      </div>
+    </div>
+    <div class="note">模型输出的逐字增量只实时推给浏览器，不写入数据库。机器换了、重装了，server 上的对话还在，但那台机器上的会话上下文和操作日志随机器一起没了。</div>
+  </div>
+
+</div>
+</body>
+</html>

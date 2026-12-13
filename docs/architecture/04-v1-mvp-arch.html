@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  .d { font-size: 12px; display: flex; flex-direction: column; }
+  .layer {
+    --c: var(--chart-1);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border));
+    border-left: 4px solid var(--c);
+    background: color-mix(in srgb, var(--c) 8%, transparent);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .layer h3 { margin: 0 0 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .layer h3 small { font-weight: 400; color: var(--muted-foreground); font-size: 11px; }
+  code { font-family: var(--font-mono); font-size: 10.5px; color: var(--primary); }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 6px; }
+  .box {
+    background: var(--card); color: var(--card-foreground);
+    border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px);
+    padding: 6px 7px; line-height: 1.35;
+  }
+  .box b { display: block; font-size: 12px; }
+  .box span { color: var(--muted-foreground); font-size: 10.5px; display: block; }
+  .box.hl { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+  .arrow { text-align: center; color: var(--muted-foreground); font-size: 11px; line-height: 24px; }
+  .arrow em { font-style: normal; color: var(--c); font-weight: 600; }
+  .row { display: grid; grid-template-columns: 1fr 170px; gap: 8px; }
+  .side .boxes { grid-template-columns: 1fr; }
+  .machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+  .machine {
+    border: 2px solid var(--success); border-radius: var(--radius); padding: 8px;
+    background: color-mix(in srgb, var(--success) 7%, var(--card));
+  }
+  .machine > .t { font-size: 12px; font-weight: 700; margin: 0 0 6px 2px; }
+  .machine > .t small { font-weight: 400; color: var(--muted-foreground); font-size: 10.5px; margin-left: 6px; }
+  .machine .boxes { grid-template-columns: 1fr 1fr; }
+  .machine.more { border-style: dashed; display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); font-size: 11px; text-align: center; line-height: 1.6; }
+  .out {
+    margin-top: 10px; border: 1px dashed var(--border); border-radius: var(--radius); padding: 8px 10px;
+    color: var(--muted-foreground); font-size: 11px; line-height: 1.6;
+  }
+  .out b { color: var(--foreground); }
+  .chip { display: inline-block; border: 1px dashed var(--border); border-radius: 999px; padding: 0 7px; margin: 2px 2px 0 0; }
+  @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="d">
+  <div class="layer" style="--c: var(--chart-1)">
+    <h3>Web 控制台 <small>以 Bot 为核心 · React + Vite，由 server 托管</small></h3>
+    <div class="boxes">
+      <div class="box hl"><b>Bot 页（主界面）</b><span>对话：直接发消息，不用 @ · 例行任务 · 设置</span></div>
+      <div class="box"><b>群聊</b><span>@多个 Bot，各自在线程里回复</span></div>
+      <div class="box"><b>机器页</b><span>在线状态、台账、上面的 Bot、新建 Bot、加机器</span></div>
+      <div class="box"><b>团队记忆 & 设置</b><span>接入模型（填 key 或账号登录）、选默认模型、加入密钥、成员邀请</span></div>
+    </div>
+  </div>
+  <div class="arrow" style="--c: var(--chart-1)">HTTP + WebSocket　·　外部系统（监控、CI、脚本）<em>→ POST /hook/&lt;随机串&gt;</em></div>
+
+  <div class="row">
+    <div class="layer" style="--c: var(--chart-3)">
+      <h3>server <small>Node 22.19+ · npm 安装 · 单实例</small></h3>
+      <div class="boxes">
+        <div class="box hl"><b>对话</b><span>Bot 的对话、群聊、线程；发消息或 @Bot → 创建任务</span></div>
+        <div class="box hl"><b>机器网关</b><span>runner 长连接；把任务直接发给 Bot 所在的机器</span></div>
+        <div class="box hl"><b>例行任务</b><span>只能由 Bot 创建；定时到点或 /hook/&lt;随机串&gt; 被请求时，发一条消息唤醒它</span></div>
+        <div class="box"><b>团队记忆</b><span>一份 Markdown，随任务发给 Bot</span></div>
+        <div class="box"><b>账号</b><span>邮箱密码、邀请链接，权限相同</span></div>
+        <div class="box hl"><b>模型转发</b><span>凭证只在这里，用 pi 的登录，在网页里完成；/llm 把机器的请求转给上游，按 Bot 记用量</span></div>
+        <div class="box hl"><b>本机 runner</b><span>server 启动时自动拉起，带来主机 Bot，装好就能用</span></div>
+      </div>
+    </div>
+    <div class="layer side" style="--c: var(--chart-2)">
+      <h3>状态</h3>
+      <div class="boxes">
+        <div class="box hl"><b>PostgreSQL 16+</b><span>成员、对话、消息、机器、Bot、任务、例行任务、设置，共 9 张表</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="arrow" style="--c: var(--chart-4)">runner <em>主动出站</em> WebSocket · job / steer / abort ↓ · event / done / call ↑ · 模型请求走 HTTP POST /llm</div>
+
+  <div class="layer" style="--c: var(--chart-4)">
+    <h3>机器 × N <small>每台机器一个 <code>minibot runner</code> · Bot 是建在机器上的应用，可以有多个，也可以没有 · 任务并发执行，不排队</small></h3>
+    <div class="machines">
+      <div class="machine">
+        <div class="t">file-server<small>runner 进程（内嵌 pi SDK）</small></div>
+        <div class="boxes">
+          <div class="box"><b>Bot：file-server</b><span>成员在这台机器上建的，可以删除</span></div>
+          <div class="box"><b>Bot：备份助手</b><span>自己的职责说明，可以单独选模型</span></div>
+          <div class="box"><b>pi 会话</b><span>每个“Bot + 线程”一个，多个并发</span></div>
+          <div class="box"><b>工具</b><span>bash、读写文件，直接操作本机；routine 给自己建例行任务</span></div>
+          <div class="box hl"><b>操作日志（每个 Bot 一份）</b><span>~/.minibot/bots/&lt;bot&gt;/oplog.jsonl，runner 自动记录；其他 Bot 需要时可以自己去看</span></div>
+          <div class="box hl"><b>机器台账（本机的 Bot 共用）</b><span>~/.minibot/ledger.md，改动后同步给 server</span></div>
+          <div class="box"><b>工作日志</b><span>~/.minibot/bots/&lt;bot&gt;/sessions/&lt;thread&gt;.jsonl</span></div>
+          <div class="box"><b>模型</b><span>不直连：请求发给 server 转发，机器上没有任何凭证</span></div>
+        </div>
+      </div>
+      <div class="machine more"><span><b style="color:var(--foreground)">主机</b>（server 那台）：runner 由 server 自动拉起，首次安装时建一个主机 Bot<br>db-01、web-01、办公室 NAS …：各执行一条命令加入，加入时没有 Bot<br>每台结构相同，互不依赖</span></div>
+    </div>
+  </div>
+
+  <div class="out">
+    <b>v1 不做：</b>
+    <span class="chip">审批</span><span class="chip">容器 / 沙箱</span><span class="chip">排队 / 并发控制</span><span class="chip">角色权限</span><span class="chip">每个 Bot 单独的模型凭证</span>
+    <span class="chip">防篡改审计</span><span class="chip">调度器 / 换机器重试</span><span class="chip">server 多副本</span>
+    <span class="chip">IM 集成</span><span class="chip">OIDC</span><span class="chip">桌面 App</span><span class="chip">计费</span>
+    <br><b>P1：</b>
+    <span class="chip">webhook 归并到同一线程</span><span class="chip">webhook 同步返回结果</span><span class="chip">Windows / macOS 服务注册</span>
+    <span class="chip">浏览器工具</span><span class="chip">共享技能</span><span class="chip">用量统计</span><span class="chip">Web 查看操作日志</span>
+  </div>
+</div>
+</body>
+</html>

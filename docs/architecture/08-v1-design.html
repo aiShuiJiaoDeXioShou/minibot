@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minibot 设计规范 · 效果图</title>
+<style>
+  /* 取值全部来自 /DESIGN.md，改规范时两边一起改 */
+  :root, [data-theme="light"] {
+    --background: #fcfcfc; --sidebar: #f7f7f7; --surface: #ffffff; --surface-muted: #f2f2f2; --hover: rgba(17,17,17,.06);
+    --on-surface: #111111; --on-surface-muted: #666666; --on-surface-faint: #8a8a8a; --outline: #e3e3e3;
+    --primary: #111111; --on-primary: #ffffff;
+    --accent: #1d58d8; --accent-container: rgba(21,116,255,.12); --accent-on-primary: #8db4ff;
+    --success: #0a7a47; --success-container: rgba(13,187,110,.14);
+    --attention: #8f5f00; --attention-container: rgba(240,160,0,.18);
+    --error: #c62828; --error-container: rgba(229,72,77,.12);
+    --shadow: 0 12px 32px rgba(0,0,0,.10);
+  }
+  [data-theme="dark"] {
+    --background: #0d0d0d; --sidebar: #141414; --surface: #171717; --surface-muted: #1f1f1f; --hover: rgba(255,255,255,.07);
+    --on-surface: #f5f5f5; --on-surface-muted: #a3a3a3; --on-surface-faint: #757575; --outline: #2a2a2a;
+    --primary: #f5f5f5; --on-primary: #111111;
+    --accent: #7aa7ff; --accent-container: rgba(122,167,255,.18); --accent-on-primary: #1d58d8;
+    --success: #3ddc97; --success-container: rgba(61,220,151,.16);
+    --attention: #f0b849; --attention-container: rgba(240,184,73,.16);
+    --error: #ff8583; --error-container: rgba(255,133,131,.16);
+    --shadow: 0 12px 32px rgba(0,0,0,.5);
+  }
+  :root {
+    --bot-1: #4fb8a8; --bot-2: #9366f7; --bot-3: #ec4899; --bot-4: #3b82f6; --bot-5: #4cc272; --bot-6: #f0752e; --on-bot: #111111;
+    --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+    --fast: 100ms cubic-bezier(.4,0,.2,1);
+  }
+  * { box-sizing: border-box; }
+  /* html 和 body 不设底色：嵌在别的页面里时跟随外层，规范的颜色只出现在 .frame 里 */
+  html { font: 400 14px/1.55 var(--sans); }
+  body { margin: 0; }
+  .page { max-width: 1180px; margin: 0 auto; display: grid; gap: 32px; }
+  .page > .top .muted, .page > section > h2 { color: inherit; opacity: .65; }
+  @media (min-width: 900px) { body { padding: 24px; } }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  h1 { font-size: 22px; font-weight: 600; line-height: 1.3; margin: 0; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--on-surface-muted); margin: 0 0 8px; }
+  h3 { font-size: 17px; font-weight: 600; line-height: 1.4; margin: 0; }
+  .frame { background: var(--background); color: var(--on-surface); border: 1px solid var(--outline); border-radius: 16px; overflow: hidden; }
+  .pad { padding: 24px; }
+  .muted { color: var(--on-surface-muted); }
+  .sm { font-size: 12px; line-height: 1.4; }
+  .mono, code, pre { font-family: var(--mono); font-size: 13px; }
+  .b code, .doc code { background: var(--hover); border-radius: 6px; padding: 1px 5px; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* 按钮 */
+  .btn { font: 500 14px/1.4 var(--sans); height: 34px; padding: 0 16px; border-radius: 9999px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; transition: background-color var(--fast), color var(--fast), border-color var(--fast); }
+  .btn:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+  .btn.pri { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--on-surface-muted); padding: 0 10px; }
+  .btn.danger { color: var(--error); }
+  .btn.s { height: 28px; padding: 0 12px; font-size: 13px; }
+  .btn.ghost.s { padding: 0 8px; }
+  .btn.round { width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .btn:disabled { color: var(--on-surface-faint); cursor: default; background-image: none; }
+
+  /* 头像、状态 */
+  .av { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; font: 600 12px/1 var(--sans); border-radius: 9999px; background: var(--surface-muted); color: var(--on-surface-muted); position: relative; }
+  .av.bot { border-radius: 32%; background: var(--c); color: var(--on-bot); }
+  .av.l { width: 40px; height: 40px; font-size: 15px; }
+  .av.m { width: 24px; height: 24px; font-size: 11px; }
+  .av.xs { width: 20px; height: 20px; font-size: 10px; }
+  .b1 { --c: var(--bot-1); } .b2 { --c: var(--bot-2); } .b3 { --c: var(--bot-3); }
+  .b4 { --c: var(--bot-4); } .b5 { --c: var(--bot-5); } .b6 { --c: var(--bot-6); }
+  .av .dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--sidebar); background: #0dbb6e; }
+  .av .dot.off { background: var(--on-surface-faint); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 9999px; font: 500 12px/1 var(--sans); background: var(--surface-muted); color: var(--on-surface-muted); white-space: nowrap; }
+  .chip > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip.ok { color: var(--success); background: var(--success-container); }
+  .chip.run { color: var(--accent); background: var(--accent-container); }
+  .chip.warn { color: var(--attention); background: var(--attention-container); }
+  .chip.err { color: var(--error); background: var(--error-container); }
+  .tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--outline); font: 400 12px/1 var(--sans); color: var(--on-surface-muted); white-space: nowrap; }
+  .dots { display: inline-flex; gap: 3px; color: var(--c, currentColor); }
+  .dots b { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: dot 1.2s ease-in-out infinite; }
+  .dots.s b { width: 4px; height: 4px; }
+  .dots b:nth-child(2) { animation-delay: .15s; } .dots b:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
+  .cursor { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .dots b, .cursor { animation: none; } }
+
+  /* 整体布局与侧栏 */
+  .app { display: grid; grid-template-columns: 280px 1fr; min-height: 760px; }
+  .side { background: var(--sidebar); border-right: 1px solid var(--outline); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .side .brand { font-weight: 600; font-size: 15px; padding: 6px 10px 10px; }
+  .side .grp { font: 400 13px/1.4 var(--sans); color: var(--on-surface-muted); padding: 14px 10px 6px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 0 10px; height: 60px; border-radius: 12px; cursor: pointer; transition: background-color var(--fast); min-width: 0; }
+  .row > span:last-child { min-width: 0; }
+  .row b { display: block; font-weight: 500; font-size: 15px; line-height: 1.35; }
+  .row small { display: flex; align-items: center; gap: 6px; font: 400 13px/1.4 var(--sans); color: var(--on-surface-muted); }
+  .row.one { height: 40px; gap: 10px; font-size: 14px; }
+  .row:hover, .row.on { background: var(--hover); }
+  .ic { width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--surface); border: 1px solid var(--outline); display: inline-flex; align-items: center; justify-content: center; color: var(--on-surface); }
+  .side .foot { margin-top: auto; padding-top: 8px; display: grid; gap: 2px; }
+
+  /* Bot 页 */
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .hd { min-height: 56px; padding: 8px 20px; border-bottom: 1px solid var(--outline); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hd .nm { font-weight: 500; font-size: 15px; }
+  .tabs { margin-left: auto; display: flex; gap: 2px; background: var(--surface-muted); border-radius: 9999px; padding: 3px; }
+  .tab { font: 500 13px/1 var(--sans); height: 28px; padding: 0 12px; border-radius: 9999px; display: inline-flex; align-items: center; color: var(--on-surface-muted); cursor: pointer; white-space: nowrap; }
+  .tab.on { background: var(--surface); color: var(--on-surface); box-shadow: 0 0 0 1px var(--outline); }
+  .col { width: 100%; max-width: 860px; margin: 0 auto; padding: 0 24px; }
+  .feed { flex: 1; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 16px; padding-bottom: 20px; }
+  .feed > .gap, .grp-msg + .grp-msg, .grp-msg.gap { margin-top: 14px; }
+  .ts { align-self: center; font-size: 12px; color: var(--on-surface-muted); display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+  .b { background: var(--surface-muted); border-radius: 20px; padding: 9px 16px; font-size: 15px; line-height: 1.6; max-width: 86%; }
+  .me { align-self: flex-end; background: var(--primary); color: var(--on-primary); border-radius: 20px; padding: 9px 16px; font-size: 15px; line-height: 1.6; max-width: 76%; }
+  .at { font-weight: 500; color: var(--accent); }
+  .me .at { color: var(--accent-on-primary); }
+  /* 工具调用：气泡之间的灰色小行 */
+  .tl { display: flex; align-items: center; gap: 8px; padding: 2px 16px; border-radius: 8px; color: var(--on-surface-muted); cursor: pointer; max-width: 100%; }
+  .tl:hover { color: var(--on-surface); }
+  .tl code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl .chev { color: var(--on-surface-faint); }
+  .tl .fail { color: var(--error); font: 500 12px/1 var(--sans); }
+  .tbox { width: 86%; border: 1px solid var(--outline); border-radius: 12px; overflow: hidden; background: var(--surface); margin: 2px 0; }
+  .tbox .tl { padding: 7px 14px; color: var(--on-surface); border-radius: 0; }
+  .tbox pre { margin: 0; padding: 10px 14px; background: var(--surface-muted); border-top: 1px solid var(--outline); font-size: 12px; line-height: 1.5; overflow: auto; max-height: 320px; }
+  .ft { font-size: 12px; color: var(--on-surface-muted); padding: 2px 16px 0; display: flex; align-items: center; gap: 10px; }
+  .ft.err { color: var(--error); }
+  .think { display: flex; align-items: center; gap: 10px; padding: 8px 16px 0; color: var(--on-surface-muted); font-size: 14px; }
+  .grp-msg { display: grid; grid-template-columns: 28px 1fr; gap: 8px; width: 100%; align-items: start; }
+  .grp-msg > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  .grp-msg .who { font-size: 12px; color: var(--on-surface-muted); padding-left: 16px; display: flex; align-items: center; gap: 6px; }
+  .grp-msg .ft { padding-left: 16px; }
+  .composer { background: var(--surface); border: 1px solid var(--outline); border-radius: 9999px; min-height: 52px; padding: 7px 8px 7px 22px; display: flex; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 16px; color: var(--on-surface-faint); }
+  .composer span { flex: 1; }
+
+  /* 卡片、表格、表单 */
+  .card { background: var(--surface); border: 1px solid var(--outline); border-radius: 16px; padding: 16px; }
+  .stack { display: grid; gap: 12px; }
+  .rt .h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rt .h b { font-weight: 500; font-size: 15px; }
+  .rt .h > svg { color: var(--success); }
+  .rt .acts { margin-left: auto; display: flex; gap: 4px; }
+  .rt p { margin: 8px 0; }
+  .rt .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--on-surface-muted); align-items: center; }
+  .rt.off > :not(.h), .rt.off .h > :not(.acts) { opacity: .55; }
+  .rt.off .h > svg { color: var(--on-surface-muted); }
+  .copy { display: flex; align-items: center; gap: 8px; background: var(--surface-muted); border-radius: 10px; padding: 8px 8px 8px 12px; }
+  .copy pre, .copy code { flex: 1; margin: 0; overflow-x: auto; white-space: pre; line-height: 1.55; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font: 400 13px/1.4 var(--sans); color: var(--on-surface-muted); padding: 8px 12px; border-bottom: 1px solid var(--outline); }
+  td { height: 48px; padding: 6px 12px; border-bottom: 1px solid var(--outline); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--hover); }
+  .bots { display: flex; gap: 4px 12px; flex-wrap: wrap; }
+  .botchip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .doc { font-size: 15px; line-height: 1.65; }
+  .doc h4 { margin: 0 0 4px; font-size: 15px; } .doc ul { margin: 0 0 8px; padding-left: 20px; }
+  label { display: block; font: 400 13px/1.4 var(--sans); color: var(--on-surface-muted); margin-bottom: 6px; }
+  .input { min-height: 40px; border: 1px solid var(--outline); background: var(--surface); border-radius: 10px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; }
+  .input.focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .help { font-size: 12px; color: var(--on-surface-muted); margin-top: 6px; }
+  .scrim { background: rgba(0,0,0,.4); padding: 40px 24px; display: flex; justify-content: center; }
+  .dialog { background: var(--surface); border: 1px solid var(--outline); border-radius: 24px; box-shadow: var(--shadow); padding: 24px; width: 440px; display: grid; gap: 16px; }
+  .dialog .acts { display: flex; justify-content: flex-end; gap: 8px; }
+  .device { font: 600 28px/1.25 var(--mono); letter-spacing: .08em; text-align: center; padding: 8px 0; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+  .sw div { border: 1px solid var(--outline); border-radius: 10px; padding: 28px 8px 6px; font: 400 12px/1.4 var(--mono); }
+  @media (max-width: 640px) { .app { grid-template-columns: 1fr; } .side { display: none; } .two { grid-template-columns: 1fr; } .col, .pad { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 21a2 2 0 0 0 2 2h14v-4"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="term" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="top">
+    <div><h1>minibot 设计规范 · 效果图</h1><div class="muted">按 <code>DESIGN.md</code> 的 token 画的静态示意，内容取自 PRD 的场景。①固定显示浅色和深色，其余跟随右边的开关。</div></div>
+    <button class="btn" id="toggle">切换深色</button>
+  </div>
+
+  <section id="s1">
+    <h2>① Bot 页 · 对话（浅色）</h2>
+    <div class="frame app" data-theme="light">
+      <aside class="side">
+        <div class="brand">minibot</div>
+        <div class="row"><span class="av bot b4 l">主<i class="dot"></i></span><span><b>主机</b><small>主机 · 在线</small></span></div>
+        <div class="row on"><span class="av bot b1 l">fs<i class="dot"></i></span><span><b>file-server</b><small><span class="dots s b1"><b></b><b></b><b></b></span>file-server · 执行中</small></span></div>
+        <div class="row"><span class="av bot b6 l">备<i class="dot"></i></span><span><b>备份助手</b><small>file-server · 在线</small></span></div>
+        <div class="row"><span class="av bot b2 l">db<i class="dot"></i></span><span><b>db-01</b><small>db-01 · 在线</small></span></div>
+        <div class="row"><span class="av bot b3 l">w1<i class="dot off"></i></span><span><b>web-01</b><small>web-01 · 离线</small></span></div>
+        <div class="grp">群聊</div>
+        <div class="row one"><span class="ic"><svg class="i"><use href="#hash"/></svg></span>巡检</div>
+        <div class="row one"><span class="ic"><svg class="i"><use href="#hash"/></svg></span>运维</div>
+        <div class="foot">
+          <div class="row one"><span class="ic"><svg class="i"><use href="#server"/></svg></span>机器</div>
+          <div class="row one"><span class="ic"><svg class="i"><use href="#book"/></svg></span>团队记忆</div>
+          <div class="row one"><span class="ic"><svg class="i"><use href="#gear"/></svg></span>设置</div>
+          <div class="row one"><span class="av" style="width:30px;height:30px">王</span>小王</div>
+        </div>
+      </aside>
+      <main class="main">
+        <div class="hd"><span class="av bot b1 m">fs</span><span class="nm">file-server</span><span class="sm muted">住在 file-server · Ubuntu 24.04</span>
+          <div class="tabs"><span class="tab on">对话</span><span class="tab">例行任务 3</span><span class="tab">设置</span></div></div>
+        <div class="col feed b1">
+          <div class="ts">今天 10:02</div>
+          <div class="me">磁盘为什么满了</div>
+          <div class="tl gap"><svg class="i"><use href="#term"/></svg><code>df -h</code><svg class="i chev"><use href="#chev"/></svg></div>
+          <div class="tbox"><div class="tl"><svg class="i"><use href="#term"/></svg><code>du -sh /var/* | sort -h | tail -5</code><svg class="i chev"><use href="#down"/></svg></div>
+<pre>1.2G	/var/cache
+2.8G	/var/lib
+3.1G	/var/backups
+5.4G	/var/www
+41G	/var/log</pre></div>
+          <div class="b">根分区用了 96%。<b>/var/log/nginx 占 41G</b>，<code>access.log</code> 没有做轮转，单个文件 38G。</div>
+          <div class="b">建议清掉 30 天前的日志，并加上每周清理。</div>
+          <div class="ft">完成 · 48 秒</div>
+          <div class="me gap">把 30 天前的日志清掉，再加个每周清理</div>
+          <div class="tl gap"><svg class="i"><use href="#term"/></svg><code>find /var/log/nginx -mtime +30 -delete</code><svg class="i chev"><use href="#chev"/></svg></div>
+          <div class="tl"><svg class="i"><use href="#file"/></svg><code>write /etc/cron.weekly/clean-nginx-logs</code><svg class="i chev"><use href="#chev"/></svg></div>
+          <div class="b">已清理 36G，根分区降到 61%。每周清理已经加上，正在把这次改动记入台账<span class="cursor">▍</span></div>
+          <div class="think"><span class="dots"><b></b><b></b><b></b></span>执行中 · 21 秒<button class="btn s"><svg class="i"><use href="#stop"/></svg>停止</button></div>
+        </div>
+        <div class="col"><div class="composer"><span>再发一条等于插话</span><button class="btn pri round" aria-label="发送"><svg class="i"><use href="#up"/></svg></button></div></div>
+      </main>
+    </div>
+  </section>
+
+  <section id="s1-dark"><h2>① Bot 页 · 对话（深色）</h2></section>
+
+  <section>
+    <h2>② Bot 页 · 例行任务</h2>
+    <div class="frame">
+      <div class="hd"><span class="av bot b1 m">fs</span><span class="nm">file-server</span><span class="sm muted">住在 file-server · Ubuntu 24.04</span>
+        <div class="tabs"><span class="tab">对话</span><span class="tab on">例行任务 3</span><span class="tab">设置</span></div></div>
+      <div class="col" style="padding-top:20px;padding-bottom:24px"><div class="stack">
+        <div class="card rt">
+          <div class="h"><svg class="i"><use href="#clock"/></svg><b>每日巡检</b><span class="tag">定时</span><span class="acts"><button class="btn ghost s">停用</button><button class="btn s">立即触发</button><button class="btn ghost danger s">删除</button></span></div>
+          <p><span class="at">@file-server @db-01 @web-01</span> 检查磁盘、内存、关键服务、昨晚的备份是否成功。</p>
+          <div class="meta"><span class="mono sm">工作日 09:00（Asia/Shanghai）</span><span>发到群聊 # 巡检</span><span>下次：明天 09:00</span><span>上次：今天 09:00</span><span class="chip ok"><i></i>完成</span><span>累计 12 次</span></div>
+        </div>
+        <div class="card rt">
+          <div class="h"><svg class="i"><use href="#link"/></svg><b>磁盘告警</b><span class="tag">webhook</span><span class="acts"><button class="btn ghost s">停用</button><button class="btn s">立即触发</button><button class="btn ghost danger s">删除</button></span></div>
+          <p>收到监控系统的磁盘告警后，找出占用最大的目录，能安全清理的直接清理，并回报。</p>
+          <div class="copy" style="margin-bottom:10px"><code>http://192.168.1.10:8080/hook/9pLc2vRtXw7Bq4mZ</code><button class="btn s"><svg class="i"><use href="#copy"/></svg>复制链接</button></div>
+          <div class="meta"><span>发到自己的对话</span><span>上次：昨天 22:14</span><span class="chip ok"><i></i>完成</span><span>累计 3 次</span></div>
+        </div>
+        <div class="card rt off">
+          <div class="h"><svg class="i"><use href="#pause"/></svg><b>重启测试服务</b><span class="tag">一次性</span><span class="chip"><i></i>已停用</span><span class="acts"><button class="btn s">启用</button><button class="btn ghost danger s">删除</button></span></div>
+          <p>重启 staging 上的 app 服务，确认健康检查通过。</p>
+          <div class="meta"><span class="mono sm">12-19 18:00（Asia/Shanghai）</span><span>发到自己的对话</span><span>累计 0 次</span></div>
+        </div>
+        <div class="sm muted">这里不能新建和修改。要改，到「对话」里告诉它。</div>
+      </div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>③ 群聊里的一个线程（多个 Bot 时，每条回复带头像和名字）</h2>
+    <div class="frame">
+      <div class="hd"><span class="ic"><svg class="i"><use href="#hash"/></svg></span><span class="nm">巡检</span><svg class="i muted"><use href="#chev"/></svg><span class="muted">每日巡检 12-14 09:00</span></div>
+      <div class="col feed">
+        <div class="ts"><svg class="i" style="width:13px;height:13px"><use href="#clock"/></svg>file-server 的例行任务「每日巡检」· 今天 09:00</div>
+        <div class="grp-msg"><span class="av bot b1">fs</span><div>
+          <div class="who">file-server</div>
+          <div class="b"><span class="at">@file-server @db-01 @web-01</span> 检查磁盘、内存、关键服务、昨晚的备份是否成功。</div>
+        </div></div>
+        <div class="grp-msg"><span class="av bot b1">fs</span><div>
+          <div class="who">file-server</div>
+          <div class="b">一切正常。磁盘 61%，内存 42%，nginx / smb 运行中，备份 02:10 完成。</div>
+          <div class="ft">完成 · 38 秒</div>
+        </div></div>
+        <div class="grp-msg"><span class="av bot b2">db</span><div>
+          <div class="who">db-01</div>
+          <div class="b"><b>需要关注：</b>数据盘 82%，按最近一周的增长约 20 天后写满。其余正常。</div>
+          <div class="ft">完成 · 52 秒</div>
+        </div></div>
+        <div class="grp-msg"><span class="av bot b5">cz</span><div>
+          <div class="who">财务电脑</div>
+          <div class="tl"><svg class="i"><use href="#term"/></svg><code>ls /mnt/nas/backup</code><span class="fail">失败</span><svg class="i chev"><use href="#chev"/></svg></div>
+          <div class="b">没查完：读取备份目录时没有权限（<code>/mnt/nas/backup</code>）。磁盘 47%，内存 63%，其余正常。</div>
+          <div class="ft err">失败 · 1 分 04 秒</div>
+        </div></div>
+        <div class="grp-msg"><span class="av bot b3">w1</span><div>
+          <div class="who">web-01</div>
+          <div class="b muted">机器离线，未执行。最后在线：昨天 23:47。</div>
+        </div></div>
+        <div class="grp-msg"><span class="av">李</span><div>
+          <div class="who">小李 · 09:12</div>
+          <div class="b"><span class="at">@小王</span> 财务电脑那个 NAS 权限你知道是怎么回事吗</div>
+        </div></div>
+        <div class="me gap"><span class="at">@db-01</span> 看看是哪张表涨得最快。NAS 我下午去看</div>
+        <div class="grp-msg gap b2"><span class="av bot b2">db</span><div>
+          <div class="who">db-01</div>
+          <div class="think" style="padding-top:2px"><span class="dots"><b></b><b></b><b></b></span>执行中 · 6 秒<button class="btn s"><svg class="i"><use href="#stop"/></svg>停止</button></div>
+        </div></div>
+      </div>
+      <div class="col"><div class="composer"><span>@ 一个 Bot 让它来做</span><button class="btn pri round" aria-label="发送"><svg class="i"><use href="#up"/></svg></button></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>④ 机器页</h2>
+    <div class="frame pad"><div class="stack" style="max-width:1120px;margin:0 auto;gap:16px">
+      <div class="top"><h1>机器</h1><button class="btn pri"><svg class="i"><use href="#plus"/></svg>加一台机器</button></div>
+      <div class="card scroll" style="padding:4px 4px">
+        <table>
+          <thead><tr><th>机器</th><th>状态</th><th>系统</th><th>上面的 Bot</th><th>最近任务</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><b style="font-weight:500">主机</b> <span class="sm muted">server 自带</span></td><td><span class="chip ok"><i></i>在线</span></td><td>Ubuntu 24.04</td><td><div class="bots"><span class="botchip"><span class="av bot b4 xs">主</span>主机</span></div></td><td><span class="chip ok"><i></i>完成</span> <span class="sm muted">昨天 17:40</span></td><td><button class="btn ghost s"><svg class="i"><use href="#plus"/></svg>新建 Bot</button></td></tr>
+            <tr><td><b style="font-weight:500">file-server</b></td><td><span class="chip ok"><i></i>在线</span></td><td>Ubuntu 24.04</td><td><div class="bots"><span class="botchip"><span class="av bot b1 xs">fs</span>file-server</span><span class="botchip"><span class="av bot b6 xs">备</span>备份助手</span></div></td><td><span class="chip run"><span class="dots s"><b></b><b></b><b></b></span>执行中</span> <span class="sm muted">10:05</span></td><td><button class="btn ghost s"><svg class="i"><use href="#plus"/></svg>新建 Bot</button></td></tr>
+            <tr><td><b style="font-weight:500">db-01</b></td><td><span class="chip ok"><i></i>在线</span></td><td>Debian 12</td><td><div class="bots"><span class="botchip"><span class="av bot b2 xs">db</span>db-01</span></div></td><td><span class="chip ok"><i></i>完成</span> <span class="sm muted">09:01</span></td><td><button class="btn ghost s"><svg class="i"><use href="#plus"/></svg>新建 Bot</button></td></tr>
+            <tr><td><b style="font-weight:500">web-01</b></td><td><span class="chip"><i></i>离线</span></td><td>Ubuntu 22.04</td><td><div class="bots"><span class="botchip"><span class="av bot b3 xs">w1</span>web-01</span></div></td><td><span class="chip warn"><i></i>失联</span> <span class="sm muted">昨天 18:20</span></td><td><button class="btn ghost s"><svg class="i"><use href="#plus"/></svg>新建 Bot</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="two">
+        <div class="card doc"><div class="top" style="margin-bottom:8px"><b style="font-weight:500;font-size:15px">file-server 的台账</b><span class="sm muted">同步于 10:06</span></div>
+          <h4>file-server</h4>
+          <ul><li>Ubuntu 24.04，8 核 / 16G，根分区 200G</li><li>nginx 1.24，配置在 <code>/etc/nginx/sites-enabled</code></li><li>备份脚本 <code>/opt/backup/run.sh</code>，每晚 02:00</li></ul>
+          <h4>改动记录</h4>
+          <ul style="margin:0"><li>12-14 清理 30 天前的 nginx 日志；新增 <code>/etc/cron.weekly/clean-nginx-logs</code></li></ul>
+        </div>
+        <div class="card stack"><b style="font-weight:500;font-size:15px">加一台机器</b>
+          <div>在要加入的机器上执行（需要 Node 22.19+）：</div>
+          <div class="copy" style="align-items:flex-start"><pre>npm i -g @linghe/minibot
+minibot runner \
+  --server http://192.168.1.10:8080 \
+  --key 7Q2M-K9XD-4TLP \
+  --install-service</pre><button class="btn s"><svg class="i"><use href="#check"/></svg>已复制</button></div>
+          <div class="sm muted">加入后出现在机器列表里，上面还没有 Bot；新建一个，它就出现在侧栏里。</div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section>
+    <h2>⑤ 弹窗：在网页里接入模型（设备码登录、API key）与删除确认</h2>
+    <div class="frame"><div class="scrim" style="gap:24px;flex-wrap:wrap;align-items:flex-start">
+      <div class="dialog">
+        <h3>接入 GitHub Copilot</h3>
+        <div>在浏览器里打开下面的地址，输入这个设备码：</div>
+        <div class="device">7F3K-Q2MD</div>
+        <div class="copy"><code>https://github.com/login/device</code><button class="btn s">打开</button></div>
+        <div class="sm muted" style="display:flex;gap:8px;align-items:center"><span class="dots s"><b></b><b></b><b></b></span>等待授权完成。关闭这个窗口就是取消登录。</div>
+        <div class="acts"><button class="btn">取消</button></div>
+      </div>
+      <div class="dialog">
+        <h3>接入 DeepSeek</h3>
+        <div><label>API key</label><div class="input focus"><span class="mono">••••••••••••••••••••3f9a</span></div><div class="help">只保存在 server 上，机器上不会有任何模型凭证。</div></div>
+        <div><label>默认模型</label><div class="input"><span class="mono">deepseek / deepseek-v4-pro</span><svg class="i muted"><use href="#down"/></svg></div></div>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri">接入</button></div>
+      </div>
+      <div class="dialog">
+        <h3>删除「备份助手」？</h3>
+        <div class="muted">它的对话和 1 条例行任务会一起删除。机器上的操作日志和工作日志不受影响。</div>
+        <div class="acts"><button class="btn">取消</button><button class="btn" style="background:var(--error-container);color:var(--error);border-color:transparent">删除这个 Bot</button></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section>
+    <h2>⑥ 组件与颜色</h2>
+    <div class="frame pad stack" style="gap:20px">
+      <div class="sheet"><button class="btn pri">保存</button><button class="btn">立即触发</button><button class="btn ghost">停用</button><button class="btn danger">删除这个 Bot</button><button class="btn" disabled>保存</button><button class="btn round" aria-label="复制"><svg class="i"><use href="#copy"/></svg></button><button class="btn pri round" aria-label="发送"><svg class="i"><use href="#up"/></svg></button><button class="btn s"><svg class="i"><use href="#stop"/></svg>停止</button></div>
+      <div class="sheet"><span class="chip run"><span class="dots s"><b></b><b></b><b></b></span>执行中</span><span class="chip ok"><i></i>完成</span><span class="chip err"><i></i>失败</span><span class="chip"><i></i>已停止</span><span class="chip warn"><i></i>失联</span><span class="chip ok"><i></i>在线</span><span class="chip"><i></i>离线</span><span class="chip"><i></i>已停用</span><span class="tag">定时</span><span class="tag">webhook</span></div>
+      <div class="sheet"><span class="av bot b1 l">fs</span><span class="av bot b2 l">db</span><span class="av bot b3 l">w1</span><span class="av bot b4 l">主</span><span class="av bot b5 l">cz</span><span class="av bot b6 l">备</span><span class="av l">王</span><span class="av l">李</span><span class="muted sm">Bot 是圆角方形加颜色，成员是灰色圆形</span></div>
+      <div class="sheet" style="align-items:flex-start;flex-direction:column;gap:6px"><div class="b">Bot 说的话：灰色气泡，靠左</div><div class="me" style="align-self:flex-start">我说的话：墨色气泡，靠右</div></div>
+      <div class="sw">
+        <div style="background:var(--background)">background</div><div style="background:var(--sidebar)">sidebar</div><div style="background:var(--surface)">surface</div><div style="background:var(--surface-muted)">surface-muted</div>
+        <div style="background:var(--primary);color:var(--on-primary)">primary</div>
+        <div style="background:var(--accent-container);color:var(--accent)">accent</div><div style="background:var(--success-container);color:var(--success)">success</div>
+        <div style="background:var(--attention-container);color:var(--attention)">attention</div><div style="background:var(--error-container);color:var(--error)">error</div>
+      </div>
+      <div class="stack" style="gap:4px">
+        <div style="font:600 28px/1.25 var(--sans)">display 28 · 装好就能用</div>
+        <div style="font:600 22px/1.3 var(--sans)">headline-lg 22 · 机器</div>
+        <div style="font:600 17px/1.4 var(--sans)">headline-md 17 · 接入 DeepSeek</div>
+        <div style="font:400 15px/1.6 var(--sans)">body-md 15 · 根分区用了 96%，/var/log/nginx 占 41G。</div>
+        <div style="font:400 14px/1.55 var(--sans)">body-sm 14 · 收到监控系统的磁盘告警后，找出占用最大的目录。</div>
+        <div style="font:400 12px/1.4 var(--sans)" class="muted">label-sm 12 · 完成 · 48 秒</div>
+        <div style="font:400 13px/1.55 var(--mono)">mono-md 13 · du -sh /var/* | sort -h | tail -5</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // ① 的深色版直接克隆浅色版，免得两份 HTML 走样
+  const dark = document.querySelector("#s1 .frame").cloneNode(true);
+  dark.dataset.theme = "dark";
+  document.querySelector("#s1-dark").append(dark);
+
+  const root = document.querySelector(".page"), btn = document.querySelector("#toggle");
+  const set = (t) => { root.dataset.theme = t; btn.textContent = t === "dark" ? "切换浅色" : "切换深色"; };
+  set(location.hash === "#dark" || (location.hash !== "#light" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
+  btn.onclick = () => set(root.dataset.theme === "dark" ? "light" : "dark");
+</script>
+</body>
+</html>

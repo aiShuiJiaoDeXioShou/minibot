@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "workspaces": {
+    // 预装但还没有代码用到的依赖。写了第一处 import 后从这里删掉，knip 会提示多余的忽略项。
+    "apps/server": {
+      "ignoreDependencies": ["croner", "drizzle-kit", "drizzle-orm", "postgres"],
+    },
+    // pi 不打进 bundle，是发布包的运行时依赖：cli 自己不 import 它，所以一直留在这里。
+    "apps/cli": { "ignoreDependencies": ["@earendil-works/pi-coding-agent"] },
+  },
+}

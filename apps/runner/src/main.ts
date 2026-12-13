@@ -1,0 +1,177 @@
+/**
+ * runner 进程：主动连上 server，收任务、在本进程里并发执行、把事件发回去。
+ *
+ * 断线后按 1 秒到 30 秒退避重连，执行中的任务不受影响。每个任务的 `event` 和 `done` 都先放进它自己的发件箱，
+ * 收到 server 的 `welcome` 后补发对方没收到的部分，收到 `ack` 后才丢掉整个任务。被 server 拒绝（`REJECT_CODE`）时退出。
+ */
+import { arch, hostname, platform } from "node:os";
+import { parseArgs } from "node:util";
+import {
+  type Done,
+  type EventMessage,
+  type Hello,
+  type Job,
+  type JobEvent,
+  PROTOCOL_VERSION,
+  REJECT_CODE,
+  type RunnerMessage,
+  parseServerMessage,
+} from "@minibot/protocol";
+import { isSafeId, listBots, loadMachineId, saveBotName } from "./home.ts";
+import { ensureLedger, readLedger } from "./ledger.ts";
+import { appendOplog } from "./oplog.ts";
+import { type AgentRun, startAgent } from "./pi.ts";
+import { buildSystemPrompt } from "./prompt.ts";
+import { openSession } from "./sessions.ts";
+import { tools } from "./tools.ts";
+
+const { values } = parseArgs({
+  args: process.argv.slice(3),
+  options: {
+    server: { type: "string" },
+    key: { type: "string", default: "" },
+    name: { type: "string", default: hostname() },
+    host: { type: "boolean", default: false },
+  },
+});
+if (!values.server) throw new Error("缺少 --server URL");
+const serverUrl = values.server.replace(/\/+$/, "");
+const machineId = await loadMachineId();
+await ensureLedger();
+
+type Running = {
+  outbox: (EventMessage | Done)[];
+  seq: number;
+  run?: AgentRun;
+  // 任务还在准备（读会话、台账）时收到的插话和停止，准备好后再处理。
+  early: string[];
+  aborted: boolean;
+};
+const jobs = new Map<string, Running>();
+let ws: WebSocket | undefined;
+let ready = false;
+let retryMs = 1000;
+
+function send(msg: RunnerMessage) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function emit(
+  jobId: string,
+  msg: { type: "event"; event: JobEvent } | Omit<Done, "jobId" | "seq">,
+) {
+  const job = jobs.get(jobId);
+  if (!job) return;
+  const full = { ...msg, jobId, seq: ++job.seq } as EventMessage | Done;
+  job.outbox.push(full);
+  if (ready) send(full);
+}
+
+async function runJob(job: Job, state: Running) {
+  const ledgerBefore = await readLedger();
+  await saveBotName(job.bot.id, job.bot.name);
+  const session = await openSession(job.bot.id, job.threadId);
+  if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
+  const systemPrompt = buildSystemPrompt({
+    machine: values.name,
+    bot: job.bot,
+    memory: job.memory,
+    ledger: ledgerBefore,
+    bots: await listBots(),
+  });
+  state.run = startAgent({
+    serverUrl,
+    token: job.token,
+    model: job.model,
+    systemPrompt,
+    session,
+    tools,
+    prompt: job.prompt,
+    onEvent: (event) => emit(job.jobId, { type: "event", event }),
+    onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.threadId, name, args, ok),
+  });
+  for (const text of state.early) state.run.steer(text);
+  const result = await state.run.done;
+  const ledger = await readLedger();
+  emit(job.jobId, {
+    type: "done",
+    ...result,
+    ...(ledger !== ledgerBefore ? { ledger } : {}),
+  });
+}
+
+function startJob(job: Job) {
+  if (jobs.has(job.jobId)) return;
+  const state: Running = { outbox: [], seq: 0, early: [], aborted: false };
+  jobs.set(job.jobId, state);
+  if (!isSafeId(job.bot.id) || !isSafeId(job.threadId))
+    return emit(job.jobId, {
+      type: "done",
+      status: "failed",
+      error: "Bot 或线程的 id 含有不允许的字符",
+    });
+  // runJob 内部出错（如数据目录不可写）也要报 done，否则 server 上的任务永远是执行中。
+  runJob(job, state).catch((error: Error) =>
+    emit(job.jobId, { type: "done", status: "failed", error: error.message }),
+  );
+}
+
+async function onMessage(text: string) {
+  const msg = parseServerMessage(text);
+  if (!msg) return console.error("runner: 收到无法识别的消息", text.slice(0, 200));
+  if (msg.type === "welcome") {
+    for (const [jobId, job] of jobs) {
+      const acked = msg.acked[jobId] ?? 0;
+      job.outbox = job.outbox.filter((m) => m.seq > acked);
+      for (const m of job.outbox) send(m);
+    }
+    ready = true;
+    retryMs = 1000;
+    console.log("runner: 已连接", serverUrl);
+  } else if (msg.type === "job") startJob(msg);
+  else if (msg.type === "steer") {
+    const job = jobs.get(msg.jobId);
+    if (job?.run) job.run.steer(msg.text);
+    else job?.early.push(msg.text);
+  } else if (msg.type === "abort") {
+    const job = jobs.get(msg.jobId);
+    if (job) job.aborted = true;
+    job?.run?.abort();
+  } else if (msg.type === "ack") jobs.delete(msg.jobId);
+}
+
+async function connect() {
+  ready = false;
+  const hello: Hello = {
+    type: "hello",
+    protocol: PROTOCOL_VERSION,
+    key: values.key,
+    machineId,
+    name: values.name,
+    os: platform(),
+    arch: arch(),
+    // shortcut: 版本号暂时只在用 pnpm 脚本启动时有，发布（M2）时由构建写进代码。
+    version: process.env.npm_package_version ?? "0.0.0",
+    host: values.host,
+    running: [...jobs.keys()],
+    ledger: await readLedger(),
+  };
+  // Node 22 和 Bun 都自带 WebSocket 客户端，runner 不需要 ws 这个依赖。
+  const socket = new WebSocket(new URL("/ws/runner", serverUrl.replace(/^http/, "ws")));
+  ws = socket;
+  socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
+  socket.addEventListener("message", (e) => void onMessage(String(e.data)));
+  socket.addEventListener("close", (e) => {
+    if (ws !== socket) return;
+    ready = false;
+    if (e.code === REJECT_CODE) {
+      console.error("runner: server 拒绝连接：", e.reason);
+      process.exit(1);
+    }
+    console.error(`runner: 连接断开，${retryMs / 1000} 秒后重连`, e.reason);
+    setTimeout(() => void connect(), retryMs);
+    retryMs = Math.min(retryMs * 2, 30_000);
+  });
+}
+
+await connect();

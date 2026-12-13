@@ -1,0 +1,193 @@
+/**
+ * 把一串消息排成对话（DESIGN.md「气泡」「居中的事件行」两条）。
+ *
+ * - 同一作者、同一线程、相隔不到 5 分钟的消息排成一组，只在组的开头写一次名字。
+ * - 相隔超过 15 分钟、或在 Bot 的对话里换了线程时，插一行居中的时间。
+ * - 例行任务触发的消息前插一行「xx 的例行任务「名称」」，指令算作这个 Bot 说的话。
+ * - 当前成员自己的话靠右、墨色；其他人和 Bot 靠左、灰色。Bot 自己的对话里，Bot 的话不带头像和名字。
+ */
+import type { ReactNode } from "react";
+import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
+import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.tsx";
+import { MarkdownBlock } from "@/components/markdown.tsx";
+import { formatTime } from "@/lib/format.ts";
+import { parseBlocks } from "@/lib/markdown.ts";
+import type { Author, Bot, Member, Message, Routine } from "@/lib/model.ts";
+
+/** 排对话时要查的名字。 */
+export type ConversationDirectory = {
+  meId: string;
+  bots: ReadonlyMap<string, Bot>;
+  members: ReadonlyMap<string, Member>;
+  routines: ReadonlyMap<string, Routine>;
+  /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */
+  offline: ReadonlySet<string>;
+};
+
+type Item =
+  | { kind: "event"; key: string; icon?: "clock"; text: string }
+  | { kind: "group"; key: string; author: Author; messages: Message[] };
+
+const MINUTE = 60_000;
+const authorKey = (a: Author) =>
+  a.kind === "member" ? `member:${a.id}` : `bot:${a.kind === "bot" ? a.id : a.botId}`;
+
+function arrange(
+  messages: readonly Message[],
+  variant: "bot" | "group",
+  dir: ConversationDirectory,
+  now: number,
+) {
+  const items: Item[] = [];
+  let prev: Message | undefined;
+  for (const m of messages) {
+    if (m.author.kind === "routine") {
+      const routine = dir.routines.get(m.author.id);
+      const bot = dir.bots.get(m.author.botId);
+      const via =
+        m.author.via === "webhook"
+          ? "（webhook）"
+          : m.author.via === "manual"
+            ? "（立即触发）"
+            : "";
+      items.push({
+        kind: "event",
+        key: `e-${m.id}`,
+        icon: "clock",
+        text: `${bot?.name ?? "Bot"} 的例行任务「${routine?.name ?? "已删除"}」${via} · ${formatTime(m.createdAt, now)}`,
+      });
+    } else if (
+      !prev ||
+      m.createdAt - prev.createdAt > 15 * MINUTE ||
+      (variant === "bot" && prev.threadId !== m.threadId)
+    ) {
+      items.push({ kind: "event", key: `e-${m.id}`, text: formatTime(m.createdAt, now) });
+    }
+    const last = items.at(-1);
+    if (
+      last?.kind === "group" &&
+      authorKey(last.author) === authorKey(m.author) &&
+      prev?.threadId === m.threadId &&
+      m.createdAt - prev.createdAt < 5 * MINUTE
+    )
+      last.messages.push(m);
+    else items.push({ kind: "group", key: m.id, author: m.author, messages: [m] });
+    prev = m;
+  }
+  return items;
+}
+
+function MessageBody({
+  message,
+  self,
+  mentions,
+  onStop,
+}: {
+  message: Message;
+  self: boolean;
+  mentions: ReadonlySet<string>;
+  onStop: (runId: string) => void;
+}) {
+  const out: ReactNode[] = [];
+  message.parts.forEach((part, p) => {
+    if (part.kind === "text")
+      parseBlocks(part.text).forEach((block, b) =>
+        out.push(
+          <Bubble
+            key={`${p}-${b}`}
+            self={self}
+            wide={block.kind === "code" || block.kind === "table"}
+          >
+            <MarkdownBlock block={block} mentions={mentions} onPrimary={self} />
+          </Bubble>,
+        ),
+      );
+    else if (part.kind === "notice")
+      out.push(
+        <Bubble key={p} muted>
+          {part.text}
+        </Bubble>,
+      );
+    else if (part.tool === "routine")
+      out.push(<EventLine key={p}>例行任务「{part.target}」已保存</EventLine>);
+    else out.push(<ToolCall key={part.id} part={part} />);
+  });
+  const run = message.run;
+  if (run && message.author.kind === "bot") {
+    const botId = message.author.id;
+    out.push(<RunLine key="run" botId={botId} run={run} onStop={() => onStop(run.id)} />);
+  }
+  return out;
+}
+
+/**
+ * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊的一个线程。
+ * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）
+ */
+export function Conversation({
+  messages,
+  variant,
+  dir,
+  now,
+  onStop,
+}: {
+  messages: readonly Message[];
+  variant: "bot" | "group";
+  dir: ConversationDirectory;
+  now: number;
+  onStop: (runId: string) => void;
+}) {
+  const mentions = new Set([
+    ...[...dir.bots.values()].map((b) => b.name),
+    ...[...dir.members.values()].map((m) => m.name),
+  ]);
+  return (
+    <div role="log" aria-label="消息" className="flex flex-col gap-5">
+      {arrange(messages, variant, dir, now).map((item) => {
+        if (item.kind === "event")
+          return (
+            <EventLine key={item.key} icon={item.icon}>
+              {item.text}
+            </EventLine>
+          );
+        const a = item.author;
+        const self = a.kind === "member" && a.id === dir.meId;
+        const body = item.messages.map((m) => (
+          <MessageBody key={m.id} message={m} self={self} mentions={mentions} onStop={onStop} />
+        ));
+        if (self)
+          return (
+            <div key={item.key} className="flex flex-col items-end gap-1.5">
+              {body}
+            </div>
+          );
+        const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
+        const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
+        if (variant === "bot" && botId)
+          return (
+            <div key={item.key} className="flex flex-col items-start gap-1.5">
+              {body}
+            </div>
+          );
+        return (
+          <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
+            {botId ? (
+              <BotAvatar id={botId} size={28} mood={dir.offline.has(botId) ? "offline" : "idle"} />
+            ) : (
+              <MemberAvatar name={member?.name ?? "?"} />
+            )}
+            <div className="flex min-w-0 flex-col items-start gap-1.5">
+              <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">
+                {botId
+                  ? (dir.bots.get(botId)?.name ?? "已删除的 Bot")
+                  : (member?.name ?? "已离开的成员")}
+                {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+              </div>
+              {body}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

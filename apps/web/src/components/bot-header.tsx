@@ -1,0 +1,70 @@
+/**
+ * Bot 页顶栏（PRD P-2）：头像、名字、住在哪台机器，右边是「对话 / 例行任务 / 设置」的分段控件。
+ * 三个标签是三个地址，用 NavLink 而不是 Tabs：可以收藏、可以用浏览器的后退。
+ */
+import type { ReactNode } from "react";
+import { NavLink } from "react-router";
+import { BotAvatar } from "@/components/bot-avatar.tsx";
+import type { Bot, Machine } from "@/lib/model.ts";
+import { usePaths } from "@/lib/paths.ts";
+
+const tab =
+  "inline-flex h-7 items-center rounded-full px-3 text-label-md font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border";
+
+/** Bot 页的整体：顶栏加当前标签的内容，占满主区域。参数同 `BotHeader`。 */
+export function BotFrame({
+  children,
+  ...header
+}: Parameters<typeof BotHeader>[0] & { children: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col">
+      <BotHeader {...header} />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * 顶栏。
+ * @param props.running 这个 Bot 此刻有没有任务在执行，决定头像的神态
+ * @param props.routineCount 写在「例行任务」后面的数量
+ */
+export function BotHeader({
+  bot,
+  machine,
+  running,
+  routineCount,
+}: {
+  bot: Bot;
+  machine: Machine;
+  running: boolean;
+  routineCount: number;
+}) {
+  const paths = usePaths();
+  return (
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 md:px-5">
+      <BotAvatar
+        id={bot.id}
+        size={28}
+        mood={!machine.online ? "offline" : running ? "working" : "idle"}
+      />
+      <div className="min-w-0">
+        <h1 className="truncate text-title">{bot.name}</h1>
+        <p className="truncate text-label-sm text-muted-foreground">
+          住在 {machine.name} · {machine.online ? machine.os : "离线"}
+        </p>
+      </div>
+      <nav aria-label="Bot 页" className="ml-auto flex gap-0.5 rounded-full bg-muted p-0.75">
+        <NavLink end to={paths.bot(bot.id)} className={tab}>
+          对话
+        </NavLink>
+        <NavLink to={paths.botRoutines(bot.id)} className={tab}>
+          例行任务{routineCount > 0 && ` ${routineCount}`}
+        </NavLink>
+        <NavLink to={paths.botSettings(bot.id)} className={tab}>
+          设置
+        </NavLink>
+      </nav>
+    </header>
+  );
+}

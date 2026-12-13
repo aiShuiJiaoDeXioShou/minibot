@@ -1,0 +1,26 @@
+{
+  "name": "@linghe/minibot",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "minibot": "dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "tsdown"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "catalog:"
+  },
+  "devDependencies": {
+    "@minibot/runner": "workspace:*",
+    "@minibot/server": "workspace:*",
+    "tsdown": "^0.23.10"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

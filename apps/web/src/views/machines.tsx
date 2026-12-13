@@ -1,0 +1,363 @@
+/**
+ * 机器页（PRD P-3、N-1 ~ N-3、L-4、D-5）：机器列表、选中机器的台账和上面的 Bot、加机器的命令。
+ * 选中哪台机器、哪个弹窗开着是本地状态；改名、移除、新建 Bot 交给外层。
+ */
+import { type SubmitEvent, useState } from "react";
+import { Link } from "react-router";
+import { BotAvatar } from "@/components/bot-avatar.tsx";
+import { CopyField } from "@/components/copy-field.tsx";
+import { Icon } from "@/components/icon.tsx";
+import { Page } from "@/components/layout.tsx";
+import { Markdown } from "@/components/markdown.tsx";
+import { OnlineBadge, RunBadge } from "@/components/status.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.tsx";
+import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
+import { formatTime } from "@/lib/format.ts";
+import type { Bot, Machine, RunStatus } from "@/lib/model.ts";
+import { usePaths } from "@/lib/paths.ts";
+import { cn } from "@/lib/utils.ts";
+
+/** 一台机器最近一次任务的状态和时间。 */
+export type LastRun = { status: RunStatus; at: number };
+
+/** 加机器的两种命令（PRD D-5），都已经带上 server 地址和加入密钥。 */
+export type AddCommands = {
+  /** 下载单个可执行文件 minibot-runner，机器上不用装 Node。 */
+  binary: string;
+  /** 已经装了 Node 的机器用 npm 装。 */
+  npm: string;
+};
+
+/** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
+function AddMachineDialog({
+  commands,
+  open,
+  onOpenChange,
+}: {
+  commands: AddCommands;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>加一台机器</DialogTitle>
+          <DialogDescription>
+            先下载对应平台的 runner 可执行文件 minibot-runner（单个文件，机器上不用装
+            Node），再在要加入的机器上执行下面的命令。
+          </DialogDescription>
+        </DialogHeader>
+        <CopyField value={commands.binary} multiline />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-label-md text-muted-foreground">
+            已经装了 Node 22.19+ 的机器也可以用 npm，跑的是同一份代码：
+          </span>
+          <CopyField value={commands.npm} multiline />
+        </div>
+        <p className="text-body-sm text-muted-foreground">
+          加入后它出现在机器列表里。上面还没有 Bot，在这一页给它新建一个。runner
+          以执行命令的系统用户身份操作这台机器。
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RenameDialog({
+  machine,
+  onRename,
+  onClose,
+}: {
+  machine: Machine;
+  onRename: (name: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(machine.name);
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onRename(name.trim());
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>给机器改名</DialogTitle>
+            <DialogDescription>
+              只改在 minibot 里显示的名字，不改这台机器的主机名。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="machine-name">名称</Label>
+            <Input
+              id="machine-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={!name.trim()}
+            />
+            {!name.trim() && <FieldHint error>名称不能为空</FieldHint>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={!name.trim()}>
+              保存
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * @param props.lastRuns 每台机器最近一次任务，键是机器 id
+ * @param props.addCommands 加机器的两种命令
+ * @param props.onNewBot 在某台机器上新建 Bot，参数是机器 id
+ */
+export function MachinesView({
+  machines,
+  bots,
+  lastRuns,
+  addCommands,
+  now,
+  onRename,
+  onRemove,
+  onNewBot,
+}: {
+  machines: readonly Machine[];
+  bots: readonly Bot[];
+  lastRuns: ReadonlyMap<string, LastRun>;
+  addCommands: AddCommands;
+  now: number;
+  onRename: (machineId: string, name: string) => void;
+  onRemove: (machineId: string) => void;
+  onNewBot: (machineId: string) => void;
+}) {
+  const paths = usePaths();
+  const [selectedId, setSelectedId] = useState(machines[0]?.id);
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<Machine>();
+  const [removing, setRemoving] = useState<Machine>();
+  const selected = machines.find((m) => m.id === selectedId) ?? machines[0];
+  const botsOn = (machineId: string) => bots.filter((b) => b.machineId === machineId);
+
+  return (
+    <Page
+      title="机器"
+      description="每台机器上跑着一个 runner，上面可以有多个 Bot。"
+      actions={
+        <Button onClick={() => setAdding(true)}>
+          <Icon name="plus" />
+          加一台机器
+        </Button>
+      }
+    >
+      <Card className="overflow-x-auto p-1">
+        <table className="w-full min-w-180 text-body-sm whitespace-nowrap">
+          <thead>
+            <tr className="border-b text-left text-label-md text-muted-foreground">
+              <th className="px-3 py-2 font-normal">机器</th>
+              <th className="px-3 py-2 font-normal">状态</th>
+              <th className="px-3 py-2 font-normal">系统</th>
+              <th className="px-3 py-2 font-normal">上面的 Bot</th>
+              <th className="px-3 py-2 font-normal">最近任务</th>
+              <th className="px-3 py-2">
+                <span className="sr-only">操作</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {machines.map((m) => {
+              const last = lastRuns.get(m.id);
+              return (
+                <tr
+                  key={m.id}
+                  onClick={() => setSelectedId(m.id)}
+                  aria-selected={m.id === selected?.id}
+                  className={cn(
+                    "cursor-pointer border-b last:border-0 hover:bg-accent",
+                    m.id === selected?.id && "bg-accent",
+                  )}
+                >
+                  <td className="px-3 py-2.5">
+                    <span className="font-medium">{m.name}</span>
+                    {m.isHost && (
+                      <span className="ml-2 text-label-sm text-muted-foreground">server 自带</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <OnlineBadge online={m.online} />
+                    {!m.online && (
+                      <span className="ml-2 text-label-sm text-muted-foreground">
+                        最后在线 {formatTime(m.lastSeenAt, now)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {m.os}
+                    <span className="block text-label-sm text-muted-foreground">
+                      runner {m.runnerVersion}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {botsOn(m.id).map((b) => (
+                        <Link
+                          key={b.id}
+                          to={paths.bot(b.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1.5 hover:underline"
+                        >
+                          <BotAvatar id={b.id} size={20} mood={m.online ? "idle" : "offline"} />
+                          {b.name}
+                        </Link>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {last ? (
+                      <span className="flex items-center gap-2">
+                        <RunBadge status={last.status} />
+                        <span className="text-label-sm text-muted-foreground">
+                          {formatTime(last.at, now)}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">还没有</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                      <Button variant="ghost" size="sm" onClick={() => onNewBot(m.id)}>
+                        <Icon name="plus" />
+                        新建 Bot
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setRenaming(m)}>
+                        改名
+                      </Button>
+                      {!m.isHost && (
+                        <Button variant="destructive" size="sm" onClick={() => setRemoving(m)}>
+                          移除
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+
+      {selected && (
+        <div className="grid items-start gap-3 md:grid-cols-[3fr_2fr]">
+          <Card>
+            <CardHeader>
+              <CardTitle>{selected.name} 的台账</CardTitle>
+              <span className="ml-auto text-label-sm text-muted-foreground">
+                {selected.ledgerSyncedAt
+                  ? `同步于 ${formatTime(selected.ledgerSyncedAt, now)}`
+                  : "还没有同步"}
+              </span>
+            </CardHeader>
+            <p className="text-label-sm text-muted-foreground">
+              机器本地的 <code className="font-mono">~/.minibot/ledger.md</code>，Bot
+              装软件或改配置后会更新它。
+            </p>
+            <Markdown text={selected.ledger} className="text-body-sm" />
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>这台机器上的 Bot</CardTitle>
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-auto"
+                onClick={() => onNewBot(selected.id)}
+              >
+                <Icon name="plus" />
+                新建 Bot
+              </Button>
+            </CardHeader>
+            {botsOn(selected.id).length === 0 && (
+              <p className="text-body-sm text-muted-foreground">
+                这台机器上还没有 Bot，所以侧栏里没有它。新建一个
+                Bot，就能在对话里让它在这台机器上干活。
+              </p>
+            )}
+            <ul className="flex flex-col">
+              {botsOn(selected.id).map((b) => (
+                <li key={b.id}>
+                  <Link
+                    to={paths.bot(b.id)}
+                    className="flex items-center gap-3 rounded-lg p-2 hover:bg-accent"
+                  >
+                    <BotAvatar id={b.id} size={36} mood={selected.online ? "idle" : "offline"} />
+                    <span className="min-w-0">
+                      <span className="block text-label-lg">{b.name}</span>
+                      <span className="block truncate text-label-sm text-muted-foreground">
+                        {b.prompt || "没有写职责说明"}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
+
+      <AddMachineDialog commands={addCommands} open={adding} onOpenChange={setAdding} />
+      {renaming && (
+        <RenameDialog
+          key={renaming.id}
+          machine={renaming}
+          onRename={(name) => onRename(renaming.id, name)}
+          onClose={() => setRenaming(undefined)}
+        />
+      )}
+      <AlertDialog
+        open={Boolean(removing)}
+        onOpenChange={(open) => !open && setRemoving(undefined)}
+      >
+        <AlertDialogContent>
+          <AlertDialogTitle>移除「{removing?.name}」？</AlertDialogTitle>
+          <AlertDialogDescription>
+            它上面的 {removing ? botsOn(removing.id).length : 0} 个
+            Bot、它们的对话和例行任务会一起删除。机器本地的台账、操作日志和工作日志不受影响；runner
+            还在运行的话，下次连上时会重新加入。
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => removing && onRemove(removing.id)}>
+              移除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Page>
+  );
+}
