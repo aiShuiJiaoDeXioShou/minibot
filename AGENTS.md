@@ -16,6 +16,7 @@
 | `pnpm test`                                      | `node --test`，测试写在被测文件旁边，文件名 `*.test.ts`  |
 | `pnpm icons`                                     | 把全部图标渲染成一页 HTML 并打印路径，画完图标后用来检查 |
 | `pnpm build`                                     | 输出 `apps/cli/dist/`，就是发布到 npm 的内容             |
+| `pnpm --filter @minibot/server db:generate`      | 改了 `schema.ts` 后重新生成迁移 SQL，和代码一起提交      |
 
 ## 验证
 
@@ -70,6 +71,8 @@
 - **写了 Node 不能直接运行的 TypeScript。** 开发时 Node 直接运行 `.ts`：相对导入写 `.ts` 扩展名，不用 `enum`、参数属性等需要编译的语法。
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。
 - **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处校验一次（参照 `parseHello`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
+- **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
+- **测试之间共用数据。** 需要数据库的测试用 `apps/server/src/testing.ts` 的 `useTestDatabase()`，每个测试文件一个临时库；同一个文件里的测试共用这个库，数据不会自动清掉，断言不要依赖表是空的。
 - **新建的包缺 `version` 字段。** workspace 里的每个包都要有 `version`，否则 `pnpm pack` 失败。
 - **验证时起的进程没有结束，或者动了别人的进程。** 不要用 `pnpm dev:*` 做验证，它带 `--watch`，不会退出。直接跑 `PORT=3917 node apps/cli/src/cli.ts server &`，记下 PID，验证完按 PID 结束。不占用 3000 端口，不用 `pkill -f` 按名字结束进程。
 - **整篇重写文档。** PRD 和 DESIGN.md 会被多个会话同时修改：改之前重新读一遍，只替换要改的那几处。

@@ -39,6 +39,7 @@
 | 2026-12-13 | web 加设计稿：按 DESIGN.md 做出全部 P0 页面的界面（`apps/web/src/views/`）和可爱的 Bot 头像；`/design` 用假数据和模拟的 Bot 执行把它们跑起来，正式页面以后直接用同一套界面。拷入 shadcn/ui 的 button、badge、card、dialog、alert-dialog、input、select、switch、sheet，加了它们的依赖（6.1 节） |
 | 2026-12-14 | 用真实模型跑通了模型转发（opencode-go 的 `deepseek-v4.1-flash`），调试模型从 DeepSeek 官方接口改成它。server 转发时自己给上游带会话标识（pi 的 `sessionId`，由 Bot 和会话的 id 算出），不收 runner 传来的：opencode 没有它会拒绝请求，其他上游用它做提示词缓存。`pnpm dev:server` 读仓库根目录的 `.env` |
 | 2026-12-14 | 补上 M0 缺的 `routine` 工具：协议加 `call` / `result`，runner 加 `routine.ts` 和 `calls.ts`，`hub.ts` 把调用交给外面传进来的处理函数（`createHub` 的回调改成一个选项对象）。断线重连后重发、server 按调用 id 去重、60 秒超时。例行任务的存储和调度还没做。以 MIT 许可证开源，仓库在 GitHub `aiShuiJiaoDeXioShou/minibot` |
+| 2026-12-14 | server 接上 PostgreSQL：启动时检查连接和版本、自动迁移，10 张表（新增 `sessions`），加入密钥存进 `settings` 表。实现账号接口（首个账号、登录登出、邀请注册、成员列表），`/api/*` 默认要登录，出错的响应统一为状态码加 `{ error }`。`packages/protocol/src/api.ts` 定下 v1 全部网页接口和 `/ws` 事件的类型。机器是否在线不落库。测试读根目录的 `.env`，需要数据库的测试各自建临时库 |
 
 ## 1. 定位与目标
 
@@ -238,8 +239,12 @@ apps/
   server/                 @minibot/server
     src/
       main.ts             启动：检查数据库、迁移、HTTP、WebSocket、拉起本机 runner
-      schema.ts           9 张表（6.5 节）
-      api/                Hono 路由，一类资源一个文件
+      db.ts               连接数据库、检查版本、执行迁移
+      schema.ts           10 张表（6.5 节）
+      settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
+      auth.ts             密码哈希与登录会话
+      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法
+      testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
       hub.ts              runner 连接、任务下发与事件汇总、任务令牌，以及 Web 推送
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
       dev.ts              M0 临时的开发接口 /dev/*（MINIBOT_DEV=1 时挂载），M1 删除
@@ -276,14 +281,15 @@ apps/
       lib/api.ts          唯一发 HTTP 请求的地方
 packages/
   protocol/               @minibot/protocol
-    src/index.ts          runner ↔ server 的消息类型与校验（6.3 节），web 也从这里取类型
+    src/index.ts          runner ↔ server 的消息类型与校验（6.3 节）
+    src/api.ts            网页 ↔ server 的接口约定：资源类型、全部 HTTP 接口、/ws 推送事件（用 `@minibot/protocol/api` 引用，只有类型）
   lint-rules/             @minibot/lint-rules
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 除 `service.ts` 以外的全部文件；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；`web` 的外框和各页的空壳。其余文件在对应里程碑里添加。Drizzle（含 `drizzle-kit`）、`postgres`、`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 除 `service.ts` 以外的全部文件；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；`protocol` 的 `api.ts` 已经定下 v1 全部网页接口的类型，其中只有账号这几个接口实现了；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
-发布包的构成：除 pi 以外的依赖都由 tsdown 打进 `apps/cli/dist/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
+发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
 runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编译，每个平台一个文件，约 85 MB（里面带着 Bun 的运行时）。Bun 只是构建工具和这个可执行文件的运行时：代码不调用 Bun 专有的接口，开发、测试和主机上的 runner 都用 Node。
 
@@ -300,7 +306,8 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 | lint | oxlint。另有一条规则禁止用相对路径引用别的包，三条自己写的规则检查注释：只用中文、每个文件开头有模块注释、每个导出有 JSDoc；还有一条禁止在图标组件以外写 `<svg>` |
 | 没用到的代码和依赖 | knip |
 | 类型检查 | `tsc --noEmit`，每个包各跑一次 |
-| 测试 | Node 自带的 `node --test` |
+| 测试 | Node 自带的 `node --test`，会读根目录的 `.env`。需要数据库的测试各自建一个临时库（`minibot_test_…`），跑完删掉；没有 `DATABASE_URL` 时这些测试明确地跳过 |
+| 数据库迁移 | 改了 `schema.ts` 后跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交；server 启动时自动执行 |
 | 命令行参数 | Node 自带的 `util.parseArgs` |
 | 密码哈希 | Node 自带的 `crypto.scrypt` |
 
@@ -364,7 +371,20 @@ sequenceDiagram
 
 ### 6.5 数据表
 
-`users`、`invites`、`channels`（群聊，或某个 Bot 自己的对话）、`messages`（所属对话、作者是成员或 Bot、内容分段、例行任务的触发标记）、`machines`（名称、状态、最后在线时间、台账副本、是否主机）、`bots`（名称、所在机器、职责说明、选用的模型、Bot 记忆副本）、`runs`（对话、会话 id、Bot、状态、用量、例行任务的触发标记）、`routines`（所属 Bot、名称、指令、cron 与时区或一次性时间、webhook 随机串、目标对话、是否启用、上次与下次触发时间、累计次数）、`settings`（团队记忆、默认模型、默认时区、加入密钥）。
+| 表 | 内容 |
+|---|---|
+| `users` | 邮箱（小写、唯一）、名称、密码哈希（scrypt） |
+| `sessions` | 登录会话：只存 cookie 里随机串的哈希、所属成员、过期时间。有效期 30 天，剩下不到一半时用到就续满 |
+| `invites` | 邀请：随机串的哈希、谁建的、过期时间、被谁用了。7 天有效，一条只能注册一个账号 |
+| `machines` | id（runner 的机器 id）、名称、系统、架构、runner 版本、是否主机、台账副本与同步时间、最后在线时间。**是否在线不落库**，以 hub 里有没有连接为准 |
+| `bots` | 名称（不区分大小写全团队唯一）、所在机器、职责说明、选用的模型、Bot 记忆副本与同步时间 |
+| `channels` | 对话：某个 Bot 自己的对话（每个 Bot 一个），或群聊（有名称） |
+| `messages` | 所属对话、作者（成员 / Bot / 例行任务；例行任务另存它的 id、触发时的名称和触发方式）、内容分段（JSON）、例行任务的触发标记、对应的任务 |
+| `runs` | id 就是任务 id；对话、会话 id、Bot、状态、错误信息、四个 token 用量、例行任务的触发标记、开始和结束时间 |
+| `routines` | 所属 Bot、名称、指令、cron 与它的中文说法或一次性时间、时区（空表示用团队默认时区）、webhook 随机串、目标对话、是否启用、下次与上次触发时间、上次结果、累计次数 |
+| `settings` | 只有一行：加入密钥（第一次启动时生成）、团队记忆、默认模型、默认时区、主机 Bot 是否已建过 |
+
+删除规则：移除机器时，上面的 Bot 连同它们自己的对话、任务、例行任务一起删除；Bot 或成员被删后，它们在群聊里的消息保留。主键都是文本。
 
 文字增量只实时推给前端，不入库；入库的是 Bot 的完整回复和工具调用（结果截断到 4 KB）。
 
