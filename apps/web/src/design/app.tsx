@@ -278,7 +278,7 @@ function DesignMachines() {
         lastRuns={lastRuns}
         addCommands={{
           binary: `minibot-runner \\\n  --server ${s.serverUrl} \\\n  --key ${s.joinKey} \\\n  --install-service`,
-          npm: `npm i -g @linghe/minibot\nminibot runner --server ${s.serverUrl} --key ${s.joinKey} --install-service`,
+          npm: `npm i -g @linghe/minibot\nminibot runner \\\n  --server ${s.serverUrl} \\\n  --key ${s.joinKey} \\\n  --install-service`,
         }}
         now={now}
         onRename={actions.renameMachine}
