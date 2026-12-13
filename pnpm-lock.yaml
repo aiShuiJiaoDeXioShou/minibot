@@ -332,6 +332,8 @@ importers:
 
   packages/protocol: {}
 
+  packages/service: {}
+
 packages:
 
   '@anthropic-ai/sdk@0.129.0':
