@@ -38,6 +38,7 @@
 | 2026-12-13 | 读了 DS Bot、OpenBot、Orca 三家的文档后，对话结构按它们共同的做法定下来：**整个产品不再有线程**。群聊是一条消息流，每个 Bot 在每个群聊里有一段自己的连续上下文，和它自己的对话分开；群聊里仍然必须 @ 才有 Bot 回答，「群聊负责人」排到 P1（C-10）；例行任务每次触发用全新的会话，开头带一份交接，结果发回目标对话（R-5）；重开 Bot 的对话排到 P1（C-11）；Bot 记忆补两条规则：只记事实，不记密钥（K-3）。协议里的线程 id 改叫会话 id，`messages` 表去掉 `thread_id` |
 | 2026-12-13 | web 加设计稿：按 DESIGN.md 做出全部 P0 页面的界面（`apps/web/src/views/`）和可爱的 Bot 头像；`/design` 用假数据和模拟的 Bot 执行把它们跑起来，正式页面以后直接用同一套界面。拷入 shadcn/ui 的 button、badge、card、dialog、alert-dialog、input、select、switch、sheet，加了它们的依赖（6.1 节） |
 | 2026-12-14 | 用真实模型跑通了模型转发（opencode-go 的 `deepseek-v4.1-flash`），调试模型从 DeepSeek 官方接口改成它。server 转发时自己给上游带会话标识（pi 的 `sessionId`，由 Bot 和会话的 id 算出），不收 runner 传来的：opencode 没有它会拒绝请求，其他上游用它做提示词缓存。`pnpm dev:server` 读仓库根目录的 `.env` |
+| 2026-12-14 | 补上 M0 缺的 `routine` 工具：协议加 `call` / `result`，runner 加 `routine.ts` 和 `calls.ts`，`hub.ts` 把调用交给外面传进来的处理函数（`createHub` 的回调改成一个选项对象）。断线重连后重发、server 按调用 id 去重、60 秒超时。例行任务的存储和调度还没做。以 MIT 许可证开源，仓库在 GitHub `aiShuiJiaoDeXioShou/minibot` |
 
 ## 1. 定位与目标
 
@@ -253,6 +254,8 @@ apps/
       pi.ts               runner 端与 pi 的全部接触面：pi-agent-core 的 Agent、经 server 转发模型请求的 streamProxy、上下文压缩的调用
       prompt.ts           系统提示词
       tools.ts            bash、read、write、edit 四个工具
+      routine.ts          routine 工具：给模型的参数，整理成协议里的参数
+      calls.ts            需要 server 执行的工具调用：发 call、等 result、重连后重发、超时
       sessions.ts         会话存盘与续接、上下文压缩
       oplog.ts            操作日志
       ledger.ts           机器台账
@@ -278,7 +281,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息（`call` / `result` 除外）；runner 除 `routine` 工具和 `service.ts` 以外的全部文件；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里）、`dev.ts` 和拉起主机 runner；`web` 的外框和各页的空壳。其余文件在对应里程碑里添加。Drizzle（含 `drizzle-kit`）、`postgres`、`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 除 `service.ts` 以外的全部文件；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；`web` 的外框和各页的空壳。其余文件在对应里程碑里添加。Drizzle（含 `drizzle-kit`）、`postgres`、`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖都由 tsdown 打进 `apps/cli/dist/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
@@ -311,7 +314,7 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 - 模型请求不从机器直接发出，用 `pi-agent-core` 自带的 `streamProxy`：它把模型、请求上下文和选项用 HTTP 发给 server 的 `/api/stream`，再把 server 流回来的事件还原成 pi 的事件。请求带的令牌是 server 在 `job` 里下发的任务令牌，机器上没有任何模型凭证。
 - server 端（`apps/server/src/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
 - 网页登录也在 `apps/server/src/llm.ts`：调用 `ModelRuntime.login(provider, 类型, interaction)`，其中 `interaction.prompt`（文本、密钥、选项）和 `interaction.notify`（授权链接、设备码、提示信息）经 WebSocket 转给发起登录的那个浏览器，用户的回答再传回来；关闭弹窗即取消。API key 就是一次密钥输入。
-- 工具自己实现（`tools.ts`）：`bash`、`read`、`write`、`edit`，以 runner 的系统用户身份直接操作本机；另有 `routine`（创建、查看、修改、删除），Bot 调用时 runner 发 `call` 消息请 server 执行，把结果作为工具结果交还给模型，server 只允许 Bot 操作自己名下的例行任务。
+- 工具自己实现（`tools.ts`）：`bash`、`read`、`write`、`edit`，以 runner 的系统用户身份直接操作本机；另有 `routine`（`routine.ts`，创建、查看、修改、删除），Bot 调用时 runner 发 `call` 消息请 server 执行，把结果作为工具结果交还给模型，server 只允许 Bot 操作自己名下的例行任务。发到哪个对话不由模型指定，server 按这次任务所在的对话决定。断线时不立即失败：重连后把还没等到结果的 `call` 原样再发一遍，server 按调用 id 去重，同一次调用只执行一次；从发起算起 60 秒没有结果就告诉模型失败（没发出去的写明没有执行，发出去没回应的写明不确定是否生效）；任务被停止时不再等。
 - 会话自己存盘（`sessions.ts`）：每个会话一个文件，`~/.minibot/bots/<botId>/sessions/<会话 id>.jsonl`，每条消息和工具调用追加一行；会话 id 相同的下一个任务读回它继续。它同时就是完整工作日志。会话 id 由 server 在 `job` 里给，runner 不关心它的含义：成员发消息或 @ 触发的任务用对话的 id，所以每个 Bot 在每个对话里固定是一个文件；例行任务每次触发用一个新的 id（R-5）。
 - 上下文压缩自己实现（`sessions.ts`）：估算超过模型上下文长度的 75% 时，请模型把较早的部分总结成一段，替换掉原文，保留最近约 30%；会话文件里追加一行压缩记录，原文仍然留着，下次读回时只取摘要和保留的消息。
 - 系统提示词自己写：一段固定说明（你在哪台机器上、有哪些工具、改动后更新台账、自己的目录在哪、本机其他 Bot 的目录都在 `~/.minibot/bots/` 下），加上 Bot 的职责说明、团队记忆、Bot 记忆、本机台账。不替 Bot 决定要看什么日志。
@@ -333,7 +336,7 @@ WebSocket，JSON 消息：
 | R→S | `done` | 序号、状态、错误信息、台账（有变化时）、Bot 记忆（有变化时） |
 | S→R | `ack` | 已收到 `done`，runner 丢掉这个任务的缓存 |
 | R→S（HTTP） | `POST /api/stream` | 模型转发，请求和响应的格式由 pi 的 `streamProxy` 决定：请求体是模型、请求上下文和选项，用任务令牌鉴权；响应是流回的事件。断开连接即取消 |
-| R→S / S→R | `call` / `result` | Bot 调用 `routine` 工具时，请 server 执行并取回结果 |
+| R→S / S→R | `call` / `result` | Bot 调用 `routine` 工具时，请 server 执行并取回结果。`call`：任务 id、调用 id（runner 生成，重发时不变）、工具名、参数（创建 / 查看 / 修改 / 删除；定时是 cron 或一次性的时间，可带时区；是否开 webhook）。`result`：调用 id，成功时带给模型看的内容，失败时带原因。一问一答，不带序号 |
 
 ### 6.4 一次任务的流程
 
