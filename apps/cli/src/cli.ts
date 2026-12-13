@@ -1,9 +1,16 @@
 #!/usr/bin/env node
-/** 命令行入口：按子命令加载 server 或 runner。两者分开加载，机器上跑 runner 时不会载入 server 的代码。 */
-const cmd = process.argv[2];
-if (cmd === "server") await import("@minibot/server");
+/**
+ * 命令行入口：按子命令加载对应的代码。各子命令分开加载，机器上跑 runner 时不会载入 server 和 pi 的代码。
+ */
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === "server" && rest.includes("--install-service")) {
+  const { installServerService } = await import("@minibot/server/service");
+  process.exit(await installServerService(rest));
+} else if (cmd === "server") await import("@minibot/server");
 else if (cmd === "runner") await import("@minibot/runner");
 else {
-  console.error("用法：minibot server | minibot runner --server URL --key 加入密钥");
+  console.error(`用法：
+  minibot server [--install-service]
+  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]`);
   process.exit(1);
 }

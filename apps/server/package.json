@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/main.ts",
+  "exports": {
+    ".": "./src/main.ts",
+    "./service": "./src/service.ts"
+  },
   "scripts": {
     "db:generate": "drizzle-kit generate"
   },
@@ -12,6 +15,7 @@
     "@earendil-works/pi-coding-agent": "catalog:",
     "@hono/node-server": "^2.1.11",
     "@minibot/protocol": "workspace:*",
+    "@minibot/service": "workspace:*",
     "croner": "^11.1.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.1",

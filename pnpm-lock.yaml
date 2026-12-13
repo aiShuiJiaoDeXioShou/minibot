@@ -258,6 +258,9 @@ importers:
       '@minibot/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@minibot/service':
+        specifier: workspace:*
+        version: link:../../packages/service
       croner:
         specifier: ^11.1.0
         version: 11.1.0
