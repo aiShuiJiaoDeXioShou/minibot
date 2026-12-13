@@ -8,9 +8,13 @@ if (cmd === "server" && rest.includes("--install-service")) {
   process.exit(await installServerService(rest));
 } else if (cmd === "server") await import("@minibot/server");
 else if (cmd === "runner") await import("@minibot/runner");
-else {
+else if (cmd === "auth") {
+  const { runAuth } = await import("@minibot/server/auth");
+  await runAuth(rest);
+} else {
   console.error(`用法：
   minibot server [--install-service]
-  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]`);
+  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]
+  minibot auth login|logout <provider>`);
   process.exit(1);
 }
