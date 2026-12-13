@@ -166,12 +166,16 @@ function scriptFor(text: string, botId: string, chatId: string): Step[] {
   ];
 }
 
-/** 让一个 Bot 在某个线程里开始一次任务；它已经在这个线程里执行时，这条消息算插话，不另开任务（PRD C-4）。 */
+/**
+ * 让一个 Bot 在某个对话里开始一次任务；它已经在这个对话里执行时，这条消息算插话，不另开任务（PRD C-4）。
+ * @param fire 由例行任务触发时带上。`fresh` 为真表示这个 Bot 是例行任务的主人：它用全新的会话，
+ *   所以不算插话，和它在这个对话里正在执行的任务并发（PRD R-5）
+ */
 function wake(
   botId: string,
   chatId: string,
-  threadId: string,
   text: string,
+  fire?: { id: string; fresh: boolean },
   onDone?: (status: RunStatus) => void,
 ) {
   const bot = state.bots.find((b) => b.id === botId);
@@ -179,7 +183,8 @@ function wake(
   if (!bot || !machine) return onDone?.("failed");
   const busy = state.messages.some(
     (m) =>
-      m.threadId === threadId &&
+      !fire?.fresh &&
+      m.chatId === chatId &&
       m.author.kind === "bot" &&
       m.author.id === botId &&
       m.run?.status === "running",
@@ -188,7 +193,7 @@ function wake(
   const message: Message = {
     id: newId("m"),
     chatId,
-    threadId,
+    fireId: fire?.id,
     author: { kind: "bot", id: botId },
     createdAt: Date.now(),
     parts: [],
@@ -216,11 +221,11 @@ function targets(chatId: string, text: string) {
   return [...new Set(ids)];
 }
 
-function post(chatId: string, threadId: string, author: Author, text: string) {
+function post(chatId: string, author: Author, text: string, fireId?: string) {
   const message: Message = {
     id: newId("m"),
     chatId,
-    threadId,
+    fireId,
     author,
     createdAt: Date.now(),
     parts: [{ kind: "text", text }],
@@ -280,12 +285,10 @@ async function finishLogin(providerId: string) {
 
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
-  /** 在对话里发一条消息。`threadId` 为空时开新线程，返回线程 id。 */
-  send(chatId: string, text: string, threadId?: string) {
-    const thread = threadId ?? newId("th");
-    post(chatId, thread, { kind: "member", id: state.meId }, text);
-    for (const botId of targets(chatId, text)) wake(botId, chatId, thread, text);
-    return thread;
+  /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
+  send(chatId: string, text: string) {
+    post(chatId, { kind: "member", id: state.meId }, text);
+    for (const botId of targets(chatId, text)) wake(botId, chatId, text);
   },
   stop(runId: string) {
     stopped.add(runId);
@@ -345,16 +348,16 @@ export const actions = {
   deleteRoutine(routineId: string) {
     set((s) => ({ routines: s.routines.filter((r) => r.id !== routineId) }));
   },
-  /** 立即触发一次：在目标对话里开新线程发出指令，唤醒这个 Bot（以及指令里 @ 到的 Bot）。返回线程 id。 */
+  /** 立即触发一次：在目标对话里发出指令，唤醒这个 Bot（以及指令里 @ 到的 Bot）。 */
   triggerRoutine(routineId: string) {
     const r = state.routines.find((x) => x.id === routineId);
-    if (!r) return undefined;
-    const thread = newId("th");
+    if (!r) return;
+    const fireId = newId("fire");
     post(
       r.chatId,
-      thread,
       { kind: "routine", id: r.id, botId: r.botId, via: "manual" },
       r.instruction,
+      fireId,
     );
     set((s) => ({
       routines: s.routines.map((x) =>
@@ -376,8 +379,8 @@ export const actions = {
         routines: s.routines.map((x) => (x.id === routineId ? { ...x, lastStatus: result } : x)),
       }));
     };
-    for (const botId of ids) wake(botId, r.chatId, thread, r.instruction, done);
-    return thread;
+    for (const botId of ids)
+      wake(botId, r.chatId, r.instruction, { id: fireId, fresh: botId === r.botId }, done);
   },
   saveMemory(memory: string) {
     set(() => ({ memory }));

@@ -135,13 +135,13 @@ export function Gallery() {
     },
     {
       to: paths.chat("g-patrol"),
-      title: "群聊 · 线程列表",
-      note: "每日巡检的两个线程（C-1、R-5）",
+      title: "群聊 · 例行任务",
+      note: "每日巡检触发两次，几个 Bot 各自回报；失败、离线、接着 @ 一个 Bot（C-1、C-2、C-6、R-5）",
     },
     {
-      to: paths.thread("g-patrol", "th-p1"),
-      title: "群聊 · 一个线程",
-      note: "同时 @ 几个 Bot、失败、离线、接着 @ 一个 Bot（C-2、C-6）",
+      to: paths.chat("g-ops"),
+      title: "群聊 · 跨机器排查",
+      note: "@ 一个 Bot 去查另一台机器报的告警（场景 5）",
     },
     { to: paths.machines, title: "机器", note: "列表、台账、上面的 Bot、加机器的命令（P-3）" },
     { to: paths.memory, title: "团队记忆", note: "所有 Bot 每次任务都会读到（K-1）" },

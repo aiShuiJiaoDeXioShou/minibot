@@ -17,7 +17,6 @@ export function paths(base: string) {
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
     botSettings: (botId: string) => `${base}/bots/${botId}/settings`,
     chat: (chatId: string) => `${base}/chats/${chatId}`,
-    thread: (chatId: string, threadId: string) => `${base}/chats/${chatId}/${threadId}`,
     machines: `${base}/machines`,
     memory: `${base}/memory`,
     settings: `${base}/settings`,

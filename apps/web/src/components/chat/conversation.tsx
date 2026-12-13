@@ -1,8 +1,8 @@
 /**
  * 把一串消息排成对话（DESIGN.md「气泡」「居中的事件行」两条）。
  *
- * - 同一作者、同一线程、相隔不到 5 分钟的消息排成一组，只在组的开头写一次名字。
- * - 相隔超过 15 分钟、或在 Bot 的对话里换了线程时，插一行居中的时间。
+ * - 同一作者、相隔不到 5 分钟的消息排成一组，只在组的开头写一次名字；例行任务的一次触发总是另起一组。
+ * - 相隔超过 15 分钟时插一行居中的时间；同一次例行任务触发的消息之间不插。
  * - 例行任务触发的消息前插一行「xx 的例行任务「名称」」，指令算作这个 Bot 说的话。
  * - 当前成员自己的话靠右、墨色；其他人和 Bot 靠左、灰色。Bot 自己的对话里，Bot 的话不带头像和名字。
  */
@@ -32,12 +32,7 @@ const MINUTE = 60_000;
 const authorKey = (a: Author) =>
   a.kind === "member" ? `member:${a.id}` : `bot:${a.kind === "bot" ? a.id : a.botId}`;
 
-function arrange(
-  messages: readonly Message[],
-  variant: "bot" | "group",
-  dir: ConversationDirectory,
-  now: number,
-) {
+function arrange(messages: readonly Message[], dir: ConversationDirectory, now: number) {
   const items: Item[] = [];
   let prev: Message | undefined;
   for (const m of messages) {
@@ -58,8 +53,7 @@ function arrange(
       });
     } else if (
       !prev ||
-      m.createdAt - prev.createdAt > 15 * MINUTE ||
-      (variant === "bot" && prev.threadId !== m.threadId)
+      (m.createdAt - prev.createdAt > 15 * MINUTE && !(m.fireId && m.fireId === prev.fireId))
     ) {
       items.push({ kind: "event", key: `e-${m.id}`, text: formatTime(m.createdAt, now) });
     }
@@ -67,7 +61,8 @@ function arrange(
     if (
       last?.kind === "group" &&
       authorKey(last.author) === authorKey(m.author) &&
-      prev?.threadId === m.threadId &&
+      prev &&
+      prev.fireId === m.fireId &&
       m.createdAt - prev.createdAt < 5 * MINUTE
     )
       last.messages.push(m);
@@ -121,7 +116,7 @@ function MessageBody({
 }
 
 /**
- * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊的一个线程。
+ * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊。
  * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）
  */
 export function Conversation({
@@ -143,7 +138,7 @@ export function Conversation({
   ]);
   return (
     <div role="log" aria-label="消息" className="flex flex-col gap-5">
-      {arrange(messages, variant, dir, now).map((item) => {
+      {arrange(messages, dir, now).map((item) => {
         if (item.kind === "event")
           return (
             <EventLine key={item.key} icon={item.icon}>

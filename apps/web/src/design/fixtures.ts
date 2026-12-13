@@ -69,17 +69,14 @@ const bot = (id: string, name: string, machineId: string, prompt: string, model?
   chatId: `c-${id}`,
 });
 
-function said(
-  chatId: string,
-  threadId: string,
-  memberId: string,
-  at: number,
-  body: string,
-): Message {
+// 例行任务的一次触发：指令和各个 Bot 的回复带同一个触发标记（PRD R-5）。
+const fired = (fireId: string, ...items: Message[]): Message[] =>
+  items.map((m) => ({ ...m, fireId }));
+
+function said(chatId: string, memberId: string, at: number, body: string): Message {
   return {
     id: mid(),
     chatId,
-    threadId,
     author: { kind: "member", id: memberId },
     createdAt: at,
     parts: [text(body)],
@@ -88,7 +85,6 @@ function said(
 
 function replied(
   chatId: string,
-  threadId: string,
   botId: string,
   at: number,
   seconds: number,
@@ -99,7 +95,6 @@ function replied(
   return {
     id,
     chatId,
-    threadId,
     author: { kind: "bot", id: botId },
     createdAt: at,
     parts,
@@ -293,14 +288,12 @@ export function seed(): DesignState {
   const routineSaid = (
     routineId: string,
     chatId: string,
-    threadId: string,
     at: number,
     via: "schedule" | "webhook",
     body: string,
   ): Message => ({
     id: mid(),
     chatId,
-    threadId,
     author: {
       kind: "routine",
       id: routineId,
@@ -314,8 +307,8 @@ export function seed(): DesignState {
   const patrol = routines[0]!.instruction;
   const messages: Message[] = [
     // 主机：装好就能用（PRD 场景 8）
-    said("c-bot-host-35", "th-h1", "wang", yesterday(17, 38), "这台机器现在什么情况"),
-    replied("c-bot-host-35", "th-h1", "bot-host-35", yesterday(17, 38) + 4000, 21, [
+    said("c-bot-host-35", "wang", yesterday(17, 38), "这台机器现在什么情况"),
+    replied("c-bot-host-35", "bot-host-35", yesterday(17, 38) + 4000, 21, [
       tool(
         "h1",
         "bash",
@@ -335,8 +328,8 @@ export function seed(): DesignState {
     ]),
 
     // file-server：排障（PRD 场景 1）
-    said("c-bot-fs-26", "th-f1", "wang", today(10, 2), "磁盘为什么满了"),
-    replied("c-bot-fs-26", "th-f1", "bot-fs-26", today(10, 2, 5), 48, [
+    said("c-bot-fs-26", "wang", today(10, 2), "磁盘为什么满了"),
+    replied("c-bot-fs-26", "bot-fs-26", today(10, 2, 5), 48, [
       tool(
         "f1",
         "bash",
@@ -358,8 +351,8 @@ export function seed(): DesignState {
       text("根分区用了 96%。**/var/log/nginx 占 41G**，`access.log` 没有做轮转，单个文件 38G。"),
       text("建议清掉 30 天前的日志，并加上每周清理。要我现在做吗？"),
     ]),
-    said("c-bot-fs-26", "th-f1", "wang", today(10, 5), "把 30 天前的日志清掉，再加个每周清理"),
-    replied("c-bot-fs-26", "th-f1", "bot-fs-26", today(10, 5, 3), 64, [
+    said("c-bot-fs-26", "wang", today(10, 5), "把 30 天前的日志清掉，再加个每周清理"),
+    replied("c-bot-fs-26", "bot-fs-26", today(10, 5, 3), 64, [
       tool("f4", "bash", "find /var/log/nginx -name '*.log*' -mtime +30 -delete", ""),
       tool("f5", "bash", "truncate -s 0 /var/log/nginx/access.log && systemctl reload nginx", ""),
       tool(
@@ -379,10 +372,9 @@ export function seed(): DesignState {
     ]),
 
     // 备份助手：正在执行（设计稿打开后几秒内完成）
-    said("c-bot-backup-23", "th-b1", "li", now - 20_000, "昨晚的备份怎么比平时慢了一个小时？"),
+    said("c-bot-backup-23", "li", now - 20_000, "昨晚的备份怎么比平时慢了一个小时？"),
     replied(
       "c-bot-backup-23",
-      "th-b1",
       "bot-backup-23",
       now - 18_000,
       0,
@@ -399,99 +391,100 @@ export function seed(): DesignState {
     ),
 
     // db-01：建 webhook（PRD 场景 7），以及一次 webhook 触发
-    said(
-      "c-bot-db-4",
-      "th-d1",
-      "wang",
-      yesterday(16, 20),
-      "给我一个链接，监控系统告警时调用它，你来排查",
-    ),
-    replied("c-bot-db-4", "th-d1", "bot-db-4", yesterday(16, 20) + 3000, 9, [
+    said("c-bot-db-4", "wang", yesterday(16, 20), "给我一个链接，监控系统告警时调用它，你来排查"),
+    replied("c-bot-db-4", "bot-db-4", yesterday(16, 20) + 3000, 9, [
       tool("d1", "routine", "磁盘告警"),
       text(
-        "建好了，把这个链接填到监控系统的告警通知里：\n\n```\nhttp://192.168.1.10:3000/hook/9pLc2vRtXw7Bq4mZ\n```\n\n收到告警后我会在这里开一个新线程排查并回复。链接之后也能在我的「例行任务」里复制。",
+        "建好了，把这个链接填到监控系统的告警通知里：\n\n```\nhttp://192.168.1.10:3000/hook/9pLc2vRtXw7Bq4mZ\n```\n\n收到告警后我会在这里排查并回复。链接之后也能在我的「例行任务」里复制。",
       ),
     ]),
-    routineSaid(
-      "r-disk",
-      "c-bot-db-4",
-      "th-d2",
-      today(3, 12),
-      "webhook",
-      `${routines[1]!.instruction}\n\n告警内容：\n\n\`\`\`\n{"alert":"disk_usage","host":"db-01","mount":"/data","value":85,"threshold":80}\n\`\`\``,
+    ...fired(
+      "fire-d1",
+      routineSaid(
+        "r-disk",
+        "c-bot-db-4",
+        today(3, 12),
+        "webhook",
+        `${routines[1]!.instruction}\n\n告警内容：\n\n\`\`\`\n{"alert":"disk_usage","host":"db-01","mount":"/data","value":85,"threshold":80}\n\`\`\``,
+      ),
+      replied("c-bot-db-4", "bot-db-4", today(3, 12, 2), 37, [
+        tool(
+          "d2",
+          "bash",
+          "du -sh /data/* | sort -h | tail -3",
+          "12G\t/data/tmp\n96G\t/data/pg_wal\n710G\t/data/pg",
+        ),
+        tool("d3", "bash", "find /data/tmp -mtime +7 -delete", ""),
+        text("`/data` 用了 85%。主要是数据库本身（710G）在长，这个不能清。"),
+        text(
+          "`/data/tmp` 里 7 天前的导出文件清掉了 12G，现在 84%。按最近一周的增长，大约 20 天后写满，需要人决定扩容还是归档。",
+        ),
+      ]),
     ),
-    replied("c-bot-db-4", "th-d2", "bot-db-4", today(3, 12, 2), 37, [
-      tool(
-        "d2",
-        "bash",
-        "du -sh /data/* | sort -h | tail -3",
-        "12G\t/data/tmp\n96G\t/data/pg_wal\n710G\t/data/pg",
-      ),
-      tool("d3", "bash", "find /data/tmp -mtime +7 -delete", ""),
-      text("`/data` 用了 85%。主要是数据库本身（710G）在长，这个不能清。"),
-      text(
-        "`/data/tmp` 里 7 天前的导出文件清掉了 12G，现在 84%。按最近一周的增长，大约 20 天后写满，需要人决定扩容还是归档。",
-      ),
-    ]),
 
     // web-01：离线（PRD C-7）
-    said("c-bot-web-10", "th-w1", "zhao", today(8, 40), "官网打不开了，看一下"),
+    said("c-bot-web-10", "zhao", today(8, 40), "官网打不开了，看一下"),
     {
       id: mid(),
       chatId: "c-bot-web-10",
-      threadId: "th-w1",
       author: { kind: "bot", id: "bot-web-10" },
       createdAt: today(8, 40) + 1000,
       parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }],
     },
 
-    // # 巡检：每日巡检触发后，被 @ 的 Bot 各自在线程里回报（PRD 场景 4）
-    routineSaid("r-patrol", "g-patrol", "th-p0", yesterday(9), "schedule", patrol),
-    replied("g-patrol", "th-p0", "bot-fs-26", yesterday(9) + 30_000, 41, [
-      text("一切正常。磁盘 58%，内存 40%，nginx / smb 运行中，备份 02:10 完成。"),
-    ]),
-    replied("g-patrol", "th-p0", "bot-db-4", yesterday(9) + 35_000, 50, [
-      text("一切正常。数据盘 81%，按标准算需要关注，其余正常。"),
-    ]),
-    replied("g-patrol", "th-p0", "bot-fin-30", yesterday(9) + 38_000, 33, [text("一切正常。")]),
-
-    routineSaid("r-patrol", "g-patrol", "th-p1", today(9), "schedule", patrol),
-    replied("g-patrol", "th-p1", "bot-fs-26", today(9, 0, 30), 38, [
-      text("一切正常。磁盘 61%，内存 42%，nginx / smb 运行中，备份 02:10 完成。"),
-    ]),
-    replied("g-patrol", "th-p1", "bot-db-4", today(9, 0, 35), 52, [
-      text("**需要关注**：数据盘 82%，按最近一周的增长约 20 天后写满。其余正常。"),
-    ]),
-    replied(
-      "g-patrol",
-      "th-p1",
-      "bot-fin-30",
-      today(9, 0, 40),
-      64,
-      [
-        {
-          kind: "tool",
-          id: "p1",
-          tool: "bash",
-          target: "ls /mnt/nas/backup",
-          state: "error",
-          output: "ls: cannot open directory '/mnt/nas/backup': Permission denied",
-        },
-        text("没查完：读取备份目录时没有权限（`/mnt/nas/backup`）。磁盘 47%，内存 63%，其余正常。"),
-      ],
-      "failed",
+    // # 巡检：每日巡检触发后，被 @ 的 Bot 各自在群聊里回报（PRD 场景 4）
+    ...fired(
+      "fire-p0",
+      routineSaid("r-patrol", "g-patrol", yesterday(9), "schedule", patrol),
+      replied("g-patrol", "bot-fs-26", yesterday(9) + 30_000, 41, [
+        text("一切正常。磁盘 58%，内存 40%，nginx / smb 运行中，备份 02:10 完成。"),
+      ]),
+      replied("g-patrol", "bot-db-4", yesterday(9) + 35_000, 50, [
+        text("一切正常。数据盘 81%，按标准算需要关注，其余正常。"),
+      ]),
+      replied("g-patrol", "bot-fin-30", yesterday(9) + 38_000, 33, [text("一切正常。")]),
     ),
-    {
-      id: mid(),
-      chatId: "g-patrol",
-      threadId: "th-p1",
-      author: { kind: "bot", id: "bot-web-10" },
-      createdAt: today(9, 0, 1),
-      parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }],
-    },
-    said("g-patrol", "th-p1", "li", today(9, 12), "@老赵 财务电脑那个 NAS 权限你知道是怎么回事吗"),
-    said("g-patrol", "th-p1", "wang", today(9, 15), "@db-01 看看是哪张表涨得最快"),
-    replied("g-patrol", "th-p1", "bot-db-4", today(9, 15, 3), 29, [
+
+    ...fired(
+      "fire-p1",
+      routineSaid("r-patrol", "g-patrol", today(9), "schedule", patrol),
+      replied("g-patrol", "bot-fs-26", today(9, 0, 30), 38, [
+        text("一切正常。磁盘 61%，内存 42%，nginx / smb 运行中，备份 02:10 完成。"),
+      ]),
+      replied("g-patrol", "bot-db-4", today(9, 0, 35), 52, [
+        text("**需要关注**：数据盘 82%，按最近一周的增长约 20 天后写满。其余正常。"),
+      ]),
+      replied(
+        "g-patrol",
+        "bot-fin-30",
+        today(9, 0, 40),
+        64,
+        [
+          {
+            kind: "tool",
+            id: "p1",
+            tool: "bash",
+            target: "ls /mnt/nas/backup",
+            state: "error",
+            output: "ls: cannot open directory '/mnt/nas/backup': Permission denied",
+          },
+          text(
+            "没查完：读取备份目录时没有权限（`/mnt/nas/backup`）。磁盘 47%，内存 63%，其余正常。",
+          ),
+        ],
+        "failed",
+      ),
+      {
+        id: mid(),
+        chatId: "g-patrol",
+        author: { kind: "bot", id: "bot-web-10" },
+        createdAt: today(9, 0, 1),
+        parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }],
+      },
+    ),
+    said("g-patrol", "li", today(9, 12), "@老赵 财务电脑那个 NAS 权限你知道是怎么回事吗"),
+    said("g-patrol", "wang", today(9, 15), "@db-01 看看是哪张表涨得最快"),
+    replied("g-patrol", "bot-db-4", today(9, 15, 3), 29, [
       tool(
         "p2",
         "bash",
@@ -506,12 +499,11 @@ export function seed(): DesignState {
     // # 运维：跨机器排查（PRD 场景 5）
     said(
       "g-ops",
-      "th-o1",
       "zhao",
       yesterday(15, 30),
       "@web-01 看看 db-01 上面报的连接数告警是不是你这边引起的",
     ),
-    replied("g-ops", "th-o1", "bot-web-10", yesterday(15, 30) + 4000, 72, [
+    replied("g-ops", "bot-web-10", yesterday(15, 30) + 4000, 72, [
       tool("o1", "bash", "ss -tn state established '( dport = :5432 )' | wc -l", "187"),
       tool("o2", "bash", "pm2 list", "│ wiki   │ online │ 14 │\n│ site   │ online │  3 │"),
       text(

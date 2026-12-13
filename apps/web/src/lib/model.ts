@@ -69,11 +69,12 @@ export type Author =
   | { kind: "bot"; id: string }
   | { kind: "routine"; id: string; botId: string; via: "schedule" | "webhook" | "manual" };
 
-/** 对话里的一条消息。同一个 `threadId` 的消息属于同一个线程，Bot 在同一线程里保留上下文。 */
+/** 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。 */
 export type Message = {
   id: string;
   chatId: string;
-  threadId: string;
+  /** 例行任务的触发标记：同一次触发发出的指令和各个 Bot 的回复带同一个值（PRD R-5）。成员触发的没有。 */
+  fireId?: string;
   author: Author;
   createdAt: number;
   parts: Part[];

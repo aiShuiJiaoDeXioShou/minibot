@@ -15,13 +15,12 @@ import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { Sidebar } from "@/components/sidebar.tsx";
 import { Gallery } from "@/design/gallery.tsx";
 import { actions, useDesign } from "@/design/store.ts";
-import type { Message } from "@/lib/model.ts";
 import { PathBaseProvider, paths } from "@/lib/paths.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { BotChatView } from "@/views/bot-chat.tsx";
 import { BotRoutinesView } from "@/views/bot-routines.tsx";
 import { BotSettingsView } from "@/views/bot-settings.tsx";
-import { GroupChatView, ThreadView } from "@/views/group-chat.tsx";
+import { GroupChatView } from "@/views/group-chat.tsx";
 import { type LastRun, MachinesView } from "@/views/machines.tsx";
 import { MemoryView } from "@/views/memory.tsx";
 import { LoginView, SetupView } from "@/views/onboarding.tsx";
@@ -146,7 +145,6 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
   if (!bot || !machine) return <NotFound what=" Bot" />;
   const routines = s.routines.filter((r) => r.botId === bot.id);
   const messages = s.messages.filter((m) => m.chatId === bot.chatId);
-  const lastThread = messages.at(-1)?.threadId;
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
     <BotFrame
@@ -163,9 +161,7 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
           messages={messages}
           dir={dir}
           now={now}
-          onSend={(text, newTopic) =>
-            actions.send(bot.chatId, text, newTopic ? undefined : lastThread)
-          }
+          onSend={(text) => actions.send(bot.chatId, text)}
           onStop={actions.stop}
         />
       )}
@@ -182,9 +178,9 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
           onToggle={actions.setRoutineEnabled}
           onTrigger={(id) => {
             const r = s.routines.find((x) => x.id === id);
-            const thread = actions.triggerRoutine(id);
-            if (r && thread)
-              navigate(r.chatId === bot.chatId ? to.bot(bot.id) : to.thread(r.chatId, thread));
+            if (!r) return;
+            actions.triggerRoutine(id);
+            navigate(r.chatId === bot.chatId ? to.bot(bot.id) : to.chat(r.chatId));
           }}
           onDelete={actions.deleteRoutine}
         />
@@ -209,50 +205,22 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
   );
 }
 
-function threadsOf(messages: readonly Message[]) {
-  const byThread = new Map<string, Message[]>();
-  for (const m of messages) byThread.set(m.threadId, [...(byThread.get(m.threadId) ?? []), m]);
-  return [...byThread.values()].map(([root, ...replies]) => ({ root: root!, replies }));
-}
-
 function DesignChat() {
   const s = useDesign();
   const dir = useDir();
   const candidates = useCandidates();
   const now = useNow(false);
-  const navigate = useNavigate();
   const { chatId } = useParams();
   const chat = s.chats.find((c) => c.id === chatId);
   if (chat?.kind !== "group") return <NotFound what="群聊" />;
   return (
     <GroupChatView
       chat={chat}
-      threads={threadsOf(s.messages.filter((m) => m.chatId === chat.id)).toReversed()}
+      messages={s.messages.filter((m) => m.chatId === chat.id)}
       dir={dir}
       now={now}
       candidates={candidates}
-      onSend={(text) => navigate(to.thread(chat.id, actions.send(chat.id, text)))}
-    />
-  );
-}
-
-function DesignThread() {
-  const s = useDesign();
-  const dir = useDir();
-  const candidates = useCandidates();
-  const now = useNow(false);
-  const { chatId, threadId } = useParams();
-  const chat = s.chats.find((c) => c.id === chatId);
-  const messages = s.messages.filter((m) => m.threadId === threadId);
-  if (chat?.kind !== "group" || !threadId || messages.length === 0) return <NotFound what="线程" />;
-  return (
-    <ThreadView
-      chat={chat}
-      messages={messages}
-      dir={dir}
-      now={now}
-      candidates={candidates}
-      onSend={(text) => actions.send(chat.id, text, threadId)}
+      onSend={(text) => actions.send(chat.id, text)}
       onStop={actions.stop}
     />
   );
@@ -393,7 +361,6 @@ export default function DesignApp() {
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
-        <Route path="chats/:chatId/:threadId" element={page(<DesignThread />)} />
         <Route path="machines" element={page(<DesignMachines />)} />
         <Route path="memory" element={page(<DesignMemory />)} />
         <Route path="settings" element={page(<DesignSettings />)} />
