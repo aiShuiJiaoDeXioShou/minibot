@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
-import type { Bot, Machine } from "@/lib/model.ts";
+import type { Bot, Machine } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
 
 const tab =
@@ -25,20 +25,17 @@ export function BotFrame({
 }
 
 /**
- * 顶栏。
- * @param props.running 这个 Bot 此刻有没有任务在执行，决定头像的神态
- * @param props.routineCount 写在「例行任务」后面的数量
+ * 顶栏。头像的神态跟着机器是否在线和 `bot.running`。
+ * @param props.routineCount 写在「例行任务」后面的数量；还不知道有几条时不传，就不写数量
  */
 export function BotHeader({
   bot,
   machine,
-  running,
-  routineCount,
+  routineCount = 0,
 }: {
   bot: Bot;
   machine: Machine;
-  running: boolean;
-  routineCount: number;
+  routineCount?: number;
 }) {
   const paths = usePaths();
   return (
@@ -46,7 +43,7 @@ export function BotHeader({
       <BotAvatar
         id={bot.id}
         size={28}
-        mood={!machine.online ? "offline" : running ? "working" : "idle"}
+        mood={!machine.online ? "offline" : bot.running ? "working" : "idle"}
       />
       <div className="min-w-0">
         <h1 className="truncate text-title">{bot.name}</h1>

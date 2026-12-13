@@ -1,12 +1,15 @@
 /**
  * 设置页：模型（PRD M-3、M-5）、团队的默认时区和加入密钥（R-3、D-5）、成员与邀请（A-1）、外观。
  * 接入模型的弹窗由外层控制（它要和 server 来回传 pi 的提问），这里只交出「要接入哪个 provider」。
+ * 其余的修改（默认模型、时区、退出 provider、生成邀请）交给外层去请求，结果在各自的控件旁原地显示。
+ * 模型、团队、成员三个分组的数据来自不同的接口，各自显示加载中和没取到：一个取不到不影响另外两个。
  */
 import type { ReactNode } from "react";
 import { MemberAvatar } from "@/components/bot-avatar.tsx";
 import { CopyField } from "@/components/copy-field.tsx";
 import { Page } from "@/components/layout.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
+import { WorkingDots } from "@/components/status.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
@@ -18,18 +21,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.tsx";
-import type { Member, Provider } from "@/lib/model.ts";
+import { formatTime } from "@/lib/format.ts";
 import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
+import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
+import type { Member, Provider } from "@minibot/protocol/api";
 
-function Section({
+/**
+ * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。
+ */
+export type Loaded<T> = { data: T } | { error?: string; onRetry?: () => void };
+
+function Section<T>({
   title,
   description,
+  source,
   children,
 }: {
   title: string;
   description?: string;
-  children: ReactNode;
+  source: Loaded<T>;
+  children: (data: T) => ReactNode;
 }) {
   return (
     <Card className="gap-4">
@@ -37,7 +49,20 @@ function Section({
         <CardTitle>{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
       </div>
-      {children}
+      {"data" in source ? (
+        children(source.data)
+      ) : source.error ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FieldHint error>没取到：{source.error}</FieldHint>
+          <Button variant="outline" size="sm" onClick={source.onRetry}>
+            重试
+          </Button>
+        </div>
+      ) : (
+        <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
+          <WorkingDots className="text-brand" /> 正在读取
+        </p>
+      )}
     </Card>
   );
 }
@@ -76,145 +101,273 @@ export function ThemePicker() {
   );
 }
 
-/**
- * @param props.inviteLink 已经生成的邀请链接；没有时显示「生成邀请链接」按钮
- * @param props.onConnect 要接入某个 provider，参数是 provider id；外层打开接入弹窗
- */
-export function SettingsView({
+/** 已经生成的一条邀请：完整的链接和它失效的时间。 */
+export type InviteLink = { link: string; expiresAt: number };
+
+function ProviderRow({
+  provider,
+  onConnect,
+  onDisconnect,
+}: {
+  provider: Provider;
+  onConnect: () => void;
+  onDisconnect: () => Promise<unknown> | void;
+}) {
+  const disconnect = useAction(onDisconnect);
+  return (
+    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-label-lg">
+          {provider.name}
+          {provider.connected && (
+            <Badge variant="success">
+              <i className="size-1.5 rounded-full bg-current" />
+              已接入
+            </Badge>
+          )}
+        </span>
+        <span className="block text-label-sm text-muted-foreground">
+          {provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} ·{" "}
+          {provider.models.length} 个模型
+        </span>
+        {disconnect.error && <FieldHint error>没有退出：{disconnect.error}</FieldHint>}
+      </span>
+      {provider.connected ? (
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={disconnect.pending}
+          onClick={() => void disconnect.run()}
+        >
+          退出
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={onConnect}>
+          接入
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** 「模型」分组的数据。 */
+export type ModelSettings = { providers: readonly Provider[]; defaultModel: string | undefined };
+
+/** 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`。 */
+export type TeamSettings = { timezone: string; timezones: readonly string[]; joinKey: string };
+
+function ModelFields({
   providers,
   defaultModel,
+  onConnect,
+  onDisconnect,
+  onDefaultModel,
+}: ModelSettings & {
+  onConnect: (providerId: string) => void;
+  onDisconnect: (providerId: string) => Promise<unknown> | void;
+  onDefaultModel: (model: string) => Promise<unknown> | void;
+}) {
+  const sorted = providers.toSorted((a, b) => Number(b.connected) - Number(a.connected));
+  const anyConnected = providers.some((p) => p.connected);
+  const setModel = useAction(onDefaultModel);
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="default-model">默认模型</Label>
+        {anyConnected ? (
+          <ModelSelect
+            id="default-model"
+            providers={providers}
+            value={defaultModel}
+            disabled={setModel.pending}
+            onChange={(m) => m && void setModel.run(m)}
+          />
+        ) : (
+          <FieldHint>先在下面接入一个 provider。</FieldHint>
+        )}
+        {setModel.error ? (
+          <FieldHint error>没有改成：{setModel.error}</FieldHint>
+        ) : (
+          <FieldHint>没有单独选模型的 Bot 都用它。</FieldHint>
+        )}
+      </div>
+      {sorted.length === 0 ? (
+        <p className="text-body-sm text-muted-foreground">
+          server 没有列出任何 provider。确认 server 是最新的版本。
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {sorted.map((p) => (
+            <ProviderRow
+              key={p.id}
+              provider={p}
+              onConnect={() => onConnect(p.id)}
+              onDisconnect={() => onDisconnect(p.id)}
+            />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function TeamFields({
   timezone,
   timezones,
   joinKey,
+  onTimezone,
+}: TeamSettings & { onTimezone: (timezone: string) => Promise<unknown> | void }) {
+  const setTimezone = useAction(onTimezone);
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="timezone">默认时区</Label>
+        <Select
+          value={timezone}
+          disabled={setTimezone.pending}
+          onValueChange={(tz) => void setTimezone.run(tz)}
+        >
+          <SelectTrigger id="timezone" className="md:w-80">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {timezones.map((tz) => (
+              <SelectItem key={tz} value={tz}>
+                {tz}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {setTimezone.error ? (
+          <FieldHint error>没有改成：{setTimezone.error}</FieldHint>
+        ) : (
+          <FieldHint>例行任务没写时区时用它。</FieldHint>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-label-md text-muted-foreground">加入密钥</span>
+        <CopyField value={joinKey} />
+        <FieldHint>全团队共用一把。拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
+      </div>
+    </>
+  );
+}
+
+function MemberFields({
   members,
-  inviteLink,
+  invite,
+  now,
+  onInvite,
+}: {
+  members: readonly Member[];
+  invite: InviteLink | undefined;
+  now: number;
+  onInvite: () => Promise<unknown> | void;
+}) {
+  const createInvite = useAction(onInvite);
+  return (
+    <>
+      <ul className="flex flex-col gap-1">
+        {members.map((m) => (
+          <li key={m.id} className="flex items-center gap-3 py-1">
+            <MemberAvatar name={m.name} size={32} />
+            <span className="min-w-0">
+              <span className="block text-label-lg">{m.name}</span>
+              <span className="block text-label-sm text-muted-foreground">{m.email}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {invite && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-label-md text-muted-foreground">邀请链接</span>
+          <CopyField value={invite.link} label="复制链接" />
+          <FieldHint>
+            发给要加入的人，打开后填名字、邮箱和密码就能注册。{formatTime(invite.expiresAt, now)}{" "}
+            前有效，只能用一次；离开这一页后不能再查看，需要时重新生成。
+          </FieldHint>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="outline"
+          disabled={createInvite.pending}
+          onClick={() => void createInvite.run()}
+        >
+          {invite ? "再生成一条" : "生成邀请链接"}
+        </Button>
+        {createInvite.error && <FieldHint error>没有生成：{createInvite.error}</FieldHint>}
+      </div>
+    </>
+  );
+}
+
+/**
+ * 修改类的回调（`onDisconnect`、`onDefaultModel`、`onTimezone`、`onInvite`）返回 Promise 时，等它结束之前对应的控件不可用，
+ * 被拒绝时在控件下面显示它的原因。
+ * @param props.invite 已经生成的邀请；没有时只显示「生成邀请链接」按钮
+ * @param props.now 显示邀请失效时间用的当前时刻
+ * @param props.onConnect 要接入某个 provider，参数是 provider id；外层打开接入弹窗
+ */
+export function SettingsView({
+  models,
+  team,
+  members,
+  invite,
+  now,
   onConnect,
   onDisconnect,
   onDefaultModel,
   onTimezone,
   onInvite,
 }: {
-  providers: readonly Provider[];
-  defaultModel: string | undefined;
-  timezone: string;
-  timezones: readonly string[];
-  joinKey: string;
-  members: readonly Member[];
-  inviteLink: string | undefined;
+  models: Loaded<ModelSettings>;
+  team: Loaded<TeamSettings>;
+  members: Loaded<readonly Member[]>;
+  invite: InviteLink | undefined;
+  now: number;
   onConnect: (providerId: string) => void;
-  onDisconnect: (providerId: string) => void;
-  onDefaultModel: (model: string) => void;
-  onTimezone: (timezone: string) => void;
-  onInvite: () => void;
+  onDisconnect: (providerId: string) => Promise<unknown> | void;
+  onDefaultModel: (model: string) => Promise<unknown> | void;
+  onTimezone: (timezone: string) => Promise<unknown> | void;
+  onInvite: () => Promise<unknown> | void;
 }) {
-  const sorted = providers.toSorted((a, b) => Number(b.connected) - Number(a.connected));
-  const anyConnected = providers.some((p) => p.connected);
   return (
     <Page narrow title="设置">
       <Section
         title="模型"
         description="凭证只保存在 server 上，机器上的 Bot 调用模型时都经 server 转发。"
+        source={models}
       >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="default-model">默认模型</Label>
-          {anyConnected ? (
-            <ModelSelect
-              id="default-model"
-              providers={providers}
-              value={defaultModel}
-              onChange={(m) => m && onDefaultModel(m)}
-            />
-          ) : (
-            <FieldHint>先在下面接入一个 provider。</FieldHint>
-          )}
-          <FieldHint>没有单独选模型的 Bot 都用它。</FieldHint>
-        </div>
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {sorted.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-label-lg">
-                  {p.name}
-                  {p.connected && (
-                    <Badge variant="success">
-                      <i className="size-1.5 rounded-full bg-current" />
-                      已接入
-                    </Badge>
-                  )}
-                </span>
-                <span className="block text-label-sm text-muted-foreground">
-                  {p.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} ·{" "}
-                  {p.models.length} 个模型
-                </span>
-              </span>
-              {p.connected ? (
-                <Button variant="destructive" size="sm" onClick={() => onDisconnect(p.id)}>
-                  退出
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => onConnect(p.id)}>
-                  接入
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="团队">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="timezone">默认时区</Label>
-          <Select value={timezone} onValueChange={onTimezone}>
-            <SelectTrigger id="timezone" className="md:w-80">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {timezones.map((tz) => (
-                <SelectItem key={tz} value={tz}>
-                  {tz}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldHint>例行任务没写时区时用它。</FieldHint>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label-md text-muted-foreground">加入密钥</span>
-          <CopyField value={joinKey} />
-          <FieldHint>全团队共用一把。拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
-        </div>
-      </Section>
-
-      <Section title="成员" description="所有成员权限相同，都可以管理机器、Bot 和团队记忆。">
-        <ul className="flex flex-col gap-1">
-          {members.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 py-1">
-              <MemberAvatar name={m.name} size={32} />
-              <span className="min-w-0">
-                <span className="block text-label-lg">{m.name}</span>
-                <span className="block text-label-sm text-muted-foreground">{m.email}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {inviteLink ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-label-md text-muted-foreground">邀请链接</span>
-            <CopyField value={inviteLink} label="复制链接" />
-            <FieldHint>
-              发给要加入的人，打开后填邮箱和密码就能注册。链接 7 天内有效，只能用一次。
-            </FieldHint>
-          </div>
-        ) : (
-          <Button variant="outline" className="self-start" onClick={onInvite}>
-            生成邀请链接
-          </Button>
+        {(data) => (
+          <ModelFields
+            {...data}
+            onConnect={onConnect}
+            onDisconnect={onDisconnect}
+            onDefaultModel={onDefaultModel}
+          />
         )}
       </Section>
 
-      <Section title="外观" description="只影响这台电脑上的这个浏览器。">
-        <ThemePicker />
+      <Section title="团队" source={team}>
+        {(data) => <TeamFields {...data} onTimezone={onTimezone} />}
       </Section>
+
+      <Section
+        title="成员"
+        description="所有成员权限相同，都可以管理机器、Bot 和团队记忆。"
+        source={members}
+      >
+        {(data) => <MemberFields members={data} invite={invite} now={now} onInvite={onInvite} />}
+      </Section>
+
+      <Card className="gap-4">
+        <div className="space-y-1">
+          <CardTitle>外观</CardTitle>
+          <CardDescription>只影响这台电脑上的这个浏览器。</CardDescription>
+        </div>
+        <ThemePicker />
+      </Card>
     </Page>
   );
 }

@@ -10,20 +10,21 @@ import { BotFrame } from "@/components/bot-header.tsx";
 import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
 import type { MentionCandidate } from "@/components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "@/components/create-dialogs.tsx";
-import { EmptyState, Shell } from "@/components/layout.tsx";
+import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "@/components/layout.tsx";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { Sidebar } from "@/components/sidebar.tsx";
 import { Gallery } from "@/design/gallery.tsx";
 import { actions, useDesign } from "@/design/store.ts";
+import { addMachineCommands } from "@/lib/commands.ts";
 import { PathBaseProvider, paths } from "@/lib/paths.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { BotChatView } from "@/views/bot-chat.tsx";
 import { BotRoutinesView } from "@/views/bot-routines.tsx";
 import { BotSettingsView } from "@/views/bot-settings.tsx";
 import { GroupChatView } from "@/views/group-chat.tsx";
-import { type LastRun, MachinesView } from "@/views/machines.tsx";
+import { MachinesView } from "@/views/machines.tsx";
 import { MemoryView } from "@/views/memory.tsx";
-import { LoginView, SetupView } from "@/views/onboarding.tsx";
+import { EntryCard, LoginView, SetupView } from "@/views/onboarding.tsx";
 import { SettingsView } from "@/views/settings.tsx";
 
 const BASE = "/design";
@@ -44,27 +45,13 @@ function useDir(): ConversationDirectory {
       meId: s.meId,
       bots: new Map(s.bots.map((b) => [b.id, b])),
       members: new Map(s.members.map((m) => [m.id, m])),
-      routines: new Map(s.routines.map((r) => [r.id, r])),
       offline: new Set(
         s.bots
           .filter((b) => !s.machines.find((m) => m.id === b.machineId)?.online)
           .map((b) => b.id),
       ),
     }),
-    [s.meId, s.bots, s.members, s.routines, s.machines],
-  );
-}
-
-function useRunningBots() {
-  const { messages } = useDesign();
-  return useMemo(
-    () =>
-      new Set(
-        messages.flatMap((m) =>
-          m.author.kind === "bot" && m.run?.status === "running" ? [m.author.id] : [],
-        ),
-      ),
-    [messages],
+    [s.meId, s.bots, s.members, s.machines],
   );
 }
 
@@ -81,35 +68,25 @@ function useCandidates(): MentionCandidate[] {
   });
 }
 
-function NotFound({ what }: { what: string }) {
-  return (
-    <EmptyState botId="bot-host-35" mood="sad" title={`找不到这个${what}`}>
-      它可能已经被删除了。
-    </EmptyState>
-  );
-}
-
 function DesignShell({ children }: { children: ReactNode }) {
   const s = useDesign();
-  const running = useRunningBots();
   const now = useNow(false);
   const navigate = useNavigate();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
-  const lastAt = (chatId: string) => s.messages.findLast((m) => m.chatId === chatId)?.createdAt;
   const sidebar = (
     <Sidebar
       bots={s.bots.flatMap((bot) => {
         const machine = s.machines.find((m) => m.id === bot.machineId);
-        return machine
-          ? [{ bot, machine, running: running.has(bot.id), lastAt: lastAt(bot.chatId) }]
-          : [];
+        const lastAt = s.chats.find((c) => c.id === bot.chatId)?.lastMessageAt;
+        return machine ? [{ bot, machine, lastAt }] : [];
       })}
       chats={s.chats.filter((c) => c.kind === "group")}
       me={s.members.find((m) => m.id === s.meId)!}
       now={now}
       onNewBot={() => setNewBot(true)}
       onNewChat={() => setNewChat(true)}
+      onLogout={() => navigate(to.login)}
     />
   );
   return (
@@ -120,7 +97,7 @@ function DesignShell({ children }: { children: ReactNode }) {
         onOpenChange={setNewBot}
         machines={s.machines}
         providers={s.providers}
-        defaultModel={s.defaultModel ?? ""}
+        defaultModel={s.defaultModel}
         takenNames={new Set(s.bots.map((b) => b.name))}
         onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
       />
@@ -136,7 +113,6 @@ function DesignShell({ children }: { children: ReactNode }) {
 function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
   const s = useDesign();
   const dir = useDir();
-  const running = useRunningBots();
   const now = useNow(false);
   const navigate = useNavigate();
   const { botId } = useParams();
@@ -147,17 +123,12 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
   const messages = s.messages.filter((m) => m.chatId === bot.chatId);
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
-    <BotFrame
-      bot={bot}
-      machine={machine}
-      running={running.has(bot.id)}
-      routineCount={routines.length}
-    >
+    <BotFrame bot={bot} machine={machine} routineCount={routines.length}>
       {tab === "chat" && (
         <BotChatView
           bot={bot}
           machine={machine}
-          running={running.has(bot.id)}
+          running={messages.some((m) => m.run?.status === "running")}
           messages={messages}
           dir={dir}
           now={now}
@@ -191,13 +162,14 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
           bot={bot}
           machine={machine}
           providers={s.providers}
-          defaultModel={s.defaultModel ?? ""}
+          defaultModel={s.defaultModel}
           takenNames={new Set(s.bots.filter((b) => b.id !== bot.id).map((b) => b.name))}
           routineCount={routines.length}
+          now={now}
           onSave={(draft) => actions.updateBot(bot.id, draft)}
           onDelete={() => {
             actions.deleteBot(bot.id);
-            navigate(to.home);
+            return navigate(to.home);
           }}
         />
       )}
@@ -231,23 +203,12 @@ function DesignMachines() {
   const now = useNow(false);
   const navigate = useNavigate();
   const [newBotOn, setNewBotOn] = useState<string>();
-  const lastRuns = new Map<string, LastRun>();
-  for (const m of s.messages) {
-    if (m.author.kind !== "bot" || !m.run) continue;
-    const authorId = m.author.id;
-    const machineId = s.bots.find((b) => b.id === authorId)?.machineId;
-    if (machineId) lastRuns.set(machineId, { status: m.run.status, at: m.run.startedAt });
-  }
   return (
     <>
       <MachinesView
         machines={s.machines}
         bots={s.bots}
-        lastRuns={lastRuns}
-        addCommands={{
-          binary: `minibot-runner \\\n  --server ${s.serverUrl} \\\n  --key ${s.joinKey} \\\n  --install-service`,
-          npm: `npm i -g @linghe/minibot\nminibot runner \\\n  --server ${s.serverUrl} \\\n  --key ${s.joinKey} \\\n  --install-service`,
-        }}
+        addCommands={addMachineCommands(s.serverUrl, s.joinKey)}
         now={now}
         onRename={actions.renameMachine}
         onRemove={actions.removeMachine}
@@ -259,7 +220,7 @@ function DesignMachines() {
         machineId={newBotOn}
         machines={s.machines}
         providers={s.providers}
-        defaultModel={s.defaultModel ?? ""}
+        defaultModel={s.defaultModel}
         takenNames={new Set(s.bots.map((b) => b.name))}
         onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
       />
@@ -269,7 +230,7 @@ function DesignMachines() {
 
 function DesignMemory() {
   const { memory } = useDesign();
-  return <MemoryView key={memory} text={memory} onSave={actions.saveMemory} />;
+  return <MemoryView text={memory} onSave={actions.saveMemory} />;
 }
 
 function LoginDialog() {
@@ -279,6 +240,7 @@ function LoginDialog() {
       provider={s.providers.find((p) => p.id === s.login?.providerId)}
       step={s.login?.step}
       onAnswer={actions.answer}
+      onRetry={actions.retryLogin}
       onClose={actions.closeLogin}
     />
   );
@@ -286,16 +248,15 @@ function LoginDialog() {
 
 function DesignSettings() {
   const s = useDesign();
+  const now = useNow(false);
   return (
     <>
       <SettingsView
-        providers={s.providers}
-        defaultModel={s.defaultModel}
-        timezone={s.timezone}
-        timezones={TIMEZONES}
-        joinKey={s.joinKey}
-        members={s.members}
-        inviteLink={s.inviteLink}
+        models={{ data: { providers: s.providers, defaultModel: s.defaultModel } }}
+        team={{ data: { timezone: s.timezone, timezones: TIMEZONES, joinKey: s.joinKey } }}
+        members={{ data: s.members }}
+        invite={s.invite}
+        now={now}
         onConnect={actions.connect}
         onDisconnect={actions.disconnect}
         onDefaultModel={actions.setDefaultModel}
@@ -315,7 +276,7 @@ function DesignSetup() {
     <>
       <SetupView
         step={step}
-        hostBotId="bot-host-35"
+        hostBotId={PLACEHOLDER_BOT_ID}
         providers={s.providers}
         defaultModel={s.defaultModel}
         onCreateAccount={() => setStep(1)}
@@ -331,11 +292,22 @@ function DesignSetup() {
 
 function DesignLogin({ mode }: { mode: "login" | "invite" }) {
   const navigate = useNavigate();
+  const { token } = useParams();
   const [error, setError] = useState<string>();
+  // 邀请失效时的样子：地址里的 token 写 expired。
+  if (mode === "invite" && token === "expired")
+    return (
+      <EntryCard
+        botId={PLACEHOLDER_BOT_ID}
+        mood="sad"
+        title="这条邀请用不了"
+        description="这条邀请已经过期，请让团队里的人重新生成一条"
+      />
+    );
   return (
     <LoginView
       mode={mode}
-      hostBotId="bot-host-35"
+      hostBotId={PLACEHOLDER_BOT_ID}
       error={error}
       onSubmit={(account) =>
         account.password === "wrongpass"
@@ -355,7 +327,7 @@ export default function DesignApp() {
       <Routes>
         <Route path="setup" element={<DesignSetup />} />
         <Route path="login" element={<DesignLogin mode="login" />} />
-        <Route path="invite" element={<DesignLogin mode="invite" />} />
+        <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
         <Route index element={page(<Gallery />)} />
         <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />

@@ -1,7 +1,7 @@
 /**
  * 在网页里接入模型的弹窗（PRD M-5、M-6）。server 把 pi 登录过程中的提问和通知转成一步步的 `LoginStep`，
  * 这里按当前这一步显示：选接入方式、输入 API key、打开授权链接（必要时把跳转后的地址粘贴回来）、显示设备码、等待、完成或出错。
- * 用户的回答通过 `onAnswer` 交回去。关闭弹窗就是取消登录。
+ * 用户的回答通过 `onAnswer` 交回去。关闭弹窗就是取消登录。出错是最后一步，「重试」是重新发起一次接入（`onRetry`）。
  */
 import { type SubmitEvent, useState } from "react";
 import { CopyField } from "@/components/copy-field.tsx";
@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
-import type { LoginStep, Provider } from "@/lib/model.ts";
+import type { LoginStep, Provider } from "@minibot/protocol/api";
 
 function TextAnswer({
   label,
@@ -65,10 +65,12 @@ function TextAnswer({
 function StepBody({
   step,
   onAnswer,
+  onRetry,
   onClose,
 }: {
   step: LoginStep;
   onAnswer: (value: string) => void;
+  onRetry: () => void;
   onClose: () => void;
 }) {
   switch (step.kind) {
@@ -178,7 +180,7 @@ function StepBody({
             <Button variant="outline" onClick={onClose}>
               关闭
             </Button>
-            <Button onClick={() => onAnswer("retry")}>重试</Button>
+            <Button onClick={onRetry}>重试</Button>
           </DialogFooter>
         </div>
       );
@@ -188,18 +190,21 @@ function StepBody({
 /**
  * 接入模型的弹窗。`provider` 为空时关闭。
  * @param props.step 当前这一步，由外层按 server 转来的 pi 提问更新
- * @param props.onAnswer 用户对当前这一步的回答：选的方式（`apiKey` / `oauth`）、填的文字、选的项，或 `retry`
+ * @param props.onAnswer 用户对当前这一步的回答：选的方式（`apiKey` / `oauth`）、填的文字、选的项
+ * @param props.onRetry 出错后点了「重试」
  * @param props.onClose 关闭弹窗；没到「完成」就关闭等于取消登录
  */
 export function ModelLoginDialog({
   provider,
   step,
   onAnswer,
+  onRetry,
   onClose,
 }: {
   provider: Provider | undefined;
   step: LoginStep | undefined;
   onAnswer: (value: string) => void;
+  onRetry: () => void;
   onClose: () => void;
 }) {
   return (
@@ -211,7 +216,7 @@ export function ModelLoginDialog({
             接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在 server 上。
           </DialogDescription>
         </DialogHeader>
-        {step && <StepBody step={step} onAnswer={onAnswer} onClose={onClose} />}
+        {step && <StepBody step={step} onAnswer={onAnswer} onRetry={onRetry} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );

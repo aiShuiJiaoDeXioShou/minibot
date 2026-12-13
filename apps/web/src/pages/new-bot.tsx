@@ -1,0 +1,48 @@
+/**
+ * 新建 Bot 的弹窗接上 server 的那一层：机器、已有的 Bot、可选的模型从缓存取，创建成功后进到新 Bot 的页面。
+ * 侧栏的「+」和机器页的「新建 Bot」共用。
+ */
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import { NewBotDialog } from "@/components/create-dialogs.tsx";
+import { usePaths } from "@/lib/paths.ts";
+import { botsQuery, useCreateBot } from "@/lib/queries/bots.ts";
+import { machinesQuery } from "@/lib/queries/machines.ts";
+import { providersQuery, settingsQuery } from "@/lib/queries/settings.ts";
+
+/**
+ * @param props.machineId 预先选中的机器
+ */
+export function NewBot({
+  open,
+  onOpenChange,
+  machineId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  machineId?: string;
+}) {
+  const paths = usePaths();
+  const navigate = useNavigate();
+  // 这几样没取到时弹窗照样能开：机器为空就选不了、建不了，模型为空就只能用默认模型，创建时 server 会说明原因。
+  const machines = useQuery(machinesQuery);
+  const bots = useQuery(botsQuery);
+  const providers = useQuery(providersQuery);
+  const settings = useQuery(settingsQuery);
+  const createBot = useCreateBot();
+  return (
+    <NewBotDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      machineId={machineId}
+      machines={machines.data ?? []}
+      providers={providers.data ?? []}
+      defaultModel={settings.data?.defaultModel}
+      takenNames={new Set(bots.data?.map((b) => b.name))}
+      onCreate={async ({ model, ...draft }) => {
+        const bot = await createBot.mutateAsync(model ? { ...draft, model } : draft);
+        await navigate(paths.bot(bot.id));
+      }}
+    />
+  );
+}

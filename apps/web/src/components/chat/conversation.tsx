@@ -12,14 +12,13 @@ import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.ts
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { formatTime } from "@/lib/format.ts";
 import { parseBlocks } from "@/lib/markdown.ts";
-import type { Author, Bot, Member, Message, Routine } from "@/lib/model.ts";
+import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
   bots: ReadonlyMap<string, Bot>;
   members: ReadonlyMap<string, Member>;
-  routines: ReadonlyMap<string, Routine>;
   /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */
   offline: ReadonlySet<string>;
 };
@@ -37,7 +36,6 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
   let prev: Message | undefined;
   for (const m of messages) {
     if (m.author.kind === "routine") {
-      const routine = dir.routines.get(m.author.id);
       const bot = dir.bots.get(m.author.botId);
       const via =
         m.author.via === "webhook"
@@ -49,7 +47,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
         kind: "event",
         key: `e-${m.id}`,
         icon: "clock",
-        text: `${bot?.name ?? "Bot"} 的例行任务「${routine?.name ?? "已删除"}」${via} · ${formatTime(m.createdAt, now)}`,
+        text: `${bot?.name ?? "Bot"} 的例行任务「${m.author.name}」${via} · ${formatTime(m.createdAt, now)}`,
       });
     } else if (
       !prev ||

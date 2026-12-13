@@ -9,12 +9,14 @@ import { Icon, type IconName } from "@/components/icon.tsx";
 import { Logo } from "@/components/logo.tsx";
 import { WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { FieldHint } from "@/components/ui/input.tsx";
 import { formatTime } from "@/lib/format.ts";
-import type { Bot, Chat, Machine, Member } from "@/lib/model.ts";
+import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
+import { useAction } from "@/lib/use-action.ts";
 
-/** 侧栏里的一个 Bot。`running` 表示它此刻有任务在执行；`lastAt` 是它最近一次说话的时间。 */
-export type SidebarBot = { bot: Bot; machine: Machine; running: boolean; lastAt?: number };
+/** 侧栏里的一个 Bot 和它所在的机器。`lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有。 */
+export type SidebarBot = { bot: Bot; machine: Machine; lastAt?: number };
 
 const row =
   "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
@@ -46,28 +48,43 @@ function GroupTitle({
   );
 }
 
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="px-2.5 pb-1 text-label-sm text-muted-foreground">{children}</p>;
+}
+
 /**
  * 侧栏。
+ * @param props.bots Bot 列表；`undefined` 表示还没取到（加载中或出错），这时不显示「还没有 Bot」
+ * @param props.chats 群聊列表；`undefined` 的含义同上
+ * @param props.error Bot 和群聊没取到的原因，显示在列表的位置，旁边有「重试」
  * @param props.now 显示最近说话时间用的当前时刻
  * @param props.onNewBot 点了 Bot 标题旁的「+」
  * @param props.onNewChat 点了群聊标题旁的「+」
+ * @param props.onLogout 点了当前成员那一行的「退出登录」。返回的 Promise 被拒绝时在那一行下面显示原因
  */
 export function Sidebar({
   bots,
   chats,
   me,
   now,
+  error,
+  onRetry,
   onNewBot,
   onNewChat,
+  onLogout,
 }: {
-  bots: readonly SidebarBot[];
-  chats: readonly Extract<Chat, { kind: "group" }>[];
+  bots: readonly SidebarBot[] | undefined;
+  chats: readonly Extract<Chat, { kind: "group" }>[] | undefined;
   me: Member;
   now: number;
+  error?: string;
+  onRetry?: () => void;
   onNewBot: () => void;
   onNewChat: () => void;
+  onLogout: () => Promise<unknown> | void;
 }) {
   const paths = usePaths();
+  const logout = useAction(onLogout);
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
     { to: paths.memory, label: "团队记忆", icon: "memory" },
@@ -83,11 +100,20 @@ export function Sidebar({
         <span className="text-title font-semibold">minibot</span>
       </div>
       <GroupTitle title="Bot" action="新建 Bot" onAction={onNewBot} />
-      {bots.map(({ bot, machine, running, lastAt }) => (
+      {error && (
+        <div className="flex items-center gap-2 px-2.5 pb-1 text-label-sm text-destructive">
+          <span className="min-w-0 flex-1">{error}</span>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            重试
+          </Button>
+        </div>
+      )}
+      {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 在一台机器上新建一个。</Hint>}
+      {bots?.map(({ bot, machine, lastAt }) => (
         <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
           <BotAvatar
             id={bot.id}
-            mood={!machine.online ? "offline" : running ? "working" : "idle"}
+            mood={!machine.online ? "offline" : bot.running ? "working" : "idle"}
             presence={machine.online ? "online" : "offline"}
           />
           <span className="min-w-0 flex-1">
@@ -100,16 +126,19 @@ export function Sidebar({
               )}
             </span>
             <span className="flex items-center gap-1.5 text-label-md text-muted-foreground">
-              {running && <WorkingDots className={botTextColor(bot.id)} />}
+              {machine.online && bot.running && <WorkingDots className={botTextColor(bot.id)} />}
               <span className="truncate">
-                {machine.name} · {!machine.online ? "离线" : running ? "执行中" : "在线"}
+                {machine.name} · {!machine.online ? "离线" : bot.running ? "执行中" : "在线"}
               </span>
             </span>
           </span>
         </NavLink>
       ))}
       <GroupTitle title="群聊" action="新建群聊" onAction={onNewChat} />
-      {chats.map((chat) => (
+      {chats?.length === 0 && (
+        <Hint>还没有群聊。点上面的 + 新建一个，在里面 @ 几个 Bot 一起做事。</Hint>
+      )}
+      {chats?.map((chat) => (
         <NavLink key={chat.id} to={paths.chat(chat.id)} className={`${row} h-10 text-body-sm`}>
           <Round>#</Round>
           <span className="truncate">{chat.name}</span>
@@ -124,10 +153,23 @@ export function Sidebar({
             {link.label}
           </NavLink>
         ))}
-        <div className="flex h-10 items-center gap-3 px-2.5 text-body-sm">
+        <div className="flex h-10 items-center gap-3 pr-1 pl-2.5 text-body-sm">
           <MemberAvatar name={me.name} size={30} />
-          {me.name}
+          <span className="min-w-0 flex-1 truncate">{me.name}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={logout.pending}
+            onClick={() => void logout.run()}
+          >
+            退出登录
+          </Button>
         </div>
+        {logout.error && (
+          <FieldHint error className="px-2.5">
+            没有退出：{logout.error}
+          </FieldHint>
+        )}
       </div>
     </nav>
   );

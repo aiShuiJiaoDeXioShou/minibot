@@ -1,30 +1,43 @@
 /** 路由表：全站有哪些页面、地址是什么，只在这一个文件里定义（页面结构见 PRD 4.8 节）。 */
 import { lazy, Suspense } from "react";
-import { createBrowserRouter } from "react-router";
-import { AppShell } from "@/components/app-shell.tsx";
+import { createBrowserRouter, Navigate } from "react-router";
+import { NotFound } from "@/components/layout.tsx";
 import { BotPage } from "@/pages/bot.tsx";
 import { ChatPage } from "@/pages/chat.tsx";
+import { Gate } from "@/pages/gate.tsx";
 import { HomePage } from "@/pages/home.tsx";
+import { InvitePage } from "@/pages/invite.tsx";
 import { MachinesPage } from "@/pages/machines.tsx";
 import { MemoryPage } from "@/pages/memory.tsx";
 import { SettingsPage } from "@/pages/settings.tsx";
+import { SetupPage } from "@/pages/setup.tsx";
 
 // 设计稿的代码和假数据单独打包，打开 /design 时才加载。它下面的地址在 design/app.tsx 里，和正式地址一一对应。
 const DesignApp = lazy(() => import("@/design/app.tsx"));
 
-/** 全站的路由。地址里的 `botId`、`chatId` 是 server 给的 id，不是名称（名称可以改）。 */
+/**
+ * 全站的路由。地址里的 `botId`、`chatId` 是 server 给的 id，不是名称（名称可以改）。
+ * `Gate` 下面的页面都要登录：没登录时 `Gate` 在原地显示登录页。`/setup` 和 `/invite/:token` 不在外框里，自己判断登录状态。
+ */
 export const router = createBrowserRouter([
   {
-    element: <AppShell />,
+    element: <Gate />,
     children: [
       { index: true, element: <HomePage /> },
-      { path: "bots/:botId", element: <BotPage /> },
+      // 没登录时这里显示的是登录页（由 Gate 给）；已经登录的人打开它，直接去首页。
+      { path: "login", element: <Navigate to="/" replace /> },
+      { path: "bots/:botId", element: <BotPage tab="chat" /> },
+      { path: "bots/:botId/routines", element: <BotPage tab="routines" /> },
+      { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "machines", element: <MachinesPage /> },
       { path: "memory", element: <MemoryPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "*", element: <NotFound what="页面" /> },
     ],
   },
+  { path: "setup", element: <SetupPage /> },
+  { path: "invite/:token", element: <InvitePage /> },
   {
     path: "design/*",
     element: (

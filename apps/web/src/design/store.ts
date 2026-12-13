@@ -2,23 +2,62 @@
  * 设计稿的假后端：数据放在内存里，操作直接改它，并模拟 server 和 runner 的行为——
  * Bot 收到消息后一步步执行命令、流式输出文字；停止、插话、机器离线、例行任务、在网页里接入模型。
  * 页面通过 `useDesign()` 读数据、调 `actions` 改数据，刷新页面后恢复成 `fixtures.ts` 的初始数据。
+ * 接口里由 server 算好的字段（Bot 是否在执行、机器上的任务数和最近一次任务、对话最后一条消息的时间），
+ * 这里在每次改动后按消息重新算一遍（`derive`）。
  * 正式页面不用它：那边的数据来自 server。
  */
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "@/design/fixtures.ts";
 import { formatTime } from "@/lib/format.ts";
 import { parseInline } from "@/lib/markdown.ts";
-import type { Author, LoginStep, Message, Part, Routine, RunStatus } from "@/lib/model.ts";
+import type {
+  AuthMethod,
+  Author,
+  LoginStep,
+  Message,
+  Part,
+  Routine,
+  RunStatus,
+} from "@minibot/protocol/api";
 
 /** 接入模型的弹窗当前在接入哪个 provider、走到哪一步。 */
-type LoginState = { providerId: string; step: LoginStep; via?: "apiKey" | "oauth" };
+type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod };
 
 type State = DesignState & { login: LoginState | undefined };
 
-let state: State = { ...seed(), login: undefined };
+/** 按消息算出接口里由 server 给的那几个字段。 */
+function derive(s: State): State {
+  const machineOf = new Map(s.bots.map((b) => [b.id, b.machineId]));
+  const runningBots = new Set<string>();
+  const runningOn = new Map<string, number>();
+  const lastRun = new Map<string, { status: RunStatus; at: number }>();
+  const lastMessageAt = new Map<string, number>();
+  for (const m of s.messages) {
+    lastMessageAt.set(m.chatId, m.createdAt);
+    if (m.author.kind !== "bot" || !m.run) continue;
+    const machineId = machineOf.get(m.author.id);
+    if (!machineId) continue;
+    lastRun.set(machineId, { status: m.run.status, at: m.run.startedAt });
+    if (m.run.status !== "running") continue;
+    runningBots.add(m.author.id);
+    runningOn.set(machineId, (runningOn.get(machineId) ?? 0) + 1);
+  }
+  return {
+    ...s,
+    bots: s.bots.map((b) => ({ ...b, running: runningBots.has(b.id) })),
+    machines: s.machines.map((m) => ({
+      ...m,
+      running: runningOn.get(m.id) ?? 0,
+      lastRun: lastRun.get(m.id),
+    })),
+    chats: s.chats.map((c) => ({ ...c, lastMessageAt: lastMessageAt.get(c.id) })),
+  };
+}
+
+let state: State = derive({ ...seed(), login: undefined });
 const listeners = new Set<() => void>();
 const set = (patch: (s: State) => Partial<State>) => {
-  state = { ...state, ...patch(state) };
+  state = derive({ ...state, ...patch(state) });
   for (const l of listeners) l();
 };
 const subscribe = (l: () => void) => {
@@ -246,7 +285,7 @@ void (() => {
 
 // ---- 接入模型 ----
 
-function loginSteps(providerId: string, via: "apiKey" | "oauth"): LoginStep {
+function loginSteps(providerId: string, via: AuthMethod): LoginStep {
   const p = state.providers.find((x) => x.id === providerId)!;
   if (via === "apiKey")
     return { kind: "prompt", message: `${p.name} 的 API key`, secret: true, placeholder: "sk-…" };
@@ -310,7 +349,7 @@ export const actions = {
     const id = newId("bot");
     const chatId = `c-${id}`;
     set((s) => ({
-      bots: [...s.bots, { id, chatId, ...draft }],
+      bots: [...s.bots, { id, chatId, memory: "", running: false, ...draft }],
       chats: [...s.chats, { id: chatId, kind: "bot", botId: id }],
     }));
     return id;
@@ -355,7 +394,7 @@ export const actions = {
     const fireId = newId("fire");
     post(
       r.chatId,
-      { kind: "routine", id: r.id, botId: r.botId, via: "manual" },
+      { kind: "routine", id: r.id, botId: r.botId, name: r.name, via: "manual" },
       r.instruction,
       fireId,
     );
@@ -393,7 +432,10 @@ export const actions = {
   },
   createInvite() {
     set((s) => ({
-      inviteLink: `${s.serverUrl}/invite/${Math.random().toString(36).slice(2, 12)}`,
+      invite: {
+        link: `${s.serverUrl}/invite/${Math.random().toString(36).slice(2, 12)}`,
+        expiresAt: Date.now() + 7 * 24 * 3600_000,
+      },
     }));
   },
   disconnect(providerId: string) {
@@ -433,8 +475,8 @@ export const actions = {
     const login = state.login;
     if (!login) return;
     const { providerId, step } = login;
-    if (step.kind === "choose" || (step.kind === "error" && value === "retry")) {
-      const via = step.kind === "choose" ? (value as "apiKey" | "oauth") : (login.via ?? "apiKey");
+    if (step.kind === "choose") {
+      const via = value as AuthMethod;
       const next = loginSteps(providerId, via);
       set(() => ({ login: { providerId, via, step: next } }));
       autoFinish(providerId, next);
@@ -453,6 +495,15 @@ export const actions = {
       return;
     }
     void finishLogin(providerId);
+  },
+  /** 出错后重试：用上一次的接入方式重新发起；还没选过方式的回到第一步。 */
+  retryLogin() {
+    const login = state.login;
+    if (!login) return;
+    if (!login.via) return actions.connect(login.providerId);
+    const next = loginSteps(login.providerId, login.via);
+    set(() => ({ login: { ...login, step: next } }));
+    autoFinish(login.providerId, next);
   },
   closeLogin() {
     set(() => ({ login: undefined }));

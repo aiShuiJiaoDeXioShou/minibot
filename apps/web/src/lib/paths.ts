@@ -13,6 +13,9 @@ export const PathBaseProvider = PathBase.Provider;
 export function paths(base: string) {
   return {
     home: base || "/",
+    setup: `${base}/setup`,
+    login: `${base}/login`,
+    invite: (token: string) => `${base}/invite/${token}`,
     bot: (botId: string) => `${base}/bots/${botId}`,
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
     botSettings: (botId: string) => `${base}/bots/${botId}/settings`,

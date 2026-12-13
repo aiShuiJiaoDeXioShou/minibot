@@ -1,5 +1,5 @@
 /**
- * 页面的外框：左侧栏加主区域（窄屏时侧栏收进抽屉），普通页面的标题区，以及空状态。
+ * 页面的外框：左侧栏加主区域（窄屏时侧栏收进抽屉），普通页面的标题区，以及空状态、加载中、没取到、找不到这几种占位。
  * 对话类页面（Bot 页、群聊）自己管理滚动，因为输入框要固定在底部；其余页面用 `Page`，整页滚动。
  */
 import { type ReactNode, useState } from "react";
@@ -7,15 +7,28 @@ import { useLocation } from "react-router";
 import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { Logo } from "@/components/logo.tsx";
+import { WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Sheet, SheetContent } from "@/components/ui/sheet.tsx";
 import { cn } from "@/lib/utils.ts";
 
+/** 没有具体的 Bot 可以画时用的头像 id：登录前的几页，以及没取到、找不到的占位。 */
+export const PLACEHOLDER_BOT_ID = "minibot";
+
 /**
  * 侧栏加主区域。宽屏时侧栏固定在左边；窄于 768px 时收起，顶部出现菜单按钮，点了从左边滑出。
  * 跳到别的页面后抽屉自动收起。
+ * @param props.notice 影响整个页面的提示（和 server 的连接断了），显示在主区域最上面一行
  */
-export function Shell({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) {
+export function Shell({
+  sidebar,
+  notice,
+  children,
+}: {
+  sidebar: ReactNode;
+  notice?: ReactNode;
+  children: ReactNode;
+}) {
   const { pathname } = useLocation();
   // 记下打开抽屉时的地址：地址一变就算关上，不需要另外监听跳转。
   const [openAt, setOpenAt] = useState<string>();
@@ -35,6 +48,14 @@ export function Shell({ sidebar, children }: { sidebar: ReactNode; children: Rea
           <Logo className="size-7" />
           <span className="text-title font-semibold">minibot</span>
         </div>
+        {notice && (
+          <p
+            role="status"
+            className="shrink-0 bg-attention-container px-4 py-1.5 text-center text-label-sm text-attention"
+          >
+            {notice}
+          </p>
+        )}
         <main className="min-h-0 flex-1">{children}</main>
       </div>
       <Sheet
@@ -101,5 +122,53 @@ export function EmptyState({
       <p className="text-title">{title}</p>
       {children && <div className="max-w-sm text-body-sm text-muted-foreground">{children}</div>}
     </div>
+  );
+}
+
+/** 加载中：数据还没取到时占住页面的位置。 */
+export function Loading({ label = "正在读取" }: { label?: string }) {
+  return (
+    <p
+      role="status"
+      className="flex items-center justify-center gap-2 px-6 py-12 text-body-sm text-muted-foreground"
+    >
+      <WorkingDots className="text-brand" />
+      {label}
+    </p>
+  );
+}
+
+/**
+ * 数据没取到：说哪样东西没取到、server 给的原因，以及一个「重试」。
+ * @param props.what 没取到的东西，如「机器列表」
+ * @param props.error 可以直接显示的原因
+ */
+export function LoadError({
+  what,
+  error,
+  onRetry,
+}: {
+  what: string;
+  error: string;
+  onRetry: () => void;
+}) {
+  return (
+    <EmptyState botId={PLACEHOLDER_BOT_ID} mood="sad" title={`${what}没取到`}>
+      {error}
+      <div className="mt-4">
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          重试
+        </Button>
+      </div>
+    </EmptyState>
+  );
+}
+
+/** 地址里的 Bot、群聊或页面不存在。`what` 写在「找不到这个」后面，以英文开头的前面留一个空格（「 Bot」）。 */
+export function NotFound({ what }: { what: string }) {
+  return (
+    <EmptyState botId={PLACEHOLDER_BOT_ID} mood="sad" title={`找不到这个${what}`}>
+      它可能已经被删除了。
+    </EmptyState>
   );
 }

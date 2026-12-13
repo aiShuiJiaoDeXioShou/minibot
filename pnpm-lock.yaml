@@ -286,6 +286,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@minibot/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)

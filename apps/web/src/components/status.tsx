@@ -3,7 +3,7 @@
  * 状态永远是颜色加词，不能只有颜色。
  */
 import { Badge } from "@/components/ui/badge.tsx";
-import type { RunStatus } from "@/lib/model.ts";
+import type { RunStatus } from "@minibot/protocol/api";
 import { cn } from "@/lib/utils.ts";
 
 /** 任务状态对应的词。 */

@@ -1,14 +1,16 @@
 /**
- * 不在侧栏框架里的几页：首次访问的设置向导（PRD D-4）、登录、通过邀请链接注册（A-1）。
- * 都是一张居中的卡片，上面是主机 Bot 的头像。表单的校验在这里做，提交交给外层。
+ * 不在侧栏框架里的几页：首次访问的设置向导（PRD D-4）、登录、通过邀请链接注册（A-1），以及进不去时的说明
+ * （邀请失效、连不上 server）。都是一张居中的卡片，上面是一个 Bot 的头像。表单的校验在这里做，提交交给外层；
+ * 外层请求 server 时把 `pending` 设为真，失败时把原因放进 `error`。
  */
 import { type SubmitEvent, type ReactNode, useState } from "react";
 import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
+import { WorkingDots } from "@/components/status.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
-import type { Provider } from "@/lib/model.ts";
+import type { Provider } from "@minibot/protocol/api";
 import { cn } from "@/lib/utils.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
@@ -16,7 +18,12 @@ export type AccountDraft = { name: string; email: string; password: string };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function CenterCard({
+/**
+ * 居中的一张卡片：头像、标题、一句说明，下面是内容。登录前的每一页都用它；
+ * 也直接用来显示进不去的原因（标题说什么不行，`children` 里放下一步能做的事）。
+ * @param props.botId 决定头像长什么样的 id。登录前还不知道主机 Bot 的 id，外层给一个固定的值
+ */
+export function EntryCard({
   botId,
   mood = "idle",
   title,
@@ -27,7 +34,7 @@ function CenterCard({
   mood?: BotMood;
   title: string;
   description?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
@@ -71,11 +78,13 @@ function AccountForm({
   withName,
   submitText,
   error,
+  pending = false,
   onSubmit,
 }: {
   withName: boolean;
   submitText: string;
   error?: string;
+  pending?: boolean;
   onSubmit: (account: AccountDraft) => void;
 }) {
   const [draft, setDraft] = useState<AccountDraft>({ name: "", email: "", password: "" });
@@ -93,7 +102,7 @@ function AccountForm({
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
     setTried(true);
-    if (Object.values(errors).some(Boolean)) return;
+    if (pending || Object.values(errors).some(Boolean)) return;
     onSubmit({ name: draft.name.trim(), email: draft.email.trim(), password: draft.password });
   };
   const show = (message?: string) => (tried ? message : undefined);
@@ -131,7 +140,7 @@ function AccountForm({
         />
       </Field>
       {error && <p className="text-body-sm text-destructive">{error}</p>}
-      <Button type="submit" className="mt-2 w-full">
+      <Button type="submit" className="mt-2 w-full" disabled={pending}>
         {submitText}
       </Button>
     </form>
@@ -141,20 +150,23 @@ function AccountForm({
 /**
  * 登录页。`invite` 时是通过邀请链接注册。
  * @param props.error server 返回的错误，例如「邮箱或密码不对」
+ * @param props.pending 正在请求 server，这时不能再提交
  */
 export function LoginView({
   mode,
   hostBotId,
   error,
+  pending,
   onSubmit,
 }: {
   mode: "login" | "invite";
   hostBotId: string;
   error?: string;
+  pending?: boolean;
   onSubmit: (account: AccountDraft) => void;
 }) {
   return (
-    <CenterCard
+    <EntryCard
       botId={hostBotId}
       title={mode === "login" ? "登录 minibot" : "加入团队"}
       description={mode === "login" ? undefined : "注册后就能和团队里所有 Bot 对话。"}
@@ -163,6 +175,7 @@ export function LoginView({
         withName={mode === "invite"}
         submitText={mode === "login" ? "登录" : "注册并加入"}
         error={error}
+        pending={pending}
         onSubmit={onSubmit}
       />
       {mode === "login" && (
@@ -170,7 +183,7 @@ export function LoginView({
           没有账号？请已经在团队里的人在「设置」里生成邀请链接。
         </p>
       )}
-    </CenterCard>
+    </EntryCard>
   );
 }
 
@@ -180,6 +193,10 @@ const STEPS = ["创建账号", "接入模型", "选默认模型"] as const;
  * 首次访问的设置向导：创建第一个账号 → 接入一个模型 → 选默认模型 → 进入主机 Bot 的对话。
  * server 上已经有可用的模型时，外层直接从第 3 步开始（PRD D-4）。
  * @param props.step 当前第几步，从 0 开始，由外层在每一步完成后推进
+ * @param props.providers provider 列表；还没取到时是 `undefined`，这时第 2、3 步显示正在读取
+ * @param props.error 当前这一步请求 server 失败的原因
+ * @param props.onRetry 给了就在 `error` 旁边放一个「重试」（第 2、3 步的数据没取到时）
+ * @param props.pending 当前这一步正在请求 server，这时不能再提交
  * @param props.onConnect 要接入某个 provider；外层打开 `ModelLoginDialog`
  */
 export function SetupView({
@@ -187,6 +204,9 @@ export function SetupView({
   hostBotId,
   providers,
   defaultModel,
+  error,
+  onRetry,
+  pending = false,
   onCreateAccount,
   onConnect,
   onNext,
@@ -195,17 +215,35 @@ export function SetupView({
 }: {
   step: 0 | 1 | 2;
   hostBotId: string;
-  providers: readonly Provider[];
+  providers: readonly Provider[] | undefined;
   defaultModel: string | undefined;
+  error?: string;
+  onRetry?: () => void;
+  pending?: boolean;
   onCreateAccount: (account: AccountDraft) => void;
   onConnect: (providerId: string) => void;
   onNext: () => void;
   onDefaultModel: (model: string) => void;
   onFinish: () => void;
 }) {
-  const connected = providers.some((p) => p.connected);
+  const connected = Boolean(providers?.some((p) => p.connected));
+  const loading = (
+    <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
+      <WorkingDots className="text-brand" /> 正在读取可以接入的 provider
+    </p>
+  );
+  const failed = error && (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="min-w-0 flex-1 text-body-sm text-destructive">{error}</p>
+      {onRetry && (
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          重试
+        </Button>
+      )}
+    </div>
+  );
   return (
-    <CenterCard
+    <EntryCard
       botId={hostBotId}
       mood={step === 2 && defaultModel ? "happy" : "idle"}
       title="装好就能用"
@@ -229,15 +267,25 @@ export function SetupView({
           </li>
         ))}
       </ol>
-      {step === 0 && <AccountForm withName submitText="创建账号" onSubmit={onCreateAccount} />}
+      {step === 0 && (
+        <AccountForm
+          withName
+          submitText="创建账号"
+          error={error}
+          pending={pending}
+          onSubmit={onCreateAccount}
+        />
+      )}
       {step === 1 && (
         <div className="flex flex-col gap-3">
           <p className="text-body-sm text-muted-foreground">
             选一个 provider，填 API key 或用账号登录。凭证只保存在 server
             上，以后可以在「设置」里再接入别的。
           </p>
-          <ul className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border">
-            {providers.map((p) => (
+          {!providers && !error && loading}
+          {failed}
+          <ul className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border empty:hidden">
+            {providers?.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <span className="flex-1 text-label-lg">{p.name}</span>
                 {p.connected ? (
@@ -260,20 +308,26 @@ export function SetupView({
       )}
       {step === 2 && (
         <div className="flex flex-col gap-4">
-          <Field id="setup-model" label="默认模型">
-            <ModelSelect
-              id="setup-model"
-              providers={providers}
-              value={defaultModel}
-              onChange={(m) => m && onDefaultModel(m)}
-            />
-          </Field>
+          {providers ? (
+            <Field id="setup-model" label="默认模型">
+              <ModelSelect
+                id="setup-model"
+                providers={providers}
+                value={defaultModel}
+                disabled={pending}
+                onChange={(m) => m && onDefaultModel(m)}
+              />
+            </Field>
+          ) : (
+            !error && loading
+          )}
+          {failed}
           <FieldHint>每个 Bot 都可以单独换模型，不换就用这个。</FieldHint>
-          <Button className="w-full" disabled={!defaultModel} onClick={onFinish}>
+          <Button className="w-full" disabled={!defaultModel || pending} onClick={onFinish}>
             开始使用
           </Button>
         </div>
       )}
-    </CenterCard>
+    </EntryCard>
   );
 }

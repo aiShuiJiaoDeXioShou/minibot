@@ -1,6 +1,6 @@
 /**
  * 机器页（PRD P-3、N-1 ~ N-3、L-4、D-5）：机器列表、选中机器的台账和上面的 Bot、加机器的命令。
- * 选中哪台机器、哪个弹窗开着是本地状态；改名、移除、新建 Bot 交给外层。
+ * 选中哪台机器、哪个弹窗开着是本地状态；改名、移除、新建 Bot 交给外层。改名和移除的结果在各自的弹窗里显示。
  */
 import { type SubmitEvent, useState } from "react";
 import { Link } from "react-router";
@@ -30,21 +30,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
+import type { AddCommands } from "@/lib/commands.ts";
 import { formatTime } from "@/lib/format.ts";
-import type { Bot, Machine, RunStatus } from "@/lib/model.ts";
 import { usePaths } from "@/lib/paths.ts";
+import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
-
-/** 一台机器最近一次任务的状态和时间。 */
-export type LastRun = { status: RunStatus; at: number };
-
-/** 加机器的两种命令（PRD D-5），都已经带上 server 地址和加入密钥。 */
-export type AddCommands = {
-  /** 下载单个可执行文件 minibot-runner，机器上不用装 Node。 */
-  binary: string;
-  /** 已经装了 Node 的机器用 npm 装。 */
-  npm: string;
-};
+import type { Bot, Machine } from "@minibot/protocol/api";
 
 /** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
 function AddMachineDialog({
@@ -88,15 +79,15 @@ function RenameDialog({
   onClose,
 }: {
   machine: Machine;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<unknown> | void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(machine.name);
-  const submit = (e: SubmitEvent) => {
+  const rename = useAction(onRename);
+  const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    onRename(name.trim());
-    onClose();
+    if (!name.trim() || rename.pending) return;
+    if (await rename.run(name.trim())) onClose();
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -117,12 +108,13 @@ function RenameDialog({
               aria-invalid={!name.trim()}
             />
             {!name.trim() && <FieldHint error>名称不能为空</FieldHint>}
+            {rename.error && <FieldHint error>没有改名：{rename.error}</FieldHint>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               取消
             </Button>
-            <Button type="submit" disabled={!name.trim()}>
+            <Button type="submit" disabled={!name.trim() || rename.pending}>
               保存
             </Button>
           </DialogFooter>
@@ -132,15 +124,18 @@ function RenameDialog({
   );
 }
 
+const botMood = (machine: Machine, bot: Bot) =>
+  !machine.online ? "offline" : bot.running ? "working" : "idle";
+
 /**
- * @param props.lastRuns 每台机器最近一次任务，键是机器 id
  * @param props.addCommands 加机器的两种命令
+ * @param props.onRename 给机器改名。返回 Promise 时等它结束才关弹窗，被拒绝时在弹窗里显示它的原因
+ * @param props.onRemove 移除机器，约定同 `onRename`
  * @param props.onNewBot 在某台机器上新建 Bot，参数是机器 id
  */
 export function MachinesView({
   machines,
   bots,
-  lastRuns,
   addCommands,
   now,
   onRename,
@@ -149,11 +144,10 @@ export function MachinesView({
 }: {
   machines: readonly Machine[];
   bots: readonly Bot[];
-  lastRuns: ReadonlyMap<string, LastRun>;
   addCommands: AddCommands;
   now: number;
-  onRename: (machineId: string, name: string) => void;
-  onRemove: (machineId: string) => void;
+  onRename: (machineId: string, name: string) => Promise<unknown> | void;
+  onRemove: (machineId: string) => Promise<unknown> | void;
   onNewBot: (machineId: string) => void;
 }) {
   const paths = usePaths();
@@ -161,6 +155,7 @@ export function MachinesView({
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<Machine>();
   const [removing, setRemoving] = useState<Machine>();
+  const remove = useAction(onRemove);
   const selected = machines.find((m) => m.id === selectedId) ?? machines[0];
   const botsOn = (machineId: string) => bots.filter((b) => b.machineId === machineId);
 
@@ -191,7 +186,7 @@ export function MachinesView({
           </thead>
           <tbody>
             {machines.map((m) => {
-              const last = lastRuns.get(m.id);
+              const last = m.lastRun;
               return (
                 <tr
                   key={m.id}
@@ -219,7 +214,7 @@ export function MachinesView({
                   <td className="px-3 py-2.5">
                     {m.os}
                     <span className="block text-label-sm text-muted-foreground">
-                      runner {m.runnerVersion}
+                      {m.arch} · runner {m.runnerVersion}
                     </span>
                   </td>
                   <td className="px-3 py-2.5">
@@ -231,7 +226,7 @@ export function MachinesView({
                           onClick={(e) => e.stopPropagation()}
                           className="inline-flex items-center gap-1.5 hover:underline"
                         >
-                          <BotAvatar id={b.id} size={20} mood={m.online ? "idle" : "offline"} />
+                          <BotAvatar id={b.id} size={20} mood={botMood(m, b)} />
                           {b.name}
                         </Link>
                       ))}
@@ -247,6 +242,11 @@ export function MachinesView({
                       </span>
                     ) : (
                       <span className="text-muted-foreground">还没有</span>
+                    )}
+                    {m.running > 0 && (
+                      <span className="block text-label-sm text-muted-foreground">
+                        {m.running} 个任务执行中
+                      </span>
                     )}
                   </td>
                   <td className="px-3 py-2.5">
@@ -287,7 +287,13 @@ export function MachinesView({
               机器本地的 <code className="font-mono">~/.minibot/ledger.md</code>，Bot
               装软件或改配置后会更新它。
             </p>
-            <Markdown text={selected.ledger} className="text-body-sm" />
+            {selected.ledger.trim() ? (
+              <Markdown text={selected.ledger} className="text-body-sm" />
+            ) : (
+              <p className="text-body-sm text-muted-foreground">
+                还没有内容。这台机器上的 Bot 第一次执行任务时会写下初稿，之后同步到这里。
+              </p>
+            )}
           </Card>
           <Card>
             <CardHeader>
@@ -315,7 +321,7 @@ export function MachinesView({
                     to={paths.bot(b.id)}
                     className="flex items-center gap-3 rounded-lg p-2 hover:bg-accent"
                   >
-                    <BotAvatar id={b.id} size={36} mood={selected.online ? "idle" : "offline"} />
+                    <BotAvatar id={b.id} size={36} mood={botMood(selected, b)} />
                     <span className="min-w-0">
                       <span className="block text-label-lg">{b.name}</span>
                       <span className="block truncate text-label-sm text-muted-foreground">
@@ -341,7 +347,11 @@ export function MachinesView({
       )}
       <AlertDialog
         open={Boolean(removing)}
-        onOpenChange={(open) => !open && setRemoving(undefined)}
+        onOpenChange={(open) => {
+          if (open) return;
+          setRemoving(undefined);
+          remove.reset();
+        }}
       >
         <AlertDialogContent>
           <AlertDialogTitle>移除「{removing?.name}」？</AlertDialogTitle>
@@ -350,9 +360,17 @@ export function MachinesView({
             Bot、它们的对话和例行任务会一起删除。机器本地的台账、操作日志和工作日志不受影响；runner
             还在运行的话，下次连上时会重新加入。
           </AlertDialogDescription>
+          {remove.error && <FieldHint error>没有移除：{remove.error}</FieldHint>}
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={() => removing && onRemove(removing.id)}>
+            <AlertDialogAction
+              disabled={remove.pending}
+              onClick={async (e) => {
+                // 等移除有了结果再关：失败时原因要显示在这个弹窗里。
+                e.preventDefault();
+                if (removing && (await remove.run(removing.id))) setRemoving(undefined);
+              }}
+            >
               移除
             </AlertDialogAction>
           </AlertDialogFooter>

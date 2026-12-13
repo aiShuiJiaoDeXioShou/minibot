@@ -1,13 +1,43 @@
-/** 首页。现在只显示能不能连上 server；有了 Bot 列表后改成直接进入主机 Bot 的对话（PRD D-4）。 */
+/**
+ * 首页 `/`：直接进主机 Bot 的对话（PRD D-4）。主机上没有 Bot 时进第一个 Bot；一个 Bot 都没有时说明去哪新建。
+ */
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
+import { Link, Navigate } from "react-router";
+import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { errorText } from "@/lib/api.ts";
+import { usePaths } from "@/lib/paths.ts";
+import { botsQuery } from "@/lib/queries/bots.ts";
+import { machinesQuery } from "@/lib/queries/machines.ts";
 
-/** 显示 server 的连接状态。 */
+/** 首页：有 Bot 时跳到该进的那个 Bot，没有时显示空状态。 */
 export function HomePage() {
-  const health = useQuery({ queryKey: ["health"], queryFn: () => api<{ ok: boolean }>("/health") });
+  const paths = usePaths();
+  const bots = useQuery(botsQuery);
+  const machines = useQuery(machinesQuery);
+  if (!bots.data || !machines.data) {
+    const failed = [bots, machines].find((q) => q.isError);
+    return failed ? (
+      <LoadError
+        what="Bot 列表"
+        error={errorText(failed.error)}
+        onRetry={() => void failed.refetch()}
+      />
+    ) : (
+      <Loading />
+    );
+  }
+  const hosts = new Set(machines.data.filter((m) => m.isHost).map((m) => m.id));
+  const target = bots.data.find((b) => hosts.has(b.machineId)) ?? bots.data[0];
+  if (target) return <Navigate to={paths.bot(target.id)} replace />;
   return (
-    <div className="mx-auto max-w-content p-6 text-muted-foreground">
-      {health.isError ? "连不上 server，正在重连…" : health.data?.ok ? "server 在线" : "连接中…"}
-    </div>
+    <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有 Bot">
+      Bot 建在机器上。到「机器」页给一台机器新建一个，就能在这里和它对话。
+      <div className="mt-4">
+        <Button asChild>
+          <Link to={paths.machines}>去机器页</Link>
+        </Button>
+      </div>
+    </EmptyState>
   );
 }

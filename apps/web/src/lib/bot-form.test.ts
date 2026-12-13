@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Bot } from "@minibot/protocol/api";
+import { botPatch, nameTaken } from "./bot-form.ts";
+
+test("nameTaken 不区分大小写，不算首尾空白", () => {
+  const taken = new Set(["Backup", "db-01"]);
+  assert.equal(nameTaken(taken, "backup"), true);
+  assert.equal(nameTaken(taken, " DB-01 "), true);
+  assert.equal(nameTaken(taken, "web-01"), false);
+  assert.equal(nameTaken([], ""), false);
+});
+
+test("botPatch 只带改了的字段，模型改回默认时发 null", () => {
+  const bot: Bot = {
+    id: "b1",
+    name: "备份助手",
+    machineId: "fs",
+    prompt: "负责备份",
+    model: "deepseek/deepseek-v4-flash",
+    chatId: "c1",
+    memory: "",
+    running: false,
+  };
+  const same = { name: bot.name, prompt: bot.prompt, model: bot.model };
+  assert.deepEqual(botPatch(bot, same), {});
+  assert.deepEqual(botPatch(bot, { ...same, name: "备份" }), { name: "备份" });
+  assert.deepEqual(botPatch(bot, { ...same, prompt: "" }), { prompt: "" });
+  assert.deepEqual(botPatch(bot, { ...same, model: undefined }), { model: null });
+  assert.deepEqual(botPatch({ ...bot, model: undefined }, { ...same, model: "openai/gpt-5" }), {
+    model: "openai/gpt-5",
+  });
+});

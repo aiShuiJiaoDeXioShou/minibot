@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
-import type { LoginStep, RunStatus } from "@/lib/model.ts";
+import type { LoginStep, RunStatus } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
 import { ThemePicker } from "@/views/settings.tsx";
 
@@ -131,7 +131,7 @@ export function Gallery() {
     {
       to: paths.botSettings("bot-backup-23"),
       title: "Bot 页 · 设置",
-      note: "名称、职责说明、模型、删除（N-3、N-4）",
+      note: "名称、职责说明、模型、Bot 记忆、删除（N-3、N-4、K-3）",
     },
     {
       to: paths.chat("g-patrol"),
@@ -150,9 +150,10 @@ export function Gallery() {
       title: "设置",
       note: "接入模型、默认模型、时区、加入密钥、成员、外观（M-3、M-5）",
     },
-    { to: "/design/setup", title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
-    { to: "/design/login", title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
-    { to: "/design/invite", title: "通过邀请注册", note: "A-1" },
+    { to: paths.setup, title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
+    { to: paths.login, title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
+    { to: paths.invite("demo"), title: "通过邀请注册", note: "A-1" },
+    { to: paths.invite("expired"), title: "邀请失效", note: "显示 server 给的原因（A-1）" },
   ];
   return (
     <div className="h-full overflow-y-auto">
@@ -405,6 +406,7 @@ export function Gallery() {
             }}
             step={login}
             onAnswer={() => {}}
+            onRetry={() => {}}
             onClose={() => setLogin(undefined)}
           />
         </Section>

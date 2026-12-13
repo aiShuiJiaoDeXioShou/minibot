@@ -6,30 +6,32 @@ import { BotAvatar } from "@/components/bot-avatar.tsx";
 import { ChatPane } from "@/components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "@/components/chat/composer.tsx";
 import { Conversation, type ConversationDirectory } from "@/components/chat/conversation.tsx";
-import type { Chat, Message } from "@/lib/model.ts";
+import type { Chat, Message } from "@minibot/protocol/api";
 
 type GroupChat = Extract<Chat, { kind: "group" }>;
 
 /** 顶栏最多画几个 Bot 的头像，多出来的写成「+2」。 */
 const MAX_AVATARS = 5;
 
-function ChatHeader({
+/**
+ * 群聊的顶栏：`#`、群聊名，右边是在这个群聊里说过话的 Bot 的头像。
+ * @param props.bots 说过话的 Bot，按出现的先后；`offline` 是它所在的机器离线
+ */
+export function GroupChatHeader({
   chat,
-  botIds,
-  dir,
+  bots,
 }: {
   chat: GroupChat;
-  botIds: readonly string[];
-  dir: ConversationDirectory;
+  bots: readonly { id: string; name: string; offline: boolean }[];
 }) {
-  const names = botIds.map((id) => dir.bots.get(id)?.name ?? "已删除的 Bot").join("、");
+  const names = bots.map((b) => b.name).join("、");
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 md:px-5">
       <span className="inline-flex size-7 items-center justify-center rounded-full border bg-card">
         #
       </span>
       <h1 className="min-w-0 flex-1 truncate text-title">{chat.name}</h1>
-      {botIds.length > 0 && (
+      {bots.length > 0 && (
         <div
           role="img"
           aria-label={`在这个群聊里说过话的 Bot：${names}`}
@@ -37,16 +39,11 @@ function ChatHeader({
           className="flex shrink-0 items-center gap-1.5 text-label-sm text-muted-foreground"
         >
           <span className="flex -space-x-1.5">
-            {botIds.slice(0, MAX_AVATARS).map((id) => (
-              <BotAvatar
-                key={id}
-                id={id}
-                size={28}
-                mood={dir.offline.has(id) ? "offline" : "idle"}
-              />
+            {bots.slice(0, MAX_AVATARS).map((b) => (
+              <BotAvatar key={b.id} id={b.id} size={28} mood={b.offline ? "offline" : "idle"} />
             ))}
           </span>
-          {botIds.length > MAX_AVATARS && <span>+{botIds.length - MAX_AVATARS}</span>}
+          {bots.length > MAX_AVATARS && <span>+{bots.length - MAX_AVATARS}</span>}
         </div>
       )}
     </header>
@@ -84,7 +81,14 @@ export function GroupChatView({
   ];
   return (
     <div className="flex h-full flex-col">
-      <ChatHeader chat={chat} botIds={botIds} dir={dir} />
+      <GroupChatHeader
+        chat={chat}
+        bots={botIds.map((id) => ({
+          id,
+          name: dir.bots.get(id)?.name ?? "已删除的 Bot",
+          offline: dir.offline.has(id),
+        }))}
+      />
       <ChatPane
         footer={
           <Composer placeholder="@ 一个 Bot 让它来做" candidates={candidates} onSend={onSend} />

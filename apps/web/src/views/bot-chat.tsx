@@ -8,7 +8,7 @@ import { Composer } from "@/components/chat/composer.tsx";
 import { Conversation, type ConversationDirectory } from "@/components/chat/conversation.tsx";
 import { EmptyState } from "@/components/layout.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import type { Bot, Machine, Message } from "@/lib/model.ts";
+import type { Bot, Machine, Message } from "@minibot/protocol/api";
 
 const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
 

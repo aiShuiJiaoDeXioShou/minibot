@@ -1,5 +1,6 @@
 /**
  * 新建 Bot（PRD N-3）和新建群聊（C-1）的弹窗。只做表单和校验，创建交给外层。
+ * 创建成功后弹窗自己关上；失败时留在原地，在按钮上方显示原因。
  * 弹窗关上后表单清空：内容放在只在打开时才挂载的子组件里。
  */
 import { type SubmitEvent, useState } from "react";
@@ -22,7 +23,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.tsx";
-import type { Machine, Provider } from "@/lib/model.ts";
+import { nameTaken } from "@/lib/bot-form.ts";
+import { useAction } from "@/lib/use-action.ts";
+import type { Machine, Provider } from "@minibot/protocol/api";
 
 /** 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型。 */
 type NewBotDraft = {
@@ -44,11 +47,12 @@ function NewBotForm({
   machines: readonly Machine[];
   machineId?: string;
   providers: readonly Provider[];
-  defaultModel: string;
+  defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
-  onCreate: (draft: NewBotDraft) => void;
+  onCreate: (draft: NewBotDraft) => Promise<unknown> | void;
   onClose: () => void;
 }) {
+  const create = useAction(onCreate);
   const [draft, setDraft] = useState<NewBotDraft>({
     machineId: machineId ?? machines[0]?.id ?? "",
     name: "",
@@ -56,12 +60,11 @@ function NewBotForm({
     model: undefined,
   });
   const name = draft.name.trim();
-  const nameError = takenNames.has(name) ? "这个名称已经被别的 Bot 用了" : undefined;
-  const submit = (e: SubmitEvent) => {
+  const nameError = nameTaken(takenNames, name) ? "这个名称已经被别的 Bot 用了" : undefined;
+  const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name || nameError || !draft.machineId) return;
-    onCreate({ ...draft, name });
-    onClose();
+    if (!name || nameError || !draft.machineId || create.pending) return;
+    if (await create.run({ ...draft, name })) onClose();
   };
   return (
     <form onSubmit={submit} className="grid gap-4">
@@ -119,15 +122,20 @@ function NewBotForm({
           id="new-bot-model"
           providers={providers}
           value={draft.model}
+          withDefault
           defaultModel={defaultModel}
           onChange={(model) => setDraft({ ...draft, model })}
         />
       </div>
+      {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={!name || Boolean(nameError) || !draft.machineId}>
+        <Button
+          type="submit"
+          disabled={!name || Boolean(nameError) || !draft.machineId || create.pending}
+        >
           新建 Bot
         </Button>
       </DialogFooter>
@@ -138,6 +146,8 @@ function NewBotForm({
 /**
  * 新建 Bot 的弹窗。头像在填名字时实时预览；建好后头像由 Bot 的 id 决定，可能和预览不同。
  * @param props.machineId 预先选中的机器（从机器页某一行点进来时）
+ * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
+ * @param props.onCreate 创建。返回 Promise 时等它结束才关弹窗，被拒绝时显示它的原因
  */
 export function NewBotDialog({
   open,
@@ -160,15 +170,15 @@ function NewChatForm({
   onCreate,
   onClose,
 }: {
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<unknown> | void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const submit = (e: SubmitEvent) => {
+  const create = useAction(onCreate);
+  const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    onCreate(name.trim());
-    onClose();
+    if (!name.trim() || create.pending) return;
+    if (await create.run(name.trim())) onClose();
   };
   return (
     <form onSubmit={submit} className="grid gap-4">
@@ -187,11 +197,12 @@ function NewChatForm({
           onChange={(e) => setName(e.target.value)}
         />
       </div>
+      {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={!name.trim()}>
+        <Button type="submit" disabled={!name.trim() || create.pending}>
           新建群聊
         </Button>
       </DialogFooter>
@@ -199,7 +210,7 @@ function NewChatForm({
   );
 }
 
-/** 新建群聊的弹窗。 */
+/** 新建群聊的弹窗。`onCreate` 的约定同 `NewBotDialog`。 */
 export function NewChatDialog({
   open,
   onOpenChange,
@@ -207,7 +218,7 @@ export function NewChatDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<unknown> | void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

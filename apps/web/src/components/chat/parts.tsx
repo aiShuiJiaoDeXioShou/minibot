@@ -8,7 +8,7 @@ import { Icon } from "@/components/icon.tsx";
 import { RUN_STATUS_TEXT, WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { formatDuration } from "@/lib/format.ts";
-import type { Part, Run } from "@/lib/model.ts";
+import type { Part, Run } from "@minibot/protocol/api";
 import { useNow } from "@/lib/use-now.ts";
 import { cn } from "@/lib/utils.ts";
 

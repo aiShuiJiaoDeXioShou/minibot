@@ -12,9 +12,13 @@ import type {
   Provider,
   Routine,
   RunStatus,
-} from "@/lib/model.ts";
+} from "@minibot/protocol/api";
+import type { InviteLink } from "@/views/settings.tsx";
 
-/** 设计稿的全部数据，结构和将来 server 给的一样。 */
+/**
+ * 设计稿的全部数据，每一项的结构和 server 接口给的一样。Bot 的 `running`、机器的 `running` 和 `lastRun`、
+ * 对话的 `lastMessageAt` 这里只给初始值，假后端（`store.ts`）会按消息把它们算对。
+ */
 export type DesignState = {
   meId: string;
   members: Member[];
@@ -29,7 +33,7 @@ export type DesignState = {
   joinKey: string;
   serverUrl: string;
   memory: string;
-  inviteLink: string | undefined;
+  invite: InviteLink | undefined;
 };
 
 const MIN = 60_000;
@@ -67,6 +71,8 @@ const bot = (id: string, name: string, machineId: string, prompt: string, model?
   prompt,
   model,
   chatId: `c-${id}`,
+  memory: "",
+  running: false,
 });
 
 // 例行任务的一次触发：指令和各个 Bot 的回复带同一个触发标记（PRD R-5）。
@@ -116,6 +122,15 @@ const LEDGER_FS = `# file-server
 ## 改动记录
 - 12-14 清理 30 天前的 nginx 日志；新增 \`/etc/cron.weekly/clean-nginx-logs\``;
 
+const BOT_MEMORY = `# 备份
+- 备份脚本是 \`/opt/backup/run.sh\`，日志按天写在 \`/opt/backup/logs\`。
+- 目标是 nas-01 的 \`/backup/share\`，走 rsync；NAS 每周日 03:00 自检，这段时间传得慢是正常的。
+- \`/srv/share/video\` 很大，小李说过可以改成每周备份一次，还没有改。
+
+# 约定
+- 备份失败先重跑一次，再失败才在 # 运维 里说。
+`;
+
 const MEMORY = `# 团队约定
 
 - 工作时间 9:00–18:30。工作时间内重启对外服务前，先在 # 运维 里说一声。
@@ -145,10 +160,12 @@ export function seed(): DesignState {
       isHost: true,
       online: true,
       os: "Ubuntu 24.04",
+      arch: "x64",
       runnerVersion: "0.1.0",
       lastSeenAt: now,
       ledger: "# 主机\n- Ubuntu 24.04，4 核 / 8G\n- minibot server 和 PostgreSQL 16 在这台机器上",
       ledgerSyncedAt: yesterday(17, 40),
+      running: 0,
     },
     {
       id: "fs",
@@ -156,10 +173,12 @@ export function seed(): DesignState {
       isHost: false,
       online: true,
       os: "Ubuntu 24.04",
+      arch: "x64",
       runnerVersion: "0.1.0",
       lastSeenAt: now,
       ledger: LEDGER_FS,
       ledgerSyncedAt: today(10, 6),
+      running: 0,
     },
     {
       id: "db",
@@ -167,11 +186,13 @@ export function seed(): DesignState {
       isHost: false,
       online: true,
       os: "Debian 12",
+      arch: "x64",
       runnerVersion: "0.1.0",
       lastSeenAt: now,
       ledger:
         "# db-01\n- Debian 12，16 核 / 64G，数据盘 1T（`/data`）\n- PostgreSQL 16，数据目录 `/data/pg`",
       ledgerSyncedAt: today(9, 1),
+      running: 0,
     },
     {
       id: "web",
@@ -179,10 +200,12 @@ export function seed(): DesignState {
       isHost: false,
       online: false,
       os: "Ubuntu 22.04",
+      arch: "arm64",
       runnerVersion: "0.1.0",
       lastSeenAt: yesterday(23, 47),
       ledger: "# web-01\n- Ubuntu 22.04，4 核 / 8G\n- 官网和内部 wiki，nginx + node 22",
       ledgerSyncedAt: yesterday(18, 20),
+      running: 0,
     },
     {
       id: "nas",
@@ -190,10 +213,12 @@ export function seed(): DesignState {
       isHost: false,
       online: true,
       os: "Debian 12",
+      arch: "x64",
       runnerVersion: "0.1.0",
       lastSeenAt: now,
       ledger: "# nas-01\n- Debian 12，4 块 8T 硬盘，RAID 5\n- NFS 共享 `/export/backup`",
       ledgerSyncedAt: today(8, 0),
+      running: 0,
     },
     {
       id: "fin",
@@ -201,22 +226,33 @@ export function seed(): DesignState {
       isHost: false,
       online: true,
       os: "Ubuntu 22.04",
+      arch: "x64",
       runnerVersion: "0.1.0",
       lastSeenAt: now,
       ledger: "# 财务电脑\n- Ubuntu 22.04，4 核 / 8G\n- 每天把账套备份到 NAS 的 `/mnt/nas/backup`",
       ledgerSyncedAt: today(9, 2),
+      running: 0,
     },
   ];
   const bots: Bot[] = [
-    bot("bot-host-35", "主机", "host", ""),
+    {
+      ...bot("bot-host-35", "主机", "host", ""),
+      memory:
+        "- minibot 的数据库是本机的 PostgreSQL 16，库名 minibot。\n- 这台机器只跑 minibot，不装别的服务。",
+      memorySyncedAt: yesterday(17, 40),
+    },
     bot("bot-fs-26", "file-server", "fs", ""),
-    bot(
-      "bot-backup-23",
-      "备份助手",
-      "fs",
-      "负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。",
-      "deepseek/deepseek-v4-flash",
-    ),
+    {
+      ...bot(
+        "bot-backup-23",
+        "备份助手",
+        "fs",
+        "负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。",
+        "deepseek/deepseek-v4-flash",
+      ),
+      memory: BOT_MEMORY,
+      memorySyncedAt: today(7, 31),
+    },
     bot("bot-db-4", "db-01", "db", ""),
     bot("bot-web-10", "web-01", "web", ""),
     bot("bot-fin-30", "财务电脑", "fin", "这台机器给财务用，白天尽量不要重启，有改动先问小李。"),
@@ -291,18 +327,16 @@ export function seed(): DesignState {
     at: number,
     via: "schedule" | "webhook",
     body: string,
-  ): Message => ({
-    id: mid(),
-    chatId,
-    author: {
-      kind: "routine",
-      id: routineId,
-      botId: routines.find((r) => r.id === routineId)!.botId,
-      via,
-    },
-    createdAt: at,
-    parts: [text(body)],
-  });
+  ): Message => {
+    const routine = routines.find((r) => r.id === routineId)!;
+    return {
+      id: mid(),
+      chatId,
+      author: { kind: "routine", id: routineId, botId: routine.botId, name: routine.name, via },
+      createdAt: at,
+      parts: [text(body)],
+    };
+  };
 
   const patrol = routines[0]!.instruction;
   const messages: Message[] = [
@@ -574,6 +608,6 @@ export function seed(): DesignState {
     joinKey: "7Q2M-K9XD-4TLP-83WA",
     serverUrl: "http://192.168.1.10:3000",
     memory: MEMORY,
-    inviteLink: undefined,
+    invite: undefined,
   };
 }

@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { formatTime } from "@/lib/format.ts";
-import type { Bot, Routine } from "@/lib/model.ts";
+import type { Bot, Routine } from "@minibot/protocol/api";
 import { cn } from "@/lib/utils.ts";
 
 function scheduleText(routine: Routine, now: number) {
