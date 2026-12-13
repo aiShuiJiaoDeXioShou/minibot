@@ -14,7 +14,7 @@ const LOGGED = new Set(["bash", "write", "edit"]);
  */
 export async function appendOplog(
   botId: string,
-  threadId: string,
+  sessionId: string,
   tool: string,
   args: unknown,
   ok: boolean,
@@ -23,7 +23,7 @@ export async function appendOplog(
   const a = (args ?? {}) as { command?: unknown; path?: unknown };
   const entry = {
     ts: new Date().toISOString(),
-    thread: threadId,
+    session: sessionId,
     tool,
     ...(tool === "bash" ? { command: a.command } : { path: a.path }),
     ok,

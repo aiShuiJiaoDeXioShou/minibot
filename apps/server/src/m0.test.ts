@@ -1,5 +1,5 @@
 // M0 的端到端验证：真实的 runner 进程连上 hub，模型请求经 /api/stream 转发到 pi 的 faux 模型，不需要网络和凭证。
-// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一线程续接、操作日志、Bot 记忆。
+// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、操作日志、Bot 记忆。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -113,10 +113,10 @@ async function until(check: () => boolean, ms = 10_000) {
   }
 }
 
-function start(botId: string, prompt: string, threadId = "t1") {
+function start(botId: string, prompt: string, sessionId = "t1") {
   const machineId = hub.machines()[0].machineId;
   const bot = { id: botId, name: botId, prompt: "" };
-  return hub.startJob({ machineId, threadId, bot, model, memory: "", prompt })!;
+  return hub.startJob({ machineId, sessionId, bot, model, memory: "", prompt })!;
 }
 
 const finished = (id: string) => () => hub.job(id)?.status !== "running";
@@ -151,13 +151,13 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
   );
 });
 
-test("同一线程的下一个任务带着之前的上下文", async () => {
+test("同一会话的下一个任务带着之前的上下文", async () => {
   const id = start("bot-a", "[A2] 还记得吗");
   await until(finished(id));
   assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
   assert.deepEqual(lastText(id), { type: "text", text: "看到 2 条任务" });
 
-  const other = start("bot-a", "[A2] 新线程", "t2");
+  const other = start("bot-a", "[A2] 新会话", "t2");
   await until(finished(other));
   assert.deepEqual(lastText(other), { type: "text", text: "看到 1 条任务" });
 });

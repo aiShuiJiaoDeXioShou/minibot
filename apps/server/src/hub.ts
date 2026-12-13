@@ -31,7 +31,7 @@ export type JobState = {
   id: string;
   machineId: string;
   botId: string;
-  threadId: string;
+  sessionId: string;
   status: "running" | JobStatus;
   error?: string;
   parts: Part[];
@@ -154,7 +154,7 @@ export function createHub(
         id: randomUUID(),
         machineId,
         botId: input.bot.id,
-        threadId: input.threadId,
+        sessionId: input.sessionId,
         status: "running",
         parts: [],
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

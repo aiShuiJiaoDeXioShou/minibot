@@ -44,7 +44,7 @@ function connect(hub: ReturnType<typeof createHub>, msg: unknown = hello) {
 
 const input = {
   machineId: "m1",
-  threadId: "t1",
+  sessionId: "t1",
   bot: { id: "b1", name: "主机", prompt: "" },
   model: { provider: "p", id: "m", contextWindow: 1000 },
   memory: "",

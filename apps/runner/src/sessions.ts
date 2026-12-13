@@ -1,5 +1,5 @@
 /**
- * 会话存盘与上下文压缩。每个「Bot + 线程」一个文件 `bots/<botId>/sessions/<threadId>.jsonl`，
+ * 会话存盘与上下文压缩。每个会话一个文件 `bots/<botId>/sessions/<sessionId>.jsonl`（`sessionId` 由 server 在 `job` 里给），
  * 同时就是这个 Bot 的完整工作日志。
  *
  * 文件里每行一条记录：`{ type: "message", message }` 是一条消息（不含系统消息，系统提示词每次任务重新生成）；
@@ -29,7 +29,7 @@ export type Session = {
 
 // 把摘要包装成一条用户消息，放在保留的消息前面。
 function summaryMessage(summary: string): Msg {
-  const content = `（以下是这个线程里较早对话的摘要，原文在会话文件里）\n\n${summary}`;
+  const content = `（以下是这段对话里较早内容的摘要，原文在会话文件里）\n\n${summary}`;
   return { role: "user", content, timestamp: Date.now() } as Msg;
 }
 
@@ -37,8 +37,8 @@ function summaryMessage(summary: string): Msg {
  * 打开会话文件并读回上下文。文件不存在时是空会话。写坏的行（进程在写入时退出）跳过。
  * 调用方先用 `isSafeId` 检查过两个 id。
  */
-export async function openSession(botId: string, threadId: string): Promise<Session> {
-  const file = join(botDir(botId), "sessions", `${threadId}.jsonl`);
+export async function openSession(botId: string, sessionId: string): Promise<Session> {
+  const file = join(botDir(botId), "sessions", `${sessionId}.jsonl`);
   const text = await readFile(file, "utf8").catch(() => "");
   const rows = text.split("\n").filter(Boolean);
   // 每条消息对象对应的行号，压缩时用来写 firstKept。

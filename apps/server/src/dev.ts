@@ -9,7 +9,7 @@ import { findJobModel, type Models } from "./llm.ts";
 /**
  * 挂载 `/dev/*`：
  * - `GET /dev/machines`：在线的机器
- * - `POST /dev/job`：`{ model: "provider/id", prompt, machineId?, botId?, botName?, threadId?, memory? }`，返回 `{ jobId }`；
+ * - `POST /dev/job`：`{ model: "provider/id", prompt, machineId?, botId?, botName?, sessionId?, memory? }`，返回 `{ jobId }`；
  *   不写 `machineId` 时用第一台在线的机器
  * - `GET /dev/jobs/:id`：任务状态和回复（不含令牌）
  * - `POST /dev/jobs/:id/steer`（`{ text }`）、`POST /dev/jobs/:id/abort`
@@ -31,7 +31,7 @@ export function mountDev(app: Hono, hub: Hub, models: Models) {
       machineId &&
       hub.startJob({
         machineId,
-        threadId: String(body.threadId ?? "dev"),
+        sessionId: String(body.sessionId ?? "dev"),
         bot: {
           id: botId,
           name: String(body.botName ?? botId),

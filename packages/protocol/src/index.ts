@@ -74,12 +74,12 @@ export type JobModel = { provider: string; id: string; contextWindow: number } &
 
 /**
  * 一次任务。`token` 用于 `/api/stream` 鉴权，任务结束后失效；`prompt` 是 server 拼好的用户消息
- * （线程里的新消息加上这次的指令）；`memory` 是团队记忆全文。
+ * （对话里的新消息加上这次的指令）；`sessionId` 决定 runner 接着哪个会话文件：相同的接着同一段上下文；`memory` 是团队记忆全文。
  */
 export type Job = {
   type: "job";
   jobId: string;
-  threadId: string;
+  sessionId: string;
   token: string;
   bot: { id: string; name: string; prompt: string };
   model: JobModel;
@@ -160,7 +160,7 @@ const serverShapes: Record<string, Record<string, Check>> = {
   welcome: { acked: (v) => isObject(v) && Object.values(v).every(count) },
   job: {
     jobId: str,
-    threadId: str,
+    sessionId: str,
     token: str,
     bot: shape({ id: str, name: str, prompt: str }),
     model: shape({ provider: str, id: str, contextWindow: count }),

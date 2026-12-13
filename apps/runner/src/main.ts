@@ -71,7 +71,7 @@ async function runJob(job: Job, state: Running) {
   const ledgerBefore = await readLedger();
   const memoryBefore = await readMemory(job.bot.id);
   await saveBotName(job.bot.id, job.bot.name);
-  const session = await openSession(job.bot.id, job.threadId);
+  const session = await openSession(job.bot.id, job.sessionId);
   if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
   const systemPrompt = buildSystemPrompt({
     machine: values.name,
@@ -90,7 +90,7 @@ async function runJob(job: Job, state: Running) {
     tools,
     prompt: job.prompt,
     onEvent: (event) => emit(job.jobId, { type: "event", event }),
-    onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.threadId, name, args, ok),
+    onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
   });
   for (const text of state.early) state.run.steer(text);
   const result = await state.run.done;
@@ -108,11 +108,11 @@ function startJob(job: Job) {
   if (jobs.has(job.jobId)) return;
   const state: Running = { outbox: [], seq: 0, early: [], aborted: false };
   jobs.set(job.jobId, state);
-  if (!isSafeId(job.bot.id) || !isSafeId(job.threadId))
+  if (!isSafeId(job.bot.id) || !isSafeId(job.sessionId))
     return emit(job.jobId, {
       type: "done",
       status: "failed",
-      error: "Bot 或线程的 id 含有不允许的字符",
+      error: "Bot 或会话的 id 含有不允许的字符",
     });
   // runJob 内部出错（如数据目录不可写）也要报 done，否则 server 上的任务永远是执行中。
   runJob(job, state).catch((error: Error) =>

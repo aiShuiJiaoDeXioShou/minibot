@@ -44,7 +44,7 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
   const job = {
     type: "job",
     jobId: "j1",
-    threadId: "t1",
+    sessionId: "t1",
     token: "x",
     bot: { id: "b1", name: "主机", prompt: "" },
     model: { provider: "deepseek", id: "deepseek-chat", contextWindow: 64000, api: "x" },
