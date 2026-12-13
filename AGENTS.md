@@ -16,6 +16,7 @@
 | `pnpm test`                                      | `node --test`，测试写在被测文件旁边，文件名 `*.test.ts`  |
 | `pnpm icons`                                     | 把全部图标渲染成一页 HTML 并打印路径，画完图标后用来检查 |
 | `pnpm build`                                     | 输出 `apps/cli/dist/`，就是发布到 npm 的内容             |
+| `pnpm build:runner [平台…]`                      | 用 Bun 编译 runner 的可执行文件到 `apps/runner/dist/`    |
 | `pnpm --filter @minibot/server db:generate`      | 改了 `schema.ts` 后重新生成迁移 SQL，和代码一起提交      |
 
 ## 验证
@@ -24,11 +25,12 @@
 
 ## 代码在哪
 
-- `apps/cli`：发布的包 `@linghe/minibot`，只有入口 `minibot server | runner | auth`。
+- `apps/cli`：发布的包 `@linghe/minibot`，只有入口 `minibot server | runner | auth`。版本号要和 `apps/runner` 的一起改，有测试拦着。
 - `apps/server`：HTTP、WebSocket、数据库。只有它连数据库。
 - `apps/runner`：每台机器上的常驻进程。
 - `apps/web`：React 页面，构建结果由 server 托管。
 - `packages/protocol`：runner ↔ server 的消息类型与校验。
+- `packages/service`：把进程注册成 systemd 服务，server 和 runner 共用。
 - `packages/lint-rules`：本仓库自己的 oxlint 规则。
 - `.agents/skills`：给 AI 的技能。`minibot-icons` 是图标的绘制规范，加图标、画图标之前先读。
 
@@ -54,7 +56,7 @@
 ```
 
 - **动作**：`init`、`feat`、`fix`、`docs`、`build`、`style`、`refactor`、`perf`、`test`、`ci`、`chore`、`revert`、`merge`。
-- **模块**：改动所在的包，`cli`、`server`、`runner`、`web`、`protocol`、`lint-rules`。根目录的配置和工具链写 `repo`，文档写 `prd`、`design` 或 `agents`。
+- **模块**：改动所在的包，`cli`、`server`、`runner`、`web`、`protocol`、`service`、`lint-rules`。根目录的配置和工具链写 `repo`，文档写 `prd`、`design` 或 `agents`。
 - **描述**写业务上改了什么，不写改了哪些文件。例：`feat(runner): 连上 server 后发送 hello 并校验协议版本`。
 - 不相关的改动拆成多个提交，分别暂存。
 - 不提交 `.env`、密钥、`dist/`、`node_modules/`。

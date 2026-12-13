@@ -40,6 +40,7 @@
 | 2026-12-14 | 用真实模型跑通了模型转发（opencode-go 的 `deepseek-v4.1-flash`），调试模型从 DeepSeek 官方接口改成它。server 转发时自己给上游带会话标识（pi 的 `sessionId`，由 Bot 和会话的 id 算出），不收 runner 传来的：opencode 没有它会拒绝请求，其他上游用它做提示词缓存。`pnpm dev:server` 读仓库根目录的 `.env` |
 | 2026-12-14 | 补上 M0 缺的 `routine` 工具：协议加 `call` / `result`，runner 加 `routine.ts` 和 `calls.ts`，`hub.ts` 把调用交给外面传进来的处理函数（`createHub` 的回调改成一个选项对象）。断线重连后重发、server 按调用 id 去重、60 秒超时。例行任务的存储和调度还没做。以 MIT 许可证开源，仓库在 GitHub `aiShuiJiaoDeXioShou/minibot` |
 | 2026-12-14 | server 接上 PostgreSQL：启动时检查连接和版本、自动迁移，10 张表（新增 `sessions`），加入密钥存进 `settings` 表。实现账号接口（首个账号、登录登出、邀请注册、成员列表），`/api/*` 默认要登录，出错的响应统一为状态码加 `{ error }`。`packages/protocol/src/api.ts` 定下 v1 全部网页接口和 `/ws` 事件的类型。机器是否在线不落库。测试读根目录的 `.env`，需要数据库的测试各自建临时库 |
+| 2026-12-14 | 发布与安装：`pnpm build:runner` 用 Bun 把 runner 编译成可执行文件 `minibot-runner`（Linux x64、arm64 和 macOS arm64）；`--install-service` 把 server 或 runner 注册成 systemd 的系统服务，共用的代码放在新包 `packages/service`；`minibot auth login / logout` 转给 pi，凭证存在 minibot 自己的数据目录。可执行文件在 macOS 上用真实模型跑通，Linux 和 systemd 上没有实测 |
 
 ## 1. 定位与目标
 
@@ -95,7 +96,7 @@
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码 | P0 |
+| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env` | P0 |
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -224,7 +225,7 @@
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
-仓库结构：**pnpm workspace，源码分成五个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。
+仓库结构：**pnpm workspace，源码分成几个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。
 
 ```text
 package.json              根：脚本和全仓库共用的开发工具
@@ -245,6 +246,8 @@ apps/
       auth.ts             密码哈希与登录会话
       api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法
       testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
+      service.ts          --install-service：server 这个服务的设置
+      auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
       hub.ts              runner 连接、任务下发与事件汇总、任务令牌，以及 Web 推送
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
       dev.ts              M0 临时的开发接口 /dev/*（MINIBOT_DEV=1 时挂载），M1 删除
@@ -264,7 +267,10 @@ apps/
       sessions.ts         会话存盘与续接、上下文压缩
       oplog.ts            操作日志
       ledger.ts           机器台账
-      service.ts          --install-service（systemd）
+      service.ts          --install-service：runner 这个服务的设置
+      bin.ts              可执行文件 minibot-runner 的入口
+      launch.ts           记着是哪种启动方式，命令行参数从哪取
+    build.ts              调用 bun build --compile 编译各平台的可执行文件（pnpm build:runner）
   web/                    @minibot/web（约定见 apps/web/AGENTS.md）
     index.html  vite.config.ts
     src/
@@ -283,17 +289,19 @@ packages/
   protocol/               @minibot/protocol
     src/index.ts          runner ↔ server 的消息类型与校验（6.3 节）
     src/api.ts            网页 ↔ server 的接口约定：资源类型、全部 HTTP 接口、/ws 推送事件（用 `@minibot/protocol/api` 引用，只有类型）
+  service/                @minibot/service
+    src/index.ts          生成 systemd 的 unit 文件和环境变量文件，注册并启动服务；server 和 runner 共用
   lint-rules/             @minibot/lint-rules
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 除 `service.ts` 以外的全部文件；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；`protocol` 的 `api.ts` 已经定下 v1 全部网页接口的类型，其中只有账号这几个接口实现了；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；`protocol` 的 `api.ts` 已经定下 v1 全部网页接口的类型，其中只有账号这几个接口实现了；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
-runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编译，每个平台一个文件，约 85 MB（里面带着 Bun 的运行时）。Bun 只是构建工具和这个可执行文件的运行时：代码不调用 Bun 专有的接口，开发、测试和主机上的 runner 都用 Node。
+runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编译，每个平台一个文件（里面带着 Bun 的运行时）：Linux x64 和 arm64 各约 104 MB，macOS arm64 约 85 MB。Linux 的版本动态链接 glibc，Alpine 这类用 musl 的系统跑不了；x64 用的是不要求 AVX2 的 baseline 版本。可执行文件不读启动目录里的 `.env`。Bun 只是构建工具和这个可执行文件的运行时：代码不调用 Bun 专有的接口，开发、测试和主机上的 runner 都用 Node。
 
-在 macOS 上实测（只加载内核并建 5 个空闲的任务，没有跑真实任务）：Node 加完整的 pi 约 140 MB 内存；Node 加打包后的底层内核 53 MB；Bun 编译的可执行文件 15 MB。
+在 macOS arm64 上实测（连上 server 的完整 runner，真实模型，常驻内存）：Bun 编译的可执行文件刚连上 28 MB，单个任务执行时 32～33 MB，5 个任务并发峰值 42 MB；Node 跑发布包里的 bundle 空闲 72 MB，跑完一个任务后 93 MB；Node 直接跑源码（开发时的主机 runner）空闲 110 MB，5 个并发约 120 MB。
 
 工具链（`pnpm check` 一条命令跑完格式、lint、knip 和类型检查）：
 
@@ -418,7 +426,7 @@ running → succeeded | failed | cancelled
 | server 没有公网地址 | 外部服务（GitHub、云上的监控）调不到 webhook；不在同一个网络里的机器连不上 server | 需要这两样时，把 server 放在有公网地址的机器上；只在办公室里用不受影响 |
 | 模型目录随 pi 的版本固定 | pi 版本固定在 1.9.1，目录就是这个版本自带的；之后新出的模型选不到 | 升级 pi 时更新；急用时在 server 的 `models.json` 里当作自定义 provider 填 |
 | 账号登录的 provider 经转发还没跑过 | 用 API key 的 provider 已经跑通（opencode-go 的 `deepseek-v4.1-flash`：工具调用、同一会话续接、用量统计都正常）。账号登录这类特殊鉴权由 server 上的 pi 处理，经 `/api/stream` 转发是否正常还不知道 | M1 做网页登录时用一个账号登录的 provider 验证 |
-| runner 跑在 Bun 上还没验证 | 只测过加载和空闲时的内存，没跑过真实任务和长时间运行；Linux、arm64 上的表现未知 | 代码只用 Node 的接口，Bun 上有问题时用 Node 运行同一份代码（D-5 的 npm 方式）；M0 在目标平台上实测 |
+| runner 的可执行文件没有在 Linux 上跑过 | macOS arm64 上已经用真实模型跑通：工具调用、同一会话续接、停止、断线重连、5 个任务并发。Linux x64 和 arm64 的两个文件只确认能编译、架构正确，没有运行过；长时间运行也没测过。`--install-service` 只在 macOS 上测过报错的路径，读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过 | 代码只用 Node 的接口，Bun 上有问题时用 Node 运行同一份代码（D-5 的 npm 方式）；交付前在 Linux 两个架构和真实的 systemd 上把这些动作跑一遍 |
 | 工具和上下文压缩是自己写的 | 不如完整的 pi 成熟：长输出的处理、编辑时的容错、压缩后丢信息，都要自己打磨 | 参照 pi 的实现；种子期收集出问题的任务 |
 | 账号登录的跳转到不了 server | 浏览器和 server 不在同一台机器时，要多一步把跳转后的地址粘贴回来 | 网页上给出明确提示；用设备码登录的 provider 和 API key 不受影响；终端命令作为备用 |
 | 团队共用订阅账号 | 账号登录得到的是个人订阅的凭证，经 server 给整个团队的 Bot 用，可能不符合该服务的条款 | 由用户自己判断；API key 方式不受影响 |
@@ -432,4 +440,4 @@ running → succeeded | failed | cancelled
    - 改设计：设备上只放一个很小的原生代理，负责执行命令；模型循环放在 server 或别的机器上。
 2. 例行任务在 Bot 页里允许成员停用、删除、立即触发（当前设计），还是连这些也只能通过 Bot？
 3. 同一种 Bot（比如备份助手）想在多台机器上都有时怎么办？当前设计是在每台机器上各建一个，“一键复制到其他机器”（N-7）排在 P1。另一种做法是建一次、挂到多台机器上，但那样每次找它都得说明是哪一台。v1 按当前设计做，这一条不需要现在决定。
-4. runner 的可执行文件从哪里下载？两种做法：放在公开的发布页上（机器要能访问外网），或者由 server 提供下载（server 那台机器要先存一份各平台的文件，每个约 85 MB）。
+4. runner 的可执行文件从哪里下载？两种做法：放在公开的发布页上（机器要能访问外网），或者由 server 提供下载（server 那台机器要先存一份各平台的文件，每个约 104 MB）。
