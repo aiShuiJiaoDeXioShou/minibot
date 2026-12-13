@@ -19,7 +19,7 @@ import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
 import type { Db } from "../db.ts";
 import type { Events } from "../events.ts";
 import type { Hub } from "../hub.ts";
-import type { Models } from "../llm.ts";
+import { findJobModel, type Models } from "../llm.ts";
 import type { Persist } from "../persist.ts";
 
 /** 接口用到的全部依赖，`createApi` 和 `api/` 下每个资源的函数都收它。 */
@@ -101,6 +101,52 @@ export function text(
   if (value.length < min) throw new HttpError(400, `${label}至少 ${min} 个字符`);
   if (value.length > limits.max) throw new HttpError(400, `${label}不能超过 ${limits.max} 个字符`);
   return value;
+}
+
+/**
+ * 校验一个模型的写法（`provider/id`）并确认 server 上有这个模型。
+ * @param raw 请求体里的原值
+ * @returns 原样的 `provider/id`
+ * @throws 不是字符串、server 上没有这个模型时抛 400
+ */
+export function modelRef(models: Models, raw: unknown): string {
+  if (typeof raw !== "string" || raw.length > 200 || !raw.includes("/"))
+    throw new HttpError(400, "模型要写成 provider/id 的形式");
+  if (!findJobModel(models, raw)) throw new HttpError(400, `server 上没有模型 ${raw}`);
+  return raw;
+}
+
+/**
+ * 数据库拒绝了这次写入时，PostgreSQL 给的错误码（如 `23505` 是违反唯一约束，`23503` 是外键指向的行不存在）。
+ * Drizzle 会把驱动的错误包一层放在 `cause` 里，所以顺着 `cause` 找。
+ * @returns 不是数据库报的错时返回 `undefined`
+ */
+export function pgErrorCode(error: unknown): string | undefined {
+  for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  }
+  return undefined;
+}
+
+/**
+ * server 对外的地址，不带结尾的 `/`：加机器的命令、webhook 链接都用它拼。
+ * 设了 `MINIBOT_URL`（`configured`）就用它；没设时按这次请求推断：有反向代理带来的 `X-Forwarded-Proto`、
+ * `X-Forwarded-Host` 时用它们（经过多层代理时取第一个值），否则是 `http` 加请求的 `Host`。
+ * 推断出来的是「发这次请求的浏览器访问 server 用的地址」：浏览器和 server 在同一台机器上时会是 `localhost`，
+ * 别的机器用不了，这种情况要设 `MINIBOT_URL`。
+ * @param configured `ApiDeps.serverUrl`
+ * @param header 按名字取这次请求的请求头，如 `(name) => c.req.header(name)`
+ */
+export function resolveServerUrl(
+  configured: string | undefined,
+  header: (name: string) => string | undefined,
+): string {
+  if (configured) return configured;
+  const first = (name: string) => header(name)?.split(",")[0]?.trim() || undefined;
+  const proto = first("x-forwarded-proto") === "https" ? "https" : "http";
+  const host = first("x-forwarded-host") ?? first("host") ?? "localhost";
+  return `${proto}://${host}`;
 }
 
 /**

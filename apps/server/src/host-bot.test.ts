@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { Bot, Chat, Machine } from "@minibot/protocol/api";
+import { createApi } from "./api/index.ts";
+import { ensureHostBot } from "./host-bot.ts";
+import { bots, channels, machines, settings } from "./schema.ts";
+import {
+  connectRunner,
+  skipWithoutDatabase,
+  testClient,
+  testDeps,
+  useTestDatabase,
+} from "./testing.ts";
+
+const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
+
+describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("建账号之前不建；建账号之后有一个叫「主机」的 Bot 和它的对话", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(createApi(deps));
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+    assert.deepEqual(await t.db.select().from(bots), []);
+
+    assert.equal((await web.post("/api/setup", boss)).status, 200);
+    const list = (await web.get<Bot[]>("/api/bots")).body;
+    assert.equal(list.length, 1);
+    const [bot] = list;
+    assert.deepEqual(
+      [bot!.name, bot!.machineId, bot!.prompt, bot!.model, bot!.running],
+      ["主机", "m1", "", undefined, false],
+    );
+    const machinesList = (await web.get<Machine[]>("/api/machines")).body;
+    assert.deepEqual(
+      machinesList.map((m) => [m.id, m.name, m.isHost, m.online]),
+      [["m1", "主机", true, true]],
+    );
+    assert.deepEqual((await web.get<Chat[]>("/api/chats")).body, [
+      { id: bot!.chatId, kind: "bot", botId: bot!.id },
+    ]);
+    assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, true);
+  });
+
+  test("删掉之后不会再建：主机重新连上、再检查一次都不会", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(createApi(deps));
+    await web.post("/api/login", boss);
+    const [bot] = (await web.get<Bot[]>("/api/bots")).body;
+    assert.equal((await web.delete(`/api/bots/${bot!.id}`)).status, 200);
+
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+    assert.equal(await ensureHostBot(t.db), false);
+    assert.deepEqual((await web.get("/api/bots")).body, []);
+    assert.deepEqual(await t.db.select().from(channels), []);
+  });
+});
+
+describe("主机 Bot：先建第一个账号，主机 runner 后连上", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("主机连上之前不建；连上之后建好，并通知网页", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(createApi(deps));
+    assert.equal((await web.post("/api/setup", boss)).status, 200);
+    assert.deepEqual((await web.get("/api/bots")).body, []);
+    assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, false);
+
+    // 不是主机的机器连上不算。
+    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    await deps.persist.settled();
+    assert.deepEqual((await web.get("/api/bots")).body, []);
+
+    const published: unknown[] = [];
+    const original = deps.events.publish;
+    deps.events.publish = (event) => {
+      published.push(event);
+      original(event);
+    };
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+    const list = (await web.get<Bot[]>("/api/bots")).body;
+    assert.deepEqual(
+      list.map((b) => [b.name, b.machineId]),
+      [["主机", "m1"]],
+    );
+    assert.deepEqual(published.slice(-2), [
+      { type: "changed", resource: "bots" },
+      { type: "changed", resource: "chats" },
+    ]);
+
+    // 之后主机每次重连都不会再建。
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+    assert.equal((await web.get<Bot[]>("/api/bots")).body.length, 1);
+  });
+});
+
+describe("主机 Bot：同时触发", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("建账号和主机连上同时发生、又同时检查很多次，也只建一个", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(createApi(deps));
+    connectRunner(deps.hub);
+    const [setup] = await Promise.all([web.post("/api/setup", boss), deps.persist.settled()]);
+    assert.equal(setup.status, 200);
+    const results = await Promise.all(Array.from({ length: 8 }, () => ensureHostBot(t.db)));
+    // 建账号和主机连上这两处里有一处已经建好了，后面这 8 次都不该再建。
+    assert.deepEqual(new Set(results), new Set([false]));
+    assert.equal((await t.db.select().from(bots)).length, 1);
+    assert.equal((await t.db.select().from(channels)).length, 1);
+  });
+});
+
+describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("8 次同时检查只有 1 次建了；「主机」这个名字被占时加序号", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(createApi(deps));
+    await web.post("/api/setup", boss);
+    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    await deps.persist.settled();
+    const taken = await web.post("/api/bots", { machineId: "m2", name: "主机", prompt: "" });
+    assert.equal(taken.status, 200);
+
+    // 直接写表来放一台主机，不经过 hub：这样下面 8 次检查之前没有别的地方触发过。
+    await t.db.insert(machines).values({
+      id: "m1",
+      name: "主机",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      isHost: true,
+    });
+    const results = await Promise.all(Array.from({ length: 8 }, () => ensureHostBot(t.db)));
+    assert.deepEqual(results.filter(Boolean), [true]);
+    const list = (await web.get<Bot[]>("/api/bots")).body;
+    assert.deepEqual(
+      list.map((b) => [b.name, b.machineId]),
+      [
+        ["主机", "m2"],
+        ["主机 2", "m1"],
+      ],
+    );
+  });
+});

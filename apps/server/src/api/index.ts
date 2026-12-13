@@ -2,16 +2,21 @@
  * 网页用的 HTTP 接口的总装：鉴权、统一的出错响应，再把 `api/` 下每类资源的路由挂上。
  * 接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
  *
- * 加一类资源：在 `api/` 下新建一个文件，导出一个收 `ApiDeps`、返回 `Hono<ApiEnv>` 的函数（照 `members.ts`），
+ * 加一类资源：在 `api/` 下新建一个文件，导出一个收 `ApiDeps`、返回 `Hono<ApiEnv>` 的函数（照 `chats.ts`），
  * 然后在 `createApi` 里的 `resources` 加一项。新接口默认要登录，不用另外声明。
  */
 import type { ApiError } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { findSession } from "../auth.ts";
+import { botsApi } from "./bots.ts";
+import { chatsApi } from "./chats.ts";
 import { type ApiDeps, type ApiEnv, HttpError, setSessionCookie } from "./http.ts";
 import { invitesApi } from "./invites.ts";
+import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
+import { memoryApi } from "./memory.ts";
 import { sessionApi } from "./session.ts";
+import { settingsApi } from "./settings.ts";
 
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
@@ -53,7 +58,16 @@ export function createApi(deps: ApiDeps) {
     await next();
   });
 
-  const resources = [sessionApi, invitesApi, membersApi];
+  const resources = [
+    sessionApi,
+    invitesApi,
+    membersApi,
+    machinesApi,
+    botsApi,
+    chatsApi,
+    memoryApi,
+    settingsApi,
+  ];
   for (const resource of resources) api.route("/api", resource(deps));
 
   api.all("/api/*", () => {

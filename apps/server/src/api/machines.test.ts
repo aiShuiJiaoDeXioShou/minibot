@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { REJECT_CODE } from "@minibot/protocol";
+import type { Bot, Chat, Machine } from "@minibot/protocol/api";
+import { eq } from "drizzle-orm";
+import { bots, channels, machines, routines, runs } from "../schema.ts";
+import {
+  connectRunner,
+  FakeSocket,
+  skipWithoutDatabase,
+  testClient,
+  testDeps,
+  useTestDatabase,
+} from "../testing.ts";
+import type { ApiDeps } from "./http.ts";
+import { createApi } from "./index.ts";
+
+const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
+
+// 这一组测试按顺序进行，共用一套依赖：主机 m1 和 file-server（m2）在第一个测试里连上，后面接着用。
+describe("机器的接口", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  let deps: ApiDeps;
+  let web: ReturnType<typeof testClient>;
+  let fileServer: FakeSocket;
+  const events: unknown[] = [];
+  const list = async () => (await web.get<Machine[]>("/api/machines")).body;
+  const run = (botId: string, channelId: string, status: "running" | "failed", at: number) =>
+    t.db.insert(runs).values({ botId, channelId, sessionId: "s", status, startedAt: new Date(at) });
+
+  test("没登录都是 401", async () => {
+    deps = await testDeps(t.db);
+    const page = new FakeSocket();
+    deps.events.attach(page.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
+    page.send = (text) => void events.push(JSON.parse(text));
+    web = testClient(createApi(deps));
+    for (const res of [
+      await web.get("/api/machines"),
+      await web.patch("/api/machines/m1", { name: "x" }),
+      await web.delete("/api/machines/m1"),
+    ])
+      assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
+    await web.post("/api/setup", boss);
+    assert.deepEqual(await list(), []);
+  });
+
+  test("列表：主机排第一，在线以 hub 为准，带台账副本", async () => {
+    // 先连上的是 file-server，主机后连上，列表里主机仍然排第一。
+    fileServer = connectRunner(deps.hub, {
+      machineId: "m2",
+      name: "file-server",
+      host: false,
+      os: "linux",
+      arch: "arm64",
+      version: "1.2.3",
+      ledger: "# file-server 的台账",
+    });
+    connectRunner(deps.hub, { machineId: "m3", name: "db-01", host: false }).close();
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+
+    const all = await list();
+    assert.deepEqual(
+      all.map((m) => [m.id, m.name, m.isHost, m.online, m.running]),
+      [
+        ["m1", "主机", true, true, 0],
+        ["m2", "file-server", false, true, 0],
+        ["m3", "db-01", false, false, 0],
+      ],
+    );
+    const { lastSeenAt, ledgerSyncedAt, ...rest } = all[1]!;
+    assert.deepEqual(rest, {
+      id: "m2",
+      name: "file-server",
+      online: true,
+      isHost: false,
+      os: "linux",
+      arch: "arm64",
+      runnerVersion: "1.2.3",
+      ledger: "# file-server 的台账",
+      running: 0,
+    });
+    assert.ok(Math.abs(Date.now() - lastSeenAt) < 60_000);
+    assert.equal(ledgerSyncedAt, lastSeenAt);
+    assert.ok(!("lastRun" in all[1]!));
+  });
+
+  test("running 是 hub 里这台机器上执行中的任务数；lastRun 是最近开始的一次任务", async () => {
+    const created = await web.post<Bot>("/api/bots", {
+      machineId: "m2",
+      name: "备份助手",
+      prompt: "",
+    });
+    const bot = created.body;
+    const offline = (
+      await web.post<Bot>("/api/bots", { machineId: "m3", name: "db-01", prompt: "" })
+    ).body;
+    const job = {
+      machineId: "m2",
+      sessionId: bot.chatId,
+      bot: { id: bot.id, name: bot.name, prompt: "" },
+      model: { provider: "faux", id: "m", contextWindow: 1000 },
+      memory: "",
+      prompt: "hi",
+    };
+    const first = deps.hub.startJob(job)!;
+    deps.hub.startJob({ ...job, sessionId: "另一个对话" });
+    assert.equal((await list())[1]!.running, 2);
+    fileServer.receive({ type: "done", jobId: first, seq: 1, status: "succeeded" });
+    assert.equal((await list())[1]!.running, 1);
+
+    // 任务的落库还没做，这里直接往 runs 表写几行来检查查询。
+    await run(bot.id, bot.chatId, "failed", 1000);
+    await run(bot.id, bot.chatId, "running", 3000);
+    await run(bot.id, bot.chatId, "failed", 2000);
+    await run(offline.id, offline.chatId, "running", 5000);
+    const all = await list();
+    assert.equal(all[0]!.lastRun, undefined);
+    assert.deepEqual(all[1]!.lastRun, { status: "running", at: 3000 });
+    // 机器不在线时，还在执行中的任务显示成失联。
+    assert.deepEqual(all[2]!.lastRun, { status: "lost", at: 5000 });
+  });
+
+  test("改名：校验名称，不存在的机器 404，成功后发 changed", async () => {
+    const cases: [unknown, string][] = [
+      [{}, "请填写名称"],
+      [{ name: "   " }, "请填写名称"],
+      [{ name: "长".repeat(41) }, "名称不能超过 40 个字符"],
+    ];
+    for (const [body, error] of cases) {
+      const res = await web.patch("/api/machines/m2", body);
+      assert.deepEqual([res.status, res.body], [400, { error }]);
+    }
+    const missing = await web.patch("/api/machines/no-such", { name: "x" });
+    assert.deepEqual([missing.status, missing.body], [404, { error: "没有这台机器" }]);
+
+    events.length = 0;
+    const res = await web.patch<Machine>("/api/machines/m2", { name: " 文件服务器 " });
+    assert.equal(res.status, 200);
+    assert.deepEqual([res.body.id, res.body.name, res.body.online], ["m2", "文件服务器", true]);
+    assert.deepEqual(events, [{ type: "changed", resource: "machines" }]);
+    // 主机也可以改名；runner 重连时报的还是原来的名字，不会盖回去。
+    assert.equal((await web.patch("/api/machines/m1", { name: "办公室服务器" })).status, 200);
+    connectRunner(deps.hub);
+    await deps.persist.settled();
+    assert.equal((await list())[0]!.name, "办公室服务器");
+  });
+
+  test("主机不能移除，不存在的机器 404", async () => {
+    const host = await web.delete("/api/machines/m1");
+    assert.deepEqual(
+      [host.status, host.body],
+      [409, { error: "主机是 server 自己这台机器，不能移除" }],
+    );
+    const missing = await web.delete("/api/machines/no-such");
+    assert.deepEqual([missing.status, missing.body], [404, { error: "没有这台机器" }]);
+    assert.equal((await list()).length, 3);
+  });
+
+  test("移除一台还连着的机器：连接被拒绝码断开，Bot、对话、任务、例行任务一起删，之后不会自己再出现", async () => {
+    const [bot] = await t.db.select().from(bots).where(eq(bots.machineId, "m2"));
+    const [chat] = await t.db.select().from(channels).where(eq(channels.botId, bot!.id));
+    await t.db.insert(routines).values({
+      botId: bot!.id,
+      name: "巡检",
+      instruction: "查磁盘",
+      cron: "0 9 * * 1-5",
+      channelId: chat!.id,
+    });
+    const stillRunning = deps.hub.running().find((job) => job.machineId === "m2")!;
+
+    events.length = 0;
+    const res = await web.delete("/api/machines/m2");
+    assert.deepEqual([res.status, res.body], [200, { ok: true }]);
+    assert.equal(fileServer.closed?.code, REJECT_CODE);
+    assert.match(fileServer.closed!.reason, /已经从 minibot 里移除/);
+    assert.ok(!deps.hub.isOnline("m2"));
+    assert.equal(deps.hub.job(stillRunning.id)?.status, "failed");
+    assert.deepEqual(events, [
+      { type: "changed", resource: "machines" },
+      { type: "changed", resource: "bots" },
+      { type: "changed", resource: "chats" },
+    ]);
+
+    await deps.persist.settled();
+    assert.deepEqual(
+      (await list()).map((m) => m.id),
+      ["m1", "m3"],
+    );
+    assert.deepEqual(await t.db.select().from(bots).where(eq(bots.machineId, "m2")), []);
+    assert.deepEqual(await t.db.select().from(routines), []);
+    assert.equal((await t.db.select().from(runs)).length, 1);
+    const chats = (await web.get<Chat[]>("/api/chats")).body;
+    assert.ok(chats.every((c) => c.id !== chat!.id));
+
+    // 有人在那台机器上重新启动 runner：作为一台新机器重新加入，上面没有 Bot。
+    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    await deps.persist.settled();
+    const back = (await list()).find((m) => m.id === "m2")!;
+    assert.deepEqual([back.name, back.online, back.running], ["file-server", true, 0]);
+    assert.deepEqual(await t.db.select().from(bots).where(eq(bots.machineId, "m2")), []);
+  });
+
+  test("移除时这台机器的 hello 还没写完：等它写完再删，不会删掉之后又被写回来", async () => {
+    connectRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
+    await deps.persist.settled();
+    // 重连的 hello 刚排进队列，还没写库，这时移除。
+    const again = connectRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
+    const res = await web.delete("/api/machines/m5");
+    assert.equal(res.status, 200);
+    assert.equal(again.closed?.code, REJECT_CODE);
+    await deps.persist.settled();
+    assert.deepEqual(await t.db.select().from(machines).where(eq(machines.id, "m5")), []);
+  });
+
+  test("移除一台离线、上面没有 Bot 的机器，只发 machines 的 changed", async () => {
+    connectRunner(deps.hub, { machineId: "m6", name: "空机器", host: false }).close();
+    await deps.persist.settled();
+    events.length = 0;
+    assert.equal((await web.delete("/api/machines/m6")).status, 200);
+    assert.deepEqual(events, [{ type: "changed", resource: "machines" }]);
+  });
+});
