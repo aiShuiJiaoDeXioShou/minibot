@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runnerServiceSpec } from "./service.ts";
+import { REJECTED_EXIT_CODE, runnerServiceSpec } from "./service.ts";
 
 const base = {
   serverUrl: "http://10.0.0.2:3000",
@@ -20,6 +20,7 @@ test("可执行文件：拷到固定位置，从那里启动，密钥不在启�
   assert.equal(spec.env.MINIBOT_JOIN_KEY, "k1");
   assert.ok(!spec.exec.includes("k1"));
   assert.equal(spec.keepChildren, true);
+  assert.deepEqual(spec.noRestartExitCodes, [REJECTED_EXIT_CODE]);
 });
 
 test("用 Node 运行：启动命令是 Node 加入口文件，不拷文件", () => {

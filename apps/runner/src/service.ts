@@ -5,6 +5,7 @@
  * - 可执行文件先拷到 `/usr/local/bin/minibot-runner` 再注册：下载的位置（主目录、`/tmp`）可能被清理，
  *   开了 SELinux 的系统也不允许 systemd 执行主目录里的文件。用 `minibot runner` 安装时不拷，直接用当前的 Node 和入口文件。
  * - 加入密钥不写进启动命令（unit 文件和进程列表所有用户都能看到），写进环境变量文件里的 `MINIBOT_JOIN_KEY`。
+ * - 被 server 拒绝后不再重启（`REJECTED_EXIT_CODE`），要等人改好设置后 `systemctl restart minibot-runner`。
  * - 停止或重启服务时只结束 runner 自己：Bot 用 `bash` 在后台启动的进程不会因为 runner 升级、重启而被一起结束。
  */
 import { resolve } from "node:path";
@@ -12,6 +13,12 @@ import { type ServiceSpec, installService, serviceUser } from "@minibot/service"
 import { isExecutable, runnerArgs, runnerCommand } from "./launch.ts";
 
 const INSTALLED = "/usr/local/bin/minibot-runner";
+
+/**
+ * runner 被 server 拒绝（加入密钥或协议版本不对、这台机器已经被移除）时的退出码。重启也连不上，
+ * 所以服务遇到它不再重启；否则被移除的机器会在几秒后自己重新加入。取 sysexits 里表示配置有误的 78。
+ */
+export const REJECTED_EXIT_CODE = 78;
 
 // 安装时由命令行和环境决定的内容。
 type RunnerServiceInput = {
@@ -40,6 +47,7 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
     exec: [...program, "--server", input.serverUrl, ...(input.name ? ["--name", input.name] : [])],
     user: input.user,
     keepChildren: true,
+    noRestartExitCodes: [REJECTED_EXIT_CODE],
     env: {
       MINIBOT_JOIN_KEY: input.key,
       MINIBOT_HOME: input.home ? resolve(input.home) : undefined,

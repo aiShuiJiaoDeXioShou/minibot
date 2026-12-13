@@ -38,6 +38,8 @@ export type ServiceSpec = {
    * `false` 是 systemd 的默认做法：结束这个服务启动的全部进程。
    */
   keepChildren: boolean;
+  /** 进程以这些状态码退出时不再重启；其他情况一律重启。用于「重启也没用」的退出，如被 server 拒绝。 */
+  noRestartExitCodes?: number[];
   /** 要写进环境变量文件的变量。值为空的不写，文件里已有的同名变量保持原样。 */
   env: Record<string, string | undefined>;
   /** 必须有值的变量：变量名对应缺少时给用户看的提示。这次没给、环境变量文件里也没有时，安装失败。 */
@@ -95,6 +97,9 @@ export function renderUnit(spec: ServiceSpec): string {
     // 无论怎么退出都重启。间隔 5 秒时达不到 systemd 默认的启动次数上限（10 秒内 5 次），所以不会被放弃。
     "Restart=always",
     "RestartSec=5",
+    ...(spec.noRestartExitCodes?.length
+      ? [`RestartPreventExitStatus=${spec.noRestartExitCodes.join(" ")}`]
+      : []),
     ...(spec.keepChildren ? ["KillMode=process"] : []),
     "",
     "[Install]",

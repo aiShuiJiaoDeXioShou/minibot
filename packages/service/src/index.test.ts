@@ -51,6 +51,12 @@ test("unit 文件：额外的 After，不留子进程时不写 KillMode", () => 
   assert.doesNotMatch(unit, /KillMode/);
 });
 
+test("unit 文件：指定了不再重启的退出码时写 RestartPreventExitStatus，没指定时不写", () => {
+  assert.doesNotMatch(renderUnit(spec), /RestartPreventExitStatus/);
+  const unit = renderUnit({ ...spec, noRestartExitCodes: [78, 2] });
+  assert.match(unit, /^RestartSec=5\nRestartPreventExitStatus=78 2$/m);
+});
+
 test("启动命令里的特殊字符", () => {
   const unit = renderUnit({
     ...spec,

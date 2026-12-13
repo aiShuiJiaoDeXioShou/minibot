@@ -28,7 +28,7 @@ import { appendOplog } from "./oplog.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { routineTool } from "./routine.ts";
-import { installRunnerService } from "./service.ts";
+import { installRunnerService, REJECTED_EXIT_CODE } from "./service.ts";
 import { openSession } from "./sessions.ts";
 import { tools } from "./tools.ts";
 
@@ -205,7 +205,7 @@ async function connect() {
     ready = false;
     if (e.code === REJECT_CODE) {
       console.error("runner: server 拒绝连接：", e.reason);
-      process.exit(1);
+      process.exit(REJECTED_EXIT_CODE);
     }
     console.error(`runner: 连接断开，${retryMs / 1000} 秒后重连`, e.reason);
     setTimeout(() => void connect(), retryMs);
