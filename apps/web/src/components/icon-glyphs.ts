@@ -8,7 +8,7 @@ export const ICON_ATTRS = {
   viewBox: "0 0 16 16",
   fill: "none",
   stroke: "currentColor",
-  strokeWidth: 1.75,
+  strokeWidth: 1,
   strokeLinecap: "round",
   strokeLinejoin: "round",
 } as const;
@@ -22,55 +22,55 @@ export type Shape =
 /** 图标名到图形的对照表。 */
 export const GLYPHS = {
   terminal: [
-    ["rect", { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2.5 }],
-    ["path", { d: "M4.75 6 6.75 8l-2 2M8.75 10h2.5" }],
+    ["rect", { x: 2.5, y: 3.5, width: 11, height: 9, rx: 2 }],
+    ["path", { d: "M5.25 6.5 6.75 8l-1.5 1.5M8.5 9.5h2.25" }],
   ],
   file: [
     [
       "path",
       {
-        d: "M9.25 1.5H4.75A1.75 1.75 0 0 0 3 3.25v9.5c0 .97.78 1.75 1.75 1.75h6.5c.97 0 1.75-.78 1.75-1.75v-7.5L9.25 1.5ZM6 8.5h4M6 11.25h2.5",
+        d: "M9 2.5H5c-.83 0-1.5.67-1.5 1.5v8c0 .83.67 1.5 1.5 1.5h6c.83 0 1.5-.67 1.5-1.5V6L9 2.5ZM6 8.5h4M6 10.5h2",
       },
     ],
   ],
   clock: [
-    ["circle", { cx: 8, cy: 8, r: 6.25 }],
-    ["path", { d: "M8 4.5V8l2.25 1.5" }],
+    ["circle", { cx: 8, cy: 8, r: 5.5 }],
+    ["path", { d: "M8 5v3l2 1.5" }],
   ],
   machine: [
-    ["rect", { x: 1.75, y: 2, width: 12.5, height: 12, rx: 2.25 }],
-    ["path", { d: "M1.75 8h12.5M4.75 5h.01M4.75 11h.01" }],
+    ["rect", { x: 2.5, y: 2.5, width: 11, height: 8, rx: 1.5 }],
+    ["path", { d: "M5.5 13.5h5M8 10.5v3" }],
   ],
   memory: [
-    ["path", { d: "M3 12.75v-9.5c0-.97.78-1.75 1.75-1.75H13v13H4.75a1.75 1.75 0 0 1 0-3.5H13" }],
-  ],
-  settings: [
-    ["path", { d: "M2 4.75h7M7 11.25h7" }],
-    ["circle", { cx: 11.25, cy: 4.75, r: 2.25 }],
-    ["circle", { cx: 4.75, cy: 11.25, r: 2.25 }],
-  ],
-  send: [["path", { d: "M8 13.25V3M3.75 7 8 2.75 12.25 7" }]],
-  "chevron-right": [["path", { d: "M6 3.5 10.5 8 6 12.5" }]],
-  "chevron-down": [["path", { d: "M3.5 6 8 10.5 12.5 6" }]],
-  plus: [["path", { d: "M8 2.75v10.5M2.75 8h10.5" }]],
-  close: [["path", { d: "m3.5 3.5 9 9M12.5 3.5l-9 9" }]],
-  check: [["path", { d: "M2.75 8.5 6.25 12l7-7.5" }]],
-  copy: [
-    ["rect", { x: 6, y: 6, width: 8.5, height: 8.5, rx: 2 }],
     [
       "path",
       {
-        d: "M3.25 10.5c-.97 0-1.75-.78-1.75-1.75v-5.5c0-.97.78-1.75 1.75-1.75h5.5c.97 0 1.75.78 1.75 1.75",
+        d: "M12.5 9.5V4c0-.83-.67-1.5-1.5-1.5H5c-.83 0-1.5.67-1.5 1.5v8c0 .83.67 1.5 1.5 1.5h4ZM12.5 9.5h-2c-.83 0-1.5.67-1.5 1.5v2.5M6 5.5h4M6 7.5h2",
       },
     ],
+  ],
+  settings: [
+    ["path", { d: "M2.5 5.5h6M7.5 10.5h6" }],
+    ["circle", { cx: 10.5, cy: 5.5, r: 2 }],
+    ["circle", { cx: 5.5, cy: 10.5, r: 2 }],
+  ],
+  send: [["path", { d: "M8 13V3.5M4 7.5l4-4 4 4" }]],
+  "chevron-right": [["path", { d: "M6.5 4l4 4-4 4" }]],
+  "chevron-down": [["path", { d: "M4 6.5l4 4 4-4" }]],
+  plus: [["path", { d: "M8 3v10M3 8h10" }]],
+  close: [["path", { d: "M4 4l8 8M12 4l-8 8" }]],
+  check: [["path", { d: "M3 8.5 6.5 12 13 5" }]],
+  copy: [
+    ["rect", { x: 5.5, y: 5.5, width: 8, height: 8, rx: 1.5 }],
+    ["path", { d: "M3.5 10.5c-.55 0-1-.45-1-1V4c0-.83.67-1.5 1.5-1.5h5.5c.55 0 1 .45 1 1" }],
   ],
   trash: [
     [
       "path",
       {
-        d: "M2.5 4.75h11M6.5 1.75h3M3.75 4.75v7.75c0 .97.78 1.75 1.75 1.75h5c.97 0 1.75-.78 1.75-1.75V4.75",
+        d: "M3 4.5h10M6.5 2.5h3M4.5 4.5V12c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5V4.5",
       },
     ],
   ],
-  menu: [["path", { d: "M2.5 4h11M2.5 8h11M2.5 12h11" }]],
+  menu: [["path", { d: "M3 4.5h10M3 8h10M3 11.5h10" }]],
 } satisfies Record<string, Shape[]>;

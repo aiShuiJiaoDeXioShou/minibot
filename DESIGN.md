@@ -385,7 +385,7 @@ minibot 是给微小企业用的机器运维助手：侧栏是一列 Bot，点�
 间距以 4px 为基数，只用 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32。
 
 - **整体**：左边固定 `sidebar-width` 的侧栏（`sidebar` 底色），右边是主区域（`background`），中间一条 1px 的 `outline`。
-- **侧栏**从上到下：产品名；Bot 列表（每行 60px：40px 头像、名称、第二行「所在机器 · 状态」）；「群聊」分组（每行 40px）；底部是机器、团队记忆、设置和当前成员（每行 40px，图标放在一个 30px 的白色圆里）。行内左右 10px，行与行之间 2px。
+- **侧栏**从上到下：产品名；Bot 列表（每行 60px：40px 头像、名称、第二行「所在机器 · 状态」）；「群聊」分组（每行 40px）；底部是机器、团队记忆、设置和当前成员（每行 40px，图标放在一个 30px、不带描边的白色圆里）。行内左右 10px，行与行之间 2px。
 - **对话页**：顶栏高 56px，下面一条 1px 的线。左边是 24px 头像、名称、一行灰字「住在 file-server · Ubuntu 24.04」；右边是「对话 / 例行任务 / 设置」的分段控件。群聊的顶栏左边是 `#`、群聊名，打开线程时后面接「› 线程标题」。
 - **消息区**：内容居中，最宽 `content-max`。同一方连续发的气泡之间 `bubble-gap`（6px），换一方说话时 `turn-gap`（20px）。Bot 的气泡最宽 86%，我的气泡最宽 76%。输入框固定在底部，离底边 16px。
 - **机器、团队记忆、设置**：内容居中，最宽 `page-max`，左右留 `gutter`。
@@ -418,7 +418,7 @@ minibot 是给微小企业用的机器运维助手：侧栏是一列 Bot，点�
 
 Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「头像」一条），成员的头像是灰色圆形加名字的第一个字。一个有眼睛、一个有字，所以不靠颜色也分得出是人还是 Bot。
 
-图标：自己画，不用第三方图标库。16×16 的画布，只按 16px 显示，`stroke="currentColor"`，线宽 1.75，圆头圆角，全部是线条。图形在 `apps/web/src/components/icon-glyphs.ts`，画法见 `.agents/skills/minibot-icons/SKILL.md`。不用 emoji 和 Unicode 符号（▸ ■ ⏱）当图标。
+图标：自己画，不用第三方图标库。16×16 的画布，只按 16px 显示，`stroke="currentColor"`，线宽 1（取 DeepSeek Harness 图标规范的 Regular 档），图形画在 2 到 14 之间、实际约 12px，圆头圆角，全部是线条。图形在 `apps/web/src/components/icon-glyphs.ts`，画法见 `.agents/skills/minibot-icons/SKILL.md`。不用 emoji 和 Unicode 符号（▸ ■ ⏱）当图标。
 
 ## Logo
 

@@ -21,7 +21,7 @@ const row =
 
 function Round({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex size-7.5 shrink-0 items-center justify-center rounded-full border bg-card text-foreground">
+    <span className="inline-flex size-7.5 shrink-0 items-center justify-center rounded-full bg-card text-foreground">
       {children}
     </span>
   );
