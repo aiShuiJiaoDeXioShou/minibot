@@ -8,7 +8,7 @@
 
 | 命令                                             | 作用                                                     |
 | ------------------------------------------------ | -------------------------------------------------------- |
-| `pnpm dev:server`                                | 启动 server（端口 `PORT`，默认 3000）                    |
+| `pnpm dev:server`                                | 启动 server（端口 `PORT`，默认 3000），读根目录的 `.env` |
 | `pnpm dev:runner --server http://localhost:3000` | 启动 runner                                              |
 | `pnpm dev:web`                                   | 启动 Vite，`/api` 和 `/ws` 代理到 3000                   |
 | `pnpm check`                                     | 格式、lint、knip、类型检查                               |

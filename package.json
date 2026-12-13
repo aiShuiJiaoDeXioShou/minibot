@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev:server": "node --watch apps/cli/src/cli.ts server",
+    "dev:server": "node --env-file-if-exists=.env --watch apps/cli/src/cli.ts server",
     "dev:runner": "node --watch apps/cli/src/cli.ts runner",
     "dev:web": "pnpm --filter @minibot/web dev",
     "check": "oxfmt --check && oxlint --deny-warnings && knip --treat-config-hints-as-errors && pnpm typecheck",
