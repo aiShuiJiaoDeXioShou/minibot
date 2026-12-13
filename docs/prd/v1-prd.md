@@ -42,6 +42,7 @@
 | 2026-12-14 | server 接上 PostgreSQL：启动时检查连接和版本、自动迁移，10 张表（新增 `sessions`），加入密钥存进 `settings` 表。实现账号接口（首个账号、登录登出、邀请注册、成员列表），`/api/*` 默认要登录，出错的响应统一为状态码加 `{ error }`。`packages/protocol/src/api.ts` 定下 v1 全部网页接口和 `/ws` 事件的类型。机器是否在线不落库。测试读根目录的 `.env`，需要数据库的测试各自建临时库 |
 | 2026-12-14 | 发布与安装：`pnpm build:runner` 用 Bun 把 runner 编译成可执行文件 `minibot-runner`（Linux x64、arm64 和 macOS arm64）；`--install-service` 把 server 或 runner 注册成 systemd 的系统服务，共用的代码放在新包 `packages/service`；`minibot auth login / logout` 转给 pi，凭证存在 minibot 自己的数据目录。可执行文件在 macOS 上用真实模型跑通，Linux 和 systemd 上没有实测 |
 | 2026-12-14 | server 实现机器、Bot、对话列表、团队记忆、设置的接口；机器上线下线、台账和 Bot 记忆副本落库；建好推给网页的 `/ws`（登录的 cookie 鉴权，登出时断开）；首次初始化时自动建主机 Bot；新环境变量 `MINIBOT_URL`。主机换机器 id 时新的接替旧的；移除在线的机器会让它的 runner 退出 |
+| 2026-12-14 | 网页接上接口：类型全部改用 `@minibot/protocol/api`，`lib/api.ts` 按接口的键带类型，加了查询层和 `/ws` 客户端（断线重连后把数据重新取一遍）；新地址 `/setup`、`/login`、`/invite/:token`、`/bots/:id/routines`、`/bots/:id/settings`；侧栏底部加了「退出登录」；修复 runner 被 server 拒绝后装成服务会不停重启的问题（改用专门的退出码） |
 
 ## 1. 定位与目标
 
@@ -282,14 +283,16 @@ apps/
       main.tsx            入口：请求缓存和路由
       routes.tsx          路由表，地址只在这里定义
       index.css           设计 token，取值来自 DESIGN.md
-      pages/              一个页面一个文件：取数据、处理跳转
+      pages/              一个页面一个文件：取数据、处理跳转；gate.tsx 按登录状态分流，shell.tsx 是外框和侧栏
       views/              每个页面的界面，只接收数据和回调；pages/ 和 design/ 共用
       design/             设计稿（地址 /design）：假数据、模拟 Bot 执行的假后端、组件一览
       components/         共用组件；components/ui/ 放从 shadcn/ui 拷进来的组件，components/chat/ 放对话的零件
       components/bot-avatar.tsx  Bot 头像：六种身体加眼睛，神态随状态变化
       components/icon.tsx        图标组件，全站只有这里写 <svg>
       components/icon-glyphs.ts  全部图标的图形
-      lib/api.ts          唯一发 HTTP 请求的地方
+      lib/api.ts          唯一发 HTTP 请求的地方，接口用 protocol 里 Api 的键指定
+      lib/keys.ts  lib/queries/   查询键；每类资源的查询和修改
+      lib/socket.ts  events.ts  live.ts   /ws：会重连的连接、事件怎么改缓存、接到请求缓存上
 packages/
   protocol/               @minibot/protocol
     src/index.ts          runner ↔ server 的消息类型与校验（6.3 节）
@@ -300,7 +303,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务、模型 provider 这几组；`web` 的外框和各页的空壳，还没有切到 `api.ts` 的类型。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务、模型 provider 这几组；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 

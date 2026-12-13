@@ -76,7 +76,7 @@
 - **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
 - **测试之间共用数据。** 需要数据库的测试用 `apps/server/src/testing.ts` 的 `useTestDatabase()`，每个测试文件一个临时库；同一个文件里的测试共用这个库，数据不会自动清掉，断言不要依赖表是空的。
 - **新建的包缺 `version` 字段。** workspace 里的每个包都要有 `version`，否则 `pnpm pack` 失败。
-- **验证时起的进程没有结束，或者动了别人的进程。** 不要用 `pnpm dev:*` 做验证，它带 `--watch`，不会退出。直接跑 `PORT=3917 node apps/cli/src/cli.ts server &`，记下 PID，验证完按 PID 结束。不占用 3000 端口，不用 `pkill -f` 按名字结束进程。
+- **验证时起的进程没有结束，或者动了别人的进程。** 不要用 `pnpm dev:*` 做验证，它带 `--watch`，不会退出。直接跑 `PORT=3917 node apps/cli/src/cli.ts server &`，记下 PID，验证完按 PID 结束。不占用 3000 端口，不用 `pkill -f` 按名字结束进程。要看网页时，Vite 用 `MINIBOT_SERVER=http://localhost:3917` 指向验证用的 server；验证用的数据库单独建一个，不用开发库。
 - **整篇重写文档。** PRD 和 DESIGN.md 会被多个会话同时修改：改之前重新读一遍，只替换要改的那几处。
 - **代码变了，文档没跟上。** 仓库结构、依赖、命令有变化时，同步改 PRD 6.1 节，并在 PRD 的变更记录里加一行。
 
