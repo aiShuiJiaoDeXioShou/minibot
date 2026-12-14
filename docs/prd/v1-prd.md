@@ -43,6 +43,7 @@
 | 2026-12-14 | 发布与安装：`pnpm build:runner` 用 Bun 把 runner 编译成可执行文件 `minibot-runner`（Linux x64、arm64 和 macOS arm64）；`--install-service` 把 server 或 runner 注册成 systemd 的系统服务，共用的代码放在新包 `packages/service`；`minibot auth login / logout` 转给 pi，凭证存在 minibot 自己的数据目录。可执行文件在 macOS 上用真实模型跑通，Linux 和 systemd 上没有实测 |
 | 2026-12-14 | server 实现机器、Bot、对话列表、团队记忆、设置的接口；机器上线下线、台账和 Bot 记忆副本落库；建好推给网页的 `/ws`（登录的 cookie 鉴权，登出时断开）；首次初始化时自动建主机 Bot；新环境变量 `MINIBOT_URL`。主机换机器 id 时新的接替旧的；移除在线的机器会让它的 runner 退出 |
 | 2026-12-14 | 网页接上接口：类型全部改用 `@minibot/protocol/api`，`lib/api.ts` 按接口的键带类型，加了查询层和 `/ws` 客户端（断线重连后把数据重新取一遍）；新地址 `/setup`、`/login`、`/invite/:token`、`/bots/:id/routines`、`/bots/:id/settings`；侧栏底部加了「退出登录」；修复 runner 被 server 拒绝后装成服务会不停重启的问题（改用专门的退出码） |
+| 2026-12-15 | server 实现模型接入：列出 pi 的 provider 和各自是否已接入，把 pi 的登录过程经 `/ws` 转到发起接入的那个登录会话的网页上，退出；默认模型和 Bot 的模型只能选已接入的 provider 的模型；主机 runner 不再继承数据库地址、模型凭证和 `--env-file`。API key 的接入用真实的 key 走通，账号登录只验证到去浏览器授权那一步 |
 
 ## 1. 定位与目标
 
@@ -188,11 +189,11 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| M-1 | 模型的登录和凭证只在 server 上，直接用 pi 的那一套，支持账号登录（订阅）和 API key；pi 支持的环境变量和 `models.json`（自定义接口、自建网关、本地模型）同样有效。凭证存在 server 机器的 `~/.minibot/pi`，不与这台机器上已有的 pi 配置混用 | P0 |
+| M-1 | 模型的登录和凭证只在 server 上，直接用 pi 的那一套，支持账号登录（订阅）和 API key；pi 支持的环境变量和 `models.json`（自定义接口、自建网关、本地模型）同样有效。凭证存在 server 机器的 `~/.minibot/pi`，不与这台机器上已有的 pi 配置混用。一个 provider 算「已接入」有三种来源：网页或 `minibot auth` 登录存下的凭证、server 那台机器环境变量里的 key、`models.json` 里自定义的 provider；存下的凭证优先于环境变量 | P0 |
 | M-2 | 模型转发：机器上的 Bot 需要调用模型时，runner 把请求发给 server，server 用 pi 调用上游模型，把流式结果转回 runner。机器上没有任何模型凭证，也不需要能访问模型接口 | P0 |
-| M-3 | pi 支持的 provider 和模型都能用。Web 的设置里从 server 上已经配好凭证的模型里选默认模型；每个 Bot 可以单独选（N-4） | P0 |
+| M-3 | pi 支持的 provider 和模型都能用。Web 的设置里从 server 上已经配好凭证的模型里选默认模型；每个 Bot 可以单独选（N-4）。默认模型和 Bot 的模型都只能选已接入的 provider 的模型 | P0 |
 | M-4 | 每个 Bot 是转发处的一个独立账号：请求带上 Bot 的标识，server 按 Bot 记录每次请求的 token 用量 | P0 |
-| M-5 | **在网页里接入模型**：设置页列出 pi 支持的 provider 和各自是否已接入，可以接入、退出。接入时选 API key 或账号登录，server 调用 pi 的登录流程，把过程中的提问和通知显示在网页上：输入框（文本、密钥）、选项、要打开的授权链接、设备码。任何成员都可以操作 | P0 |
+| M-5 | **在网页里接入模型**：设置页列出 pi 支持的 provider 和各自是否已接入，可以接入、退出。接入时选 API key 或账号登录，server 调用 pi 的登录流程，把过程中的提问和通知显示在网页上：输入框（文本、密钥）、选项、要打开的授权链接、设备码。任何成员都可以操作。规则：一次接入 15 分钟没走完就以超时结束；同一个 provider 同时发起两次时，新的取代旧的；发起接入的那个登录会话的网页全部断开（关网页、断网、登出）时这次接入结束，要重新发起。API key 存下之前没法验证是否有效（pi 没有提供办法），填错的 key 要到 Bot 第一次调用模型时才会报错。退出只删 server 上存的凭证：靠环境变量或 `models.json` 接入的不能在网页里退出，会说明要改哪里；退出时默认模型是它的模型就清空，选了它的模型的 Bot 不改，重新接入后照旧能用。只能靠环境变量或云厂商凭证文件接入的 provider（如 Amazon Bedrock）不能在网页里接入。登录过程中的提示文字是 pi 的英文原文 | P0 |
 | M-6 | 授权后跳回 `localhost` 的账号登录：浏览器和 server 不在同一台机器时跳转到不了 server，网页提示把跳转后的地址粘贴回来完成登录（pi 本身支持这种方式）。用设备码登录的 provider 不需要这一步 | P0 |
 | M-7 | 终端命令 `minibot auth login <provider>` / `minibot auth logout <provider>`，等同于 pi 的 `pi auth`，作为网页登录的备用 | P0 |
 
@@ -255,6 +256,7 @@ apps/
       events.ts           推给网页的事件：发给所有在线的网页或只发给一个登录会话；校验并分发网页发来的消息
       persist.ts          runner 报上来的事落库：机器上线下线、台账副本、Bot 记忆副本
       host-bot.ts         首次初始化时建主机 Bot，只建一次
+      host-runner.ts      主机 runner 的启动参数和环境变量：去掉数据库地址、模型凭证和 --env-file
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
       dev.ts              M0 临时的开发接口 /dev/*（MINIBOT_DEV=1 时挂载），M1 删除
       runs.ts             解析 @、创建任务、派发
@@ -303,7 +305,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务、模型 provider 这几组；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务这几组；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
@@ -433,11 +435,12 @@ running → succeeded | failed | cancelled
 | webhook 被高频调用 | 每次调用都开始一个任务，消耗 token，任务大量并发 | v1 不限流，由调用方控制频率；Bot 页里显示上次触发时间和累计次数 |
 | server 没有公网地址 | 外部服务（GitHub、云上的监控）调不到 webhook；不在同一个网络里的机器连不上 server | 需要这两样时，把 server 放在有公网地址的机器上；只在办公室里用不受影响 |
 | 模型目录随 pi 的版本固定 | pi 版本固定在 1.9.1，目录就是这个版本自带的；之后新出的模型选不到 | 升级 pi 时更新；急用时在 server 的 `models.json` 里当作自定义 provider 填 |
-| 账号登录的 provider 经转发还没跑过 | 用 API key 的 provider 已经跑通（opencode-go 的 `deepseek-v4.1-flash`：工具调用、同一会话续接、用量统计都正常）。账号登录这类特殊鉴权由 server 上的 pi 处理，经 `/api/stream` 转发是否正常还不知道 | M1 做网页登录时用一个账号登录的 provider 验证 |
+| 账号登录没有走到底 | 用 API key 的 provider 已经跑通（opencode-go 的 `deepseek-v4.1-flash`）：网页里接入、存下凭证、用它调用模型、退出都验证过。账号登录只验证到「去浏览器授权」那一步（openai-codex 的浏览器方式和设备码方式、anthropic 的两种方式，给出的链接、设备码、要粘贴回来的内容都对），授权之后拿回令牌、存凭证、令牌刷新，以及用它经 `/api/stream` 转发，都没有验证；其余支持账号登录的 provider 没有试过 | 需要一个能用账号登录的 provider 才能验证；API key 方式不受影响 |
 | runner 的可执行文件没有在 Linux 上跑过 | macOS arm64 上已经用真实模型跑通：工具调用、同一会话续接、停止、断线重连、5 个任务并发。Linux x64 和 arm64 的两个文件只确认能编译、架构正确，没有运行过；长时间运行也没测过。`--install-service` 只在 macOS 上测过报错的路径，读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过 | 代码只用 Node 的接口，Bun 上有问题时用 Node 运行同一份代码（D-5 的 npm 方式）；交付前在 Linux 两个架构和真实的 systemd 上把这些动作跑一遍 |
 | 工具和上下文压缩是自己写的 | 不如完整的 pi 成熟：长输出的处理、编辑时的容错、压缩后丢信息，都要自己打磨 | 参照 pi 的实现；种子期收集出问题的任务 |
 | 账号登录的跳转到不了 server | 浏览器和 server 不在同一台机器时，要多一步把跳转后的地址粘贴回来 | 网页上给出明确提示；用设备码登录的 provider 和 API key 不受影响；终端命令作为备用 |
 | 团队共用订阅账号 | 账号登录得到的是个人订阅的凭证，经 server 给整个团队的 Bot 用，可能不符合该服务的条款 | 由用户自己判断；API key 方式不受影响 |
+| 主机上的 Bot 读得到 server 的凭证 | 主机 runner 的环境里已经不带数据库地址和模型的 key，但主机上的 Bot 和 server 是同一个系统用户，`<数据目录>/pi/auth.json`、server 进程的环境、`.env` 文件，Bot 执行的命令都读得到。「机器上没有任何模型凭证」对主机这一台不成立 | v1 的前提是所有成员都被信任；要隔离就让 server 和主机 runner 用不同的系统用户运行，v1 不做 |
 | pi 的接口变动快 | 升级时 runner 和 server 要改 | 固定版本；与 pi 的接触面集中在两个文件（`apps/runner/src/pi.ts`、`apps/server/src/llm.ts`） |
 | 需要自己安装 PostgreSQL | 部署门槛高于一条命令 | 文档说明如何安装和建库；server 启动时自检，连不上时提示怎么做 |
 
