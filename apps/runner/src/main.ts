@@ -77,6 +77,8 @@ type Running = {
   aborted: boolean;
 };
 const jobs = new Map<string, Running>();
+// 进程收到了终止信号，正在退出。这时被停掉的任务不是成员点的「停止」，上报成失败并写明原因。
+let exiting = false;
 let ws: WebSocket | undefined;
 let ready = false;
 let retryMs = 1000;
@@ -127,7 +129,10 @@ async function runJob(job: Job, state: Running) {
     onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
   });
   for (const text of state.early) state.run.steer(text);
-  const result = await state.run.done;
+  const finished = await state.run.done;
+  const result = exiting
+    ? { status: "failed" as const, error: "runner 被结束，任务中断" }
+    : finished;
   const ledger = await readLedger();
   const memory = await readMemory(job.bot.id);
   emit(job.jobId, {
@@ -212,5 +217,17 @@ async function connect() {
     retryMs = Math.min(retryMs * 2, 30_000);
   });
 }
+
+// 收到终止信号时先停掉执行中的任务。bash 工具启动的命令各自成一个进程组，不会随 runner 退出而结束：
+// 不停掉的话，正在执行的命令会留在机器上，输出没有人读，任务在 server 那边也已经算失败了。
+// 已经返回的命令留在后台的进程不受影响。
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => {
+    exiting = true;
+    for (const job of jobs.values()) job.run?.abort();
+    // 结束进程组的信号在上面已经发出。留一点时间让它生效、让任务的结束状态发给 server 再退出；
+    // 没来得及发出去也不要紧，runner 再连上时 server 会把它不再报告的任务标成失败。
+    setTimeout(() => process.exit(0), 500);
+  });
 
 await connect();
