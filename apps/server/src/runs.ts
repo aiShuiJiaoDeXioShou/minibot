@@ -26,7 +26,7 @@ import { and, desc, eq, inArray, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { type Hub, type JobState, type PartChange, storable } from "./hub.ts";
-import { findJobModel, type Models } from "./llm.ts";
+import { findJobModel, modelProblem, type Models } from "./llm.ts";
 import {
   buildPrompt,
   findMentions,
@@ -35,6 +35,7 @@ import {
   replyText,
   type Spoken,
   steerText,
+  unusableModelNotice,
 } from "./prompt.ts";
 import { bots, channels, machines, messages, runs, users } from "./schema.ts";
 import { readSettings } from "./settings.ts";
@@ -551,8 +552,12 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
 
     const ref = bot.model ?? wake.defaultModel;
     const model = ref ? findJobModel(models, ref) : undefined;
-    if (!model) {
-      const notice = noModelNotice(bot.model ?? undefined, wake.defaultModel ?? undefined);
+    // 模型选好之后它的 provider 被退出了：任务发出去也只会在第一次调用模型时失败，所以在这里就说明原因。
+    const unusable = ref && model ? await modelProblem(models, ref) : undefined;
+    if (!model || unusable) {
+      const notice = unusable
+        ? unusableModelNotice(unusable)
+        : noModelNotice(bot.model ?? undefined, wake.defaultModel ?? undefined);
       const message = await say(chat.id, bot.id, input.fireId, notice);
       return { botId: bot.id, outcome: "no-model", messageId: message.id };
     }

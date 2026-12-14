@@ -15,6 +15,7 @@ import { bots, messages, runs, settings } from "../schema.ts";
 import {
   connectRunner,
   FakeSocket,
+  loginableProvider,
   skipWithoutDatabase,
   testClient,
   testDeps,
@@ -123,6 +124,21 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.match(
       texts((await latest(hostBot.chatId)).parts)[0]!,
       /^这个 Bot 选的模型 faux\/old 在/,
+    );
+    // 模型还在目录里，但它的 provider 没有接入（选好之后被退出了）：同样先说明原因。
+    deps.models.registerNativeProvider(
+      loginableProvider({
+        id: "coldco",
+        name: "ColdCo",
+        models: ["c1"],
+        envVar: "MINIBOT_TEST_COLDCO_KEY",
+      }),
+    );
+    await t.db.update(bots).set({ model: "coldco/c1" }).where(eq(bots.id, hostBot.id));
+    await send(hostBot.chatId, "第四次");
+    assert.match(
+      texts((await latest(hostBot.chatId)).parts)[0]!,
+      /^模型用不了，未执行：ColdCo 还没有接入/,
     );
     assert.equal(jobsSent(host).length, 0);
     assert.equal((await t.db.select().from(runs)).length, 0);

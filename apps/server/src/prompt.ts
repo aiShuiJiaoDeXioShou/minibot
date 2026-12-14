@@ -126,6 +126,14 @@ export function noModelNotice(
 }
 
 /**
+ * 模型还在 pi 的目录里、但现在用不了时替 Bot 说的话（它的 provider 没有接入或已经退出）。
+ * @param reason `llm.ts` 的 `modelProblem` 给出的原因，一句可以直接显示的话，结尾不带句号
+ */
+export function unusableModelNotice(reason: string): string {
+  return `模型用不了，未执行：${reason}。`;
+}
+
+/**
  * 一条 Bot 的回复在别的 Bot 的背景里写成什么：只取文字和 server 替它说的话，不带工具调用和它们的输出（PRD C-6）。
  * 没有文字时按任务状态写一句说明；已经完成却没有文字的返回空字符串，调用方不把它放进背景。
  * @param status 这条回复对应的任务的状态；没有任务（机器离线时的提示）时不传
