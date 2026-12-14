@@ -279,7 +279,7 @@ export type TeamMemory = { text: string };
 export type UpdateSettingsBody = { defaultModel?: string; timezone?: string };
 
 /**
- * `POST /api/providers/:id/login` 的请求体。`loginId` 由网页生成（`crypto.randomUUID()`），之后 `/ws` 上这次接入的事件
+ * `POST /api/providers/:id/login` 的请求体。`loginId` 由网页生成（一个随机的 UUID；不经 HTTPS 也不在 localhost 打开时浏览器没有 `crypto.randomUUID`，要用 `crypto.getRandomValues` 拼），之后 `/ws` 上这次接入的事件
  * 和回答都带着它；由网页生成是为了在收到第一条事件之前就知道它。`method` 不写、而 provider 有多种接入方式时，第一步是 `choose`。
  */
 export type StartLoginBody = { loginId: string; method?: AuthMethod };
