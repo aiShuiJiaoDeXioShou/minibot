@@ -15,6 +15,7 @@ import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
 import { memoryApi } from "./memory.ts";
+import { providersApi } from "./providers.ts";
 import { sessionApi } from "./session.ts";
 import { settingsApi } from "./settings.ts";
 
@@ -67,6 +68,7 @@ export function createApi(deps: ApiDeps) {
     chatsApi,
     memoryApi,
     settingsApi,
+    providersApi,
   ];
   for (const resource of resources) api.route("/api", resource(deps));
 

@@ -55,6 +55,23 @@ export type Events = ReturnType<typeof createEvents>;
 export function createEvents() {
   const clients = new Map<WebSocket, WebClient>();
   const handlers = new Map<string, Handler<ClientMessage["type"]>>();
+  const goneListeners: ((sessionId: string) => void)[] = [];
+
+  const online = (sessionId: string) =>
+    [...clients.values()].some((client) => client.sessionId === sessionId);
+
+  // 一条连接拿掉之后调用：这个登录会话没有别的连接了，就通知登记进来的函数。
+  function left(sessionId: string) {
+    if (online(sessionId)) return;
+    for (const listener of goneListeners) {
+      try {
+        listener(sessionId);
+      } catch (error) {
+        // 这里是 WebSocket 的事件回调，抛出去会让进程退出。
+        console.error("处理网页连接断开出错：", error);
+      }
+    }
+  }
 
   function deliver(event: ServerEvent, only?: string) {
     const text = JSON.stringify(event);
@@ -83,7 +100,8 @@ export function createEvents() {
     attach(ws: WebSocket, client: WebClient): void {
       clients.set(ws, client);
       ws.on("message", (data) => dispatch(client, String(data)));
-      ws.on("close", () => clients.delete(ws));
+      // `closeSession` 已经拿掉的连接随后也会触发 close，那时不用再处理一遍。
+      ws.on("close", () => clients.delete(ws) && left(client.sessionId));
       // 连接出错后 ws 会接着触发 close；没有监听函数的 error 事件会变成未捕获的异常，让进程退出。
       ws.on("error", () => {});
     },
@@ -117,6 +135,20 @@ export function createEvents() {
         clients.delete(ws);
         ws.close(4401, "已经登出");
       }
+      left(sessionId);
+    },
+
+    /** 这个登录会话现在有没有在线的网页连接。没有时 `publishTo` 发的事件没有人收。 */
+    connected(sessionId: string): boolean {
+      return online(sessionId);
+    },
+
+    /**
+     * 登记一个函数：某个登录会话的最后一条连接断开时（关了网页、断网、登出）调用它，可以登记多个。
+     * 进行到一半、要靠这个登录会话接着回答的事（接入模型）用它来收尾。函数抛错时只打印。
+     */
+    onSessionGone(listener: (sessionId: string) => void): void {
+      goneListeners.push(listener);
     },
   };
 }

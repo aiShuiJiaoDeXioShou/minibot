@@ -4,6 +4,7 @@ import type { SessionState } from "@minibot/protocol/api";
 import { SESSION_COOKIE } from "../auth.ts";
 import { sessions, users } from "../schema.ts";
 import { skipWithoutDatabase, testClient, testDeps, useTestDatabase } from "../testing.ts";
+import { createEvents } from "../events.ts";
 import { createApi } from "./index.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
@@ -157,8 +158,8 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
     const missing = await web.get("/api/no-such-thing");
     assert.deepEqual([missing.status, missing.body], [404, { error: "没有这个接口" }]);
 
-    // 拿一个不能用的数据库句柄来制造程序错误。
-    const broken = testClient(createApi({} as never));
+    // 拿一个不能用的数据库句柄来制造程序错误。`events` 是真的：模型接入的接口在创建时就要往它上面登记处理函数。
+    const broken = testClient(createApi({ events: createEvents() } as never));
     const logged: unknown[] = [];
     const original = console.error;
     console.error = (...args) => logged.push(...args);
