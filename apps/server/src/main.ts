@@ -17,7 +17,6 @@ import { Hono } from "hono";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
-import { mountDev } from "./dev.ts";
 import { createEvents } from "./events.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
@@ -67,7 +66,6 @@ const app = new Hono();
 app.get("/api/health", (c) => c.json({ ok: true }));
 const stream = streamHandler(models, hub.authorize);
 app.post("/api/stream", (c) => stream(c.req.raw));
-if (process.env.MINIBOT_DEV === "1") mountDev(app, hub, models);
 // 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到下面的网页上。
 app.route("/", createApi(deps));
 // 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。
