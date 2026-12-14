@@ -237,7 +237,8 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     const res = await web.delete(`/api/bots/${bot.id}`);
     assert.deepEqual([res.status, res.body], [200, { ok: true }]);
     assert.deepEqual(runner.sent.at(-1), { type: "abort", jobId });
-    assert.equal(deps.hub.job(jobId)?.status, "cancelled");
+    // 停掉的任务立即结束，不再留在 hub 里。
+    assert.equal(deps.hub.job(jobId), undefined);
     assert.deepEqual(events, [
       { type: "changed", resource: "bots" },
       { type: "changed", resource: "chats" },

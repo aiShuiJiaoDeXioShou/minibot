@@ -21,6 +21,7 @@ import type { Events } from "../events.ts";
 import type { Hub } from "../hub.ts";
 import { type Models, modelProblem } from "../llm.ts";
 import type { Persist } from "../persist.ts";
+import type { Runs } from "../runs.ts";
 
 /** 接口用到的全部依赖，`createApi` 和 `api/` 下每个资源的函数都收它。 */
 export type ApiDeps = {
@@ -34,6 +35,8 @@ export type ApiDeps = {
   events: Events;
   /** runner 上报内容的落库队列。移除机器前要等它排空（`persist.settled()`）。 */
   persist: Persist;
+  /** 消息和任务：发消息并唤醒 Bot、取消息、停止任务。删 Bot、移除机器前等它把被停掉的任务存完（`runs.settled()`）。 */
+  runs: Runs;
   /** 实际生效的加入密钥：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，这里是环境变量的值。 */
   joinKey: string;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */

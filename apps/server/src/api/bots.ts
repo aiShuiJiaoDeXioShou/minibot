@@ -6,8 +6,8 @@
  * - 名称 1～40 个字符，写在一行里，不能有 `@`（群聊里用 `@名称` 指定 Bot）；职责说明最多 20000 个字符，可以为空。
  * - `model` 要是已接入的 provider 的模型；不写（新建）或写 `null`（编辑）就是用团队的默认模型，数据库里存空。
  *   只在请求体里带了 `model` 时检查：选好之后它的 provider 被退出了，Bot 的模型不变，改名、改职责说明不受影响。
- * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务，对话、任务、例行任务由外键级联删除，
- *   它在群聊里说过的话留着。
+ * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
+ *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
  * - `running` 来自 hub，Bot 记忆副本由 `persist.ts` 在任务结束时写入，接口只读。
  */
 import type { Bot, CreateBotBody, Ok, UpdateBotBody } from "@minibot/protocol/api";
@@ -89,7 +89,7 @@ async function listBots(db: Db, hub: Hub): Promise<Bot[]> {
 }
 
 /** Bot 的四个接口，挂在 `/api` 下。 */
-export function botsApi({ db, hub, models, events }: ApiDeps) {
+export function botsApi({ db, hub, models, events, runs }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   async function botById(id: string): Promise<Bot> {
@@ -144,6 +144,7 @@ export function botsApi({ db, hub, models, events }: ApiDeps) {
     const [bot] = await db.select({ id: bots.id }).from(bots).where(eq(bots.id, id));
     if (!bot) throw new HttpError(404, "没有这个 Bot");
     hub.stopBot(id);
+    await runs.settled();
     await db.delete(bots).where(eq(bots.id, id));
     events.publish({ type: "changed", resource: "bots" });
     events.publish({ type: "changed", resource: "chats" });

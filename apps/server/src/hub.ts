@@ -2,13 +2,21 @@
  * runner 连接与执行中的任务：校验 `hello`、每台机器只保留最新的一条连接、下发任务、
  * 收 `event`/`done` 并拼出 Bot 的回复、发放和回收 `/api/stream` 用的任务令牌。
  *
- * 任务状态目前只在内存里，server 重启后丢失；接上数据库后改为 `done` 时写 `runs` 和 `messages` 表。
+ * 这里只有执行中的任务：任务一结束就从内存里删掉，结束时的内容经 `onJobEnd` 交出去，由 `runs.ts` 写进 `runs` 和 `messages` 表。
+ * server 重启后内存里的任务都没了，runner 在 `hello` 里报上来的、这里不认识的任务一律让它停止（发 `abort`）：
+ * 它的任务令牌已经失效，模型请求不会再成功，`runs.ts` 在启动时已经把库里这些任务标成了失败。
  * 事件按 `seq` 去重：runner 重连后会补发 server 没确认的部分，重复的直接丢掉。
+ *
+ * Bot 的回复在内存里就是接口约定的 `Part[]`（`@minibot/protocol/api`）。runner 的四种事件这样变成它：
+ * `delta` 追加到末尾那段还没写完的文字上（没有就先建一段）；`text` 是一段写完的文字，换掉那段没写完的；
+ * `tool_start` 加一段 `running` 的工具调用；`tool_end` 给它填上结果。每次变化都调用 `onPart`。
+ * 不是 minibot 五个工具之一的工具调用（模型编出来的名字，runner 会直接回它「没有这个工具」）不记进回复。
  *
  * `routine` 工具的 `call` 转给外面传进来的处理函数，结果用 `result` 发回。按 `callId` 去重：runner 重连后会把没等到
  * `result` 的 `call` 再发一遍，这时不再执行，回的是第一次的结果。例行任务的存储和调度不在这里。
  *
- * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆时调用 `HubOptions` 里的回调，由 `persist.ts` 写库。
+ * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `persist.ts` 和 `runs.ts` 写库。
+ * 回调有两个来源：`createHub` 的 `HubOptions`，和之后用 `listen` 登记的；同一件事每一处都会收到，先登记的先收到。
  * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -17,6 +25,7 @@ import {
   type Call,
   type Hello,
   type Job,
+  type JobEvent,
   type JobModel,
   type JobStatus,
   PROTOCOL_VERSION,
@@ -26,15 +35,15 @@ import {
   type ServerMessage,
   parseRunnerMessage,
 } from "@minibot/protocol";
+import type { Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
 import type { StreamGrant } from "./llm.ts";
 
-// Bot 回复里的一段：文字，或一次工具调用（`ok` 和 `output` 在工具结束后才有）。
-type Part =
-  | { type: "text"; text: string }
-  | { type: "tool"; id: string; name: string; args: unknown; ok?: boolean; output?: string };
-
-/** 一次任务在 server 上的状态。`seq` 是已收到的最后一条事件。 */
+/**
+ * 一次任务在 server 上的状态。`seq` 是已收到的最后一条事件。
+ * `partial` 为真表示 `parts` 的最后一段是只由文字增量拼出来、还没写完的文字：它只用于实时显示，不入库（PRD 6.5）。
+ * 任务结束后 hub 不再留着这个对象，但 `/api/stream` 里还没结束的模型请求可能稍后才把用量加到 `usage` 上。
+ */
 export type JobState = {
   id: string;
   machineId: string;
@@ -43,10 +52,17 @@ export type JobState = {
   status: "running" | JobStatus;
   error?: string;
   parts: Part[];
+  partial: boolean;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   seq: number;
   token: string;
 };
+
+/**
+ * 回复的一次变化，和 `/ws` 上的两种事件一一对应：带 `delta` 的是给第 `index` 段追加文字（`part.delta`），
+ * 带 `part` 的是第 `index` 段现在是它（`part`）。
+ */
+export type PartChange = { index: number; delta: string } | { index: number; part: Part };
 
 /** `startJob` 的参数：除 id 和令牌以外 `job` 消息需要的内容。 */
 export type JobInput = Omit<Job, "type" | "jobId" | "token"> & {
@@ -63,11 +79,12 @@ export type CallSource = { jobId: string; machineId: string; botId: string; sess
 /** 执行中的一个任务：在哪台机器上、是哪个 Bot 的、接着哪个会话。 */
 export type RunningJob = { id: string; machineId: string; botId: string; sessionId: string };
 
-/** `createHub` 的回调，都可以不传。除 `onRoutine` 外都不等结果，要写库的自己安排，不能抛错。 */
-export type HubOptions = {
+/** hub 里发生的事的回调，都可以不传。都不等结果，要写库的自己安排，不能抛错。 */
+export type HubListener = {
   /**
    * 一台机器的 `hello` 通过了校验、连接登记好之后调用，这时 `isOnline` 已经是真。台账全文在 `hello.ledger` 里，
    * 不会再另外调用 `onLedger`。同一台机器换了一条新连接时也会调用，这时不会先调用 `onDisconnect`。
+   * 这台机器上 runner 不再报告的任务，在调用之前已经标成失败并调用过 `onJobEnd`，所以这时还在 `running()` 里的都是它确实还在执行的。
    */
   onConnect?: (hello: Hello) => void;
   /** 一台机器的连接断开、而且没有新连接接替它时调用。被 `kick` 断开的不调用。 */
@@ -76,6 +93,18 @@ export type HubOptions = {
   onLedger?: (machineId: string, ledger: string) => void;
   /** runner 在 `done` 里带回 Bot 记忆时调用（这次任务改了它才会带）。 */
   onMemory?: (botId: string, memory: string) => void;
+  /** 执行中的任务的回复有变化时调用，`job.parts` 已经是变化之后的。任务结束之后不再调用。 */
+  onPart?: (job: JobState, change: PartChange) => void;
+  /**
+   * 任务结束时调用一次，不管是 runner 报的 `done`，还是 `stop`、`stopBot`、`kick`、runner 重启让它结束的。
+   * 这时 `job.status` 是结束状态，`job.parts` 是最终内容（还在执行的工具调用已经改成 `error`，并各调用过一次 `onPart`），
+   * 任务已经不在 `running()` 里，令牌已经收回。带回的台账和 Bot 记忆在这之后才调用 `onLedger`、`onMemory`。
+   */
+  onJobEnd?: (job: JobState) => void;
+};
+
+/** `createHub` 的参数：一组回调，加上 `routine` 调用的处理函数。 */
+export type HubOptions = HubListener & {
   /**
    * 执行 Bot 的一次 `routine` 调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
    * `args` 只校验过字段和类型：cron 是否合法、`at` 是不是一个时间、时区是否存在、`id` 是不是这个 Bot 名下的、
@@ -88,13 +117,33 @@ type Outcome = { ok: true; content: string } | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 
-// 调用 `HubOptions` 里的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
-function notify(call: () => void) {
-  try {
-    call();
-  } catch (error) {
-    console.error("hub 的回调出错：", error);
-  }
+const TOOLS: readonly string[] = ["bash", "read", "write", "edit", "routine"] satisfies ToolName[];
+const isToolName = (name: string): name is ToolName => TOOLS.includes(name);
+
+// runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/pi.ts`），截过的中间有一行「省略 N 个字符」。
+// 协议里没有「是否截断」这个字段，只能从结果本身看出来。
+const OUTPUT_LIMIT = 4096;
+const TRUNCATION_MARK = /\n…（省略 \d+ 个字符）…\n/;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * 把一段外面来的文字变成数据库存得下的：PostgreSQL 的文本存不了 0 字节，jsonb 还存不了不成对的代理字符
+ * （runner 按字符数截断工具结果时，可能把一个表情符号切成两半）。存不进去的话整条回复都落不了库。
+ * @returns 去掉 0 字节、把不成对的代理字符换成 U+FFFD 之后的文字
+ */
+export function storable(text: string): string {
+  return text.replaceAll("\0", "").replace(LONE_SURROGATE, "\uFFFD");
+}
+
+// 工具调用显示成什么：bash 是命令，read、write、edit 是路径，routine 是例行任务的名称（没有名称的操作用 id）。
+// 参数是模型填的，字段可能缺、类型可能不对。
+function toolTarget(tool: ToolName, args: unknown): string {
+  const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const pick = (...keys: string[]) => keys.map((key) => a[key]).find((v) => typeof v === "string");
+  const target =
+    tool === "bash" ? pick("command") : tool === "routine" ? pick("name", "id") : pick("path");
+  return storable(target ?? "");
 }
 
 /** 在线的 runner 连接与它们上面的任务。 */
@@ -106,12 +155,100 @@ export type Hub = ReturnType<typeof createHub>;
  */
 export function createHub(joinKey: string, options: HubOptions = {}) {
   const { onRoutine } = options;
+  const listeners: HubListener[] = [options];
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
-  // shortcut: 结束的任务一直留在内存里，接上数据库（M1）后在 done 时落库并从这里删掉。
+  // 只有执行中的任务，结束时删掉。
   const jobs = new Map<string, JobState>();
   const tokens = new Map<string, JobState>();
   // 执行中的任务已经收到的调用：任务 id → `callId` → 结果。任务结束时整个删掉。
   const calls = new Map<string, Map<string, Promise<Outcome>>>();
+
+  // 调用每一处登记的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
+  function notify(call: (listener: HubListener) => void) {
+    for (const listener of listeners)
+      try {
+        call(listener);
+      } catch (error) {
+        console.error("hub 的回调出错：", error);
+      }
+  }
+
+  const changed = (job: JobState, change: PartChange) =>
+    notify((listener) => listener.onPart?.(job, change));
+
+  // 末尾那段没写完的文字不会再有增量了：有内容的留下并算作写完，只有空白的删掉（后面的一段会占用它的位置）。
+  function closeText(job: JobState) {
+    if (!job.partial) return;
+    job.partial = false;
+    const index = job.parts.length - 1;
+    const last = job.parts[index];
+    if (last?.kind !== "text") return;
+    if (last.text.trim() === "") return void job.parts.pop();
+    const part: Part = { kind: "text", text: storable(last.text) };
+    job.parts[index] = part;
+    changed(job, { index, part });
+  }
+
+  function onEvent(job: JobState, event: JobEvent) {
+    if (event.kind === "delta") {
+      if (!job.partial) job.parts.push({ kind: "text", text: "" });
+      job.partial = true;
+      const index = job.parts.length - 1;
+      const last = job.parts[index];
+      // 增量可能正好断在一个字符中间，这里只去掉 0 字节；这段文字写完时会被 `text` 事件整段换掉。
+      const delta = event.text.replaceAll("\0", "");
+      // 换一个新对象，不改原来的：`parts` 里的每一段交出去之后都不再变，别处拿着的旧内容可以放心读。
+      if (last?.kind === "text") job.parts[index] = { kind: "text", text: last.text + delta };
+      changed(job, { index, delta });
+    } else if (event.kind === "text") {
+      const part: Part = { kind: "text", text: storable(event.text) };
+      const index = job.partial ? job.parts.length - 1 : job.parts.length;
+      job.parts[index] = part;
+      job.partial = false;
+      changed(job, { index, part });
+    } else if (event.kind === "tool_start") {
+      closeText(job);
+      if (!isToolName(event.name)) return;
+      const part: Part = {
+        kind: "tool",
+        id: event.id,
+        tool: event.name,
+        target: toolTarget(event.name, event.args),
+        state: "running",
+      };
+      job.parts.push(part);
+      changed(job, { index: job.parts.length - 1, part });
+    } else {
+      const index = job.parts.findIndex((p) => p.kind === "tool" && p.id === event.id);
+      const started = job.parts[index];
+      if (started?.kind !== "tool") return;
+      const part: Part = {
+        ...started,
+        state: event.ok ? "ok" : "error",
+        output: storable(event.output),
+        ...(event.output.length > OUTPUT_LIMIT &&
+          TRUNCATION_MARK.test(event.output) && { truncated: true }),
+      };
+      job.parts[index] = part;
+      changed(job, { index, part });
+    }
+  }
+
+  function finish(job: JobState, status: JobStatus, error?: string) {
+    job.status = status;
+    job.error = error;
+    jobs.delete(job.id);
+    tokens.delete(job.token);
+    calls.delete(job.id);
+    closeText(job);
+    job.parts.forEach((part, index) => {
+      if (part.kind !== "tool" || part.state !== "running") return;
+      const ended: Part = { ...part, state: "error" };
+      job.parts[index] = ended;
+      changed(job, { index, part: ended });
+    });
+    notify((listener) => listener.onJobEnd?.(job));
+  }
 
   function onHello(ws: WebSocket, hello: Hello) {
     if (hello.protocol !== PROTOCOL_VERSION)
@@ -126,30 +263,21 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
     previous?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
     const acked = Object.fromEntries(hello.running.map((id) => [id, jobs.get(id)?.seq ?? 0]));
     send(ws, { type: "welcome", acked });
-    notify(() => options.onConnect?.(hello));
-    // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。
+    // runner 还留着、这里已经没有的任务：server 重启过，或者任务在它断线期间被停止了。让它停下来；它随后补发的 `done` 只回 `ack`。
+    for (const id of hello.running) if (!jobs.has(id)) send(ws, { type: "abort", jobId: id });
+    // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。`finish` 会从 `jobs` 里删掉它，Map 允许边遍历边删。
     for (const job of jobs.values())
-      if (
-        job.machineId === hello.machineId &&
-        job.status === "running" &&
-        !hello.running.includes(job.id)
-      )
+      if (job.machineId === hello.machineId && !hello.running.includes(job.id))
         finish(job, "failed", "runner 重启，任务中断");
+    notify((listener) => listener.onConnect?.(hello));
     console.log(`runner 已连接：${hello.name}（${hello.machineId}）`);
-  }
-
-  function finish(job: JobState, status: JobStatus, error?: string) {
-    job.status = status;
-    job.error = error;
-    tokens.delete(job.token);
-    calls.delete(job.id);
   }
 
   async function onCall(ws: WebSocket, machineId: string, msg: Call) {
     const job = jobs.get(msg.jobId);
     let outcome: Promise<Outcome> | Outcome | undefined;
     // 只认这条连接所在机器上执行中的任务：任务结束后不能再改例行任务，别的机器也不能冒用任务 id。
-    if (job?.status !== "running" || job.machineId !== machineId)
+    if (!job || job.machineId !== machineId)
       outcome = { ok: false, error: "任务已经结束或不存在，不能再调用 routine" };
     else if (!onRoutine) outcome = { ok: false, error: "server 还不支持例行任务" };
     else {
@@ -178,26 +306,19 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
     if (msg.type === "call") return void onCall(ws, machineId, msg);
     const job = jobs.get(msg.jobId);
     if (msg.type === "done") {
-      // 不认识的任务（server 重启过）也要 ack，否则 runner 一直留着它的缓存。
+      // 不认识的任务（server 重启过、已经被停止）也要 ack，否则 runner 一直留着它的缓存。
       send(ws, { type: "ack", jobId: msg.jobId });
-      if (!job || job.status !== "running") return;
+      if (!job) return;
       job.seq = msg.seq;
       finish(job, msg.status, msg.error);
       const { ledger, memory } = msg;
-      if (ledger !== undefined) notify(() => options.onLedger?.(job.machineId, ledger));
-      if (memory !== undefined) notify(() => options.onMemory?.(job.botId, memory));
+      if (ledger !== undefined) notify((l) => l.onLedger?.(job.machineId, ledger));
+      if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory));
       return;
     }
     if (!job || msg.seq <= job.seq) return;
     job.seq = msg.seq;
-    const e = msg.event;
-    if (e.kind === "text") job.parts.push({ type: "text", text: e.text });
-    else if (e.kind === "tool_start")
-      job.parts.push({ type: "tool", id: e.id, name: e.name, args: e.args });
-    else if (e.kind === "tool_end") {
-      const part = job.parts.find((p) => p.type === "tool" && p.id === e.id);
-      if (part?.type === "tool") Object.assign(part, { ok: e.ok, output: e.output });
-    }
+    onEvent(job, msg.event);
   }
 
   return {
@@ -218,11 +339,16 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
         if (!hello || runners.get(hello.machineId)?.ws !== ws) return;
         const { machineId } = hello;
         runners.delete(machineId);
-        notify(() => options.onDisconnect?.(machineId));
+        notify((listener) => listener.onDisconnect?.(machineId));
       });
       // 连接出错（对方发了不合规的帧、网络中断）之后 ws 会接着触发 close，这里只需要有人接住 error：
       // 没有监听函数的 error 事件会变成未捕获的异常，让进程退出。
       ws.on("error", () => {});
+    },
+
+    /** 再登记一组回调，之后发生的事它也会收到。`createHub` 之后才建好的模块（`runs.ts`）用它。 */
+    listen(listener: HubListener): void {
+      listeners.push(listener);
     },
 
     /** 在线的机器。 */
@@ -233,9 +359,12 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
 
     /** 执行中的全部任务。机器断线期间，它上面没结束的任务仍然算执行中（网页上显示成失联）。 */
     running: (): RunningJob[] =>
-      [...jobs.values()]
-        .filter((job) => job.status === "running")
-        .map(({ id, machineId, botId, sessionId }) => ({ id, machineId, botId, sessionId })),
+      [...jobs.values()].map(({ id, machineId, botId, sessionId }) => ({
+        id,
+        machineId,
+        botId,
+        sessionId,
+      })),
 
     /**
      * 停掉一个 Bot 执行中的全部任务，删除 Bot 之前调用。机器在线的发 `abort`；不管在不在线，任务都立即标成已停止、
@@ -243,7 +372,7 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
      */
     stopBot(botId: string): void {
       for (const job of jobs.values()) {
-        if (job.botId !== botId || job.status !== "running") continue;
+        if (job.botId !== botId) continue;
         const runner = runners.get(job.machineId);
         if (runner) send(runner.ws, { type: "abort", jobId: job.id });
         finish(job, "cancelled");
@@ -257,7 +386,7 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
      */
     kick(machineId: string, reason: string): void {
       for (const job of jobs.values())
-        if (job.machineId === machineId && job.status === "running") finish(job, "failed", reason);
+        if (job.machineId === machineId) finish(job, "failed", reason);
       const runner = runners.get(machineId);
       runners.delete(machineId);
       runner?.ws.close(REJECT_CODE, reason);
@@ -265,19 +394,21 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
 
     /**
      * 把任务下发给它所在的机器。
+     * @param id 任务 id，不传就新生成一个。调用方要先用这个 id 写库时自己生成再传进来
      * @returns 任务 id；机器不在线时返回 `undefined`，不创建任务
      */
-    startJob(input: JobInput): string | undefined {
+    startJob(input: JobInput, id: string = randomUUID()): string | undefined {
       const runner = runners.get(input.machineId);
       if (!runner) return undefined;
       const { machineId, ...rest } = input;
       const job: JobState = {
-        id: randomUUID(),
+        id,
         machineId,
         botId: input.bot.id,
         sessionId: input.sessionId,
         status: "running",
         parts: [],
+        partial: false,
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         seq: 0,
         token: randomBytes(24).toString("base64url"),
@@ -289,18 +420,35 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
     },
 
     /**
-     * 插话或停止。任务不存在、已结束或机器不在线时什么都不做。
-     * @returns 是否发出了消息
+     * 插话：把 `text` 作为用户消息交给执行中的任务。
+     * @returns 是否发出去了；任务不存在、已结束或机器不在线时是 `false`，什么都不做
      */
-    control(jobId: string, action: { type: "steer"; text: string } | { type: "abort" }): boolean {
+    steer(jobId: string, text: string): boolean {
       const job = jobs.get(jobId);
       const runner = job && runners.get(job.machineId);
-      if (job?.status !== "running" || !runner) return false;
-      send(runner.ws, { ...action, jobId });
+      if (!runner) return false;
+      send(runner.ws, { type: "steer", jobId, text });
       return true;
     },
 
-    /** 查任务状态。 */
+    /**
+     * 停止一个任务。机器在线时发 `abort`，任务等 runner 报 `done` 才结束（一般是 `cancelled`；恰好已经做完的话是它报的状态），
+     * 这样停下来之前输出的内容都收得到。机器不在线时发不过去，任务立即标成已停止、收回令牌；它重连后会被要求停下。
+     * @returns 任务是否还在执行；不存在或已经结束时是 `false`，什么都不做
+     */
+    stop(jobId: string): boolean {
+      const job = jobs.get(jobId);
+      if (!job) return false;
+      const runner = runners.get(job.machineId);
+      if (runner) send(runner.ws, { type: "abort", jobId });
+      else finish(job, "cancelled");
+      return true;
+    },
+
+    /**
+     * 查一个执行中的任务；不存在或已经结束时返回 `undefined`。返回的对象会随着事件到来继续变化：
+     * `parts` 这个数组会增减、换掉其中的某一段，但已经放进去的每一段对象本身不再改，所以 `[...job.parts]` 就是一份不会再变的内容。
+     */
     job: (id: string): JobState | undefined => jobs.get(id),
 
     /** 给 `/api/stream` 用：执行中任务的令牌才有效，用量累加到这个任务上。 */

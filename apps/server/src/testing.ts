@@ -26,6 +26,7 @@ import { createEvents } from "./events.ts";
 import { createHub, type Hub } from "./hub.ts";
 import { createModels, type Models } from "./llm.ts";
 import { createPersist } from "./persist.ts";
+import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
 
 const adminUrl = process.env.DATABASE_URL;
@@ -149,9 +150,9 @@ export function loginableProvider(options: {
 }
 
 /**
- * 给测试装一份接口的依赖，接法和 `main.ts` 一样：hub 报上来的事经 `persist` 写进 `db`，再由 `events` 通知网页。
+ * 给测试装一份接口的依赖，接法和 `main.ts` 一样：hub 报上来的事经 `persist` 和 `runs` 写进 `db`，再由 `events` 通知网页。
  * 顺带插入 `settings` 那一行（`main.ts` 启动时也会做）。每调用一次得到一套新的 hub 和 events；同一个 `db` 上可以建多套。
- * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`
+ * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份
  * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`
  */
 export async function testDeps(db: Db, over: Partial<ApiDeps> = {}): Promise<ApiDeps> {
@@ -164,12 +165,14 @@ export async function testDeps(db: Db, over: Partial<ApiDeps> = {}): Promise<Api
     onLedger: persist.ledger,
     onMemory: persist.memory,
   });
+  const models = over.models ?? (await testModels());
   return {
     db,
     hub,
-    models: await testModels(),
+    models,
     events,
     persist,
+    runs: createRuns({ db, hub, models, events }),
     joinKey: TEST_JOIN_KEY,
     serverUrl: undefined,
     ...over,

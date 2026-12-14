@@ -2,8 +2,9 @@
  * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接、
  * 在 `/ws` 上接受网页的连接（`sockets.ts`），在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
  *
- * 各模块之间怎么接在这里定：hub 报上来的事交给 `persist.ts` 写库，写完由 `events.ts` 通知网页；
- * 接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
+ * 各模块之间怎么接在这里定：hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库，任务的回复和结果由 `runs.ts` 写库
+ * （它自己往 hub 上登记），写完由 `events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
+ * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`）。
  *
  * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
  * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
@@ -22,6 +23,7 @@ import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
 import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
 import { createPersist } from "./persist.ts";
+import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
 import { mountSockets } from "./sockets.ts";
 
@@ -60,7 +62,10 @@ const hub = createHub(joinKey, {
   onLedger: persist.ledger,
   onMemory: persist.memory,
 });
-const deps: ApiDeps = { db, hub, models, events, persist, joinKey, serverUrl };
+const runs = createRuns({ db, hub, models, events });
+const interrupted = await runs.recover();
+if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
+const deps: ApiDeps = { db, hub, models, events, persist, runs, joinKey, serverUrl };
 
 const app = new Hono();
 app.get("/api/health", (c) => c.json({ ok: true }));

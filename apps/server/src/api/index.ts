@@ -14,6 +14,7 @@ import { type ApiDeps, type ApiEnv, HttpError, setSessionCookie } from "./http.t
 import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
+import { messagesApi } from "./messages.ts";
 import { memoryApi } from "./memory.ts";
 import { providersApi } from "./providers.ts";
 import { sessionApi } from "./session.ts";
@@ -66,6 +67,7 @@ export function createApi(deps: ApiDeps) {
     machinesApi,
     botsApi,
     chatsApi,
+    messagesApi,
     memoryApi,
     settingsApi,
     providersApi,

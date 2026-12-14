@@ -175,7 +175,8 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(fileServer.closed?.code, REJECT_CODE);
     assert.match(fileServer.closed!.reason, /已经从 minibot 里移除/);
     assert.ok(!deps.hub.isOnline("m2"));
-    assert.equal(deps.hub.job(stillRunning.id)?.status, "failed");
+    // 上面执行中的任务立即结束，不再留在 hub 里。
+    assert.equal(deps.hub.job(stillRunning.id), undefined);
     assert.deepEqual(events, [
       { type: "changed", resource: "machines" },
       { type: "changed", resource: "bots" },

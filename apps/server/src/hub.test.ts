@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Hello, REJECT_CODE } from "@minibot/protocol";
-import { type CallSource, createHub, type Hub } from "./hub.ts";
+import {
+  type CallSource,
+  createHub,
+  type Hub,
+  type JobState,
+  type PartChange,
+  storable,
+} from "./hub.ts";
 import { connectRunner, FakeSocket } from "./testing.ts";
 
 const key = "k";
@@ -17,6 +24,12 @@ const input = {
   memory: "",
   prompt: "hi",
 };
+
+// hub 只留着执行中的任务；结束的由 `onJobEnd` 交出来，测试里收在一个 Map 里。
+function collectEnded() {
+  const ended = new Map<string, JobState>();
+  return { ended, onJobEnd: (job: JobState) => void ended.set(job.id, job) };
+}
 
 test("加入密钥或协议版本不对时拒绝连接", () => {
   const hub = createHub("k");
@@ -44,7 +57,7 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   assert.equal(ws.sent[1].type, "job");
   assert.ok(hub.authorize(job.token));
 
-  const start = { kind: "tool_start", id: "c1", name: "bash", args: {} };
+  const start = { kind: "tool_start", id: "c1", name: "bash", args: { command: "ls" } };
   ws.receive({ type: "event", jobId, seq: 1, event: start });
   ws.receive({ type: "event", jobId, seq: 1, event: start });
   const end = { kind: "tool_end", id: "c1", ok: true, output: "ok" };
@@ -60,10 +73,13 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   });
 
   assert.deepEqual(job.parts, [
-    { type: "tool", id: "c1", name: "bash", args: {}, ok: true, output: "ok" },
-    { type: "text", text: "完成" },
+    { kind: "tool", id: "c1", tool: "bash", target: "ls", state: "ok", output: "ok" },
+    { kind: "text", text: "完成" },
   ]);
   assert.equal(job.status, "succeeded");
+  // 结束的任务不留在内存里。
+  assert.equal(hub.job(jobId), undefined);
+  assert.deepEqual(hub.running(), []);
   assert.deepEqual(ws.sent.at(-1), { type: "ack", jobId });
   assert.equal(hub.authorize(job.token), undefined);
   assert.deepEqual(ledgers, [
@@ -73,8 +89,16 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   assert.deepEqual(memories, [["b1", "记住"]]);
 });
 
-test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失败", () => {
-  const hub = createHub("k");
+test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失败，不认识的任务让 runner 停下", () => {
+  const { ended, onJobEnd } = collectEnded();
+  const order: string[] = [];
+  const hub = createHub("k", {
+    onJobEnd: (job) => {
+      order.push(`结束 ${job.id}`);
+      onJobEnd(job);
+    },
+    onConnect: () => order.push("连上"),
+  });
   const first = connect(hub);
   const kept = hub.startJob(input)!;
   const lost = hub.startJob(input)!;
@@ -83,9 +107,21 @@ test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失�
   const second = connect(hub, { running: [kept, "unknown"] });
   assert.equal(first.closed?.code, REJECT_CODE);
   assert.deepEqual(second.sent[0], { type: "welcome", acked: { [kept]: 1, unknown: 0 } });
+  assert.deepEqual(second.sent.slice(1), [{ type: "abort", jobId: "unknown" }]);
   assert.equal(hub.job(kept)?.status, "running");
-  assert.equal(hub.job(lost)?.status, "failed");
+  assert.equal(hub.job(lost), undefined);
+  assert.deepEqual(
+    [ended.get(lost)?.status, ended.get(lost)?.error],
+    ["failed", "runner 重启，任务中断"],
+  );
+  // 先结束没再报告的任务，再通知连上：`onConnect` 里看到的执行中的任务都是真的还在跑的。
+  assert.deepEqual(order, ["连上", `结束 ${lost}`, "连上"]);
   assert.equal(hub.machines().length, 1);
+
+  // 那个不认识的任务随后补发的 done 只回 ack。
+  second.receive({ type: "done", jobId: "unknown", seq: 3, status: "cancelled" });
+  assert.deepEqual(second.sent.at(-1), { type: "ack", jobId: "unknown" });
+  assert.equal(ended.size, 1);
 });
 
 test("机器不在线时不创建任务", () => {
@@ -281,7 +317,9 @@ test("连上、被新连接接替、断开时各调用一次对应的回调；�
 });
 
 test("running 列出执行中的任务；stopBot 发 abort、立即收回令牌，之后的 done 只回 ack", () => {
-  const hub = createHub("k");
+  const { ended, onJobEnd } = collectEnded();
+  const memories: string[] = [];
+  const hub = createHub("k", { onJobEnd, onMemory: (_, memory) => memories.push(memory) });
   const ws = connect(hub);
   const mine = hub.startJob(input)!;
   const other = hub.startJob({ ...input, bot: { ...input.bot, id: "b2" } })!;
@@ -296,7 +334,8 @@ test("running 列出执行中的任务；stopBot 发 abort、立即收回令牌�
 
   hub.stopBot("b1");
   assert.deepEqual(ws.sent.at(-1), { type: "abort", jobId: mine });
-  assert.equal(hub.job(mine)?.status, "cancelled");
+  assert.equal(hub.job(mine), undefined);
+  assert.equal(ended.get(mine)?.status, "cancelled");
   assert.equal(hub.authorize(token), undefined);
   assert.deepEqual(
     hub.running().map((job) => job.id),
@@ -304,25 +343,206 @@ test("running 列出执行中的任务；stopBot 发 abort、立即收回令牌�
   );
   ws.receive({ type: "done", jobId: mine, seq: 1, status: "succeeded", memory: "不该再保存" });
   assert.deepEqual(ws.sent.at(-1), { type: "ack", jobId: mine });
-  assert.equal(hub.job(mine)?.status, "cancelled");
+  assert.equal(ended.get(mine)?.status, "cancelled");
+  assert.deepEqual(memories, []);
 
   // 机器离线时发不了 abort，任务照样标成已停止。
   ws.close();
   hub.stopBot("b2");
-  assert.equal(hub.job(other)?.status, "cancelled");
+  assert.equal(ended.get(other)?.status, "cancelled");
+  assert.deepEqual(hub.running(), []);
 });
 
 test("kick 用拒绝码断开机器，上面的任务标成失败，不调用 onDisconnect", () => {
   const disconnected: string[] = [];
-  const hub = createHub("k", { onDisconnect: (machineId) => disconnected.push(machineId) });
+  const { ended, onJobEnd } = collectEnded();
+  const hub = createHub("k", {
+    onJobEnd,
+    onDisconnect: (machineId) => disconnected.push(machineId),
+  });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   hub.kick("m1", "已移除");
   assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: "已移除" });
   assert.ok(!hub.isOnline("m1"));
-  assert.deepEqual([hub.job(jobId)?.status, hub.job(jobId)?.error], ["failed", "已移除"]);
+  assert.deepEqual([ended.get(jobId)?.status, ended.get(jobId)?.error], ["failed", "已移除"]);
   assert.deepEqual(disconnected, []);
   // 不在线的机器也可以 kick；之后同一个机器 id 还能重新连上。
   hub.kick("m1", "已移除");
   assert.ok(!connect(hub).closed);
+});
+
+// 收集一个 hub 上回复的每次变化。
+function collectChanges() {
+  const changes: PartChange[] = [];
+  return { changes, onPart: (_: JobState, change: PartChange) => void changes.push(change) };
+}
+
+test("runner 的事件变成约定里的分段：增量拼成一段文字，写完时整段换掉，工具调用先 running 再带结果", () => {
+  const { changes, onPart } = collectChanges();
+  const hub = createHub("k", { onPart });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const job = hub.job(jobId)!;
+  let seq = 0;
+  const event = (e: unknown) => ws.receive({ type: "event", jobId, seq: ++seq, event: e });
+
+  event({ kind: "delta", text: "我先" });
+  event({ kind: "delta", text: "看看" });
+  assert.deepEqual(job.parts, [{ kind: "text", text: "我先看看" }]);
+  assert.ok(job.partial);
+  event({ kind: "text", text: "我先看看磁盘。" });
+  assert.ok(!job.partial);
+  event({ kind: "tool_start", id: "t1", name: "bash", args: { command: "df -h" } });
+  event({ kind: "tool_start", id: "t2", name: "read", args: { path: "/etc/fstab" } });
+  event({ kind: "tool_end", id: "t2", ok: false, output: "没有这个文件" });
+  const long = `${"a".repeat(1365)}\n…（省略 9000 个字符）…\n${"b".repeat(2731)}`;
+  event({ kind: "tool_end", id: "t1", ok: true, output: long });
+  // 没有增量、直接来的一段文字，加在最后。
+  event({ kind: "text", text: "磁盘没满。" });
+
+  const bash = { kind: "tool", id: "t1", tool: "bash", target: "df -h" };
+  const read = { kind: "tool", id: "t2", tool: "read", target: "/etc/fstab" };
+  assert.deepEqual(job.parts, [
+    { kind: "text", text: "我先看看磁盘。" },
+    { ...bash, state: "ok", output: long, truncated: true },
+    { ...read, state: "error", output: "没有这个文件" },
+    { kind: "text", text: "磁盘没满。" },
+  ]);
+  assert.deepEqual(changes, [
+    { index: 0, delta: "我先" },
+    { index: 0, delta: "看看" },
+    { index: 0, part: { kind: "text", text: "我先看看磁盘。" } },
+    { index: 1, part: { ...bash, state: "running" } },
+    { index: 2, part: { ...read, state: "running" } },
+    { index: 2, part: { ...read, state: "error", output: "没有这个文件" } },
+    { index: 1, part: { ...bash, state: "ok", output: long, truncated: true } },
+    { index: 3, part: { kind: "text", text: "磁盘没满。" } },
+  ]);
+});
+
+test("工具调用显示的对象从参数里取；不是 minibot 的工具不记进回复；只有空白的增量不留下", () => {
+  const { changes, onPart } = collectChanges();
+  const hub = createHub("k", { onPart });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const job = hub.job(jobId)!;
+  let seq = 0;
+  const event = (e: unknown) => ws.receive({ type: "event", jobId, seq: ++seq, event: e });
+  const start = (id: string, name: string, args: unknown) =>
+    event({ kind: "tool_start", id, name, args });
+
+  event({ kind: "delta", text: "\n" });
+  start("a", "write", { path: "~/a.txt", content: "x" });
+  start("b", "edit", { path: "/etc/hosts", oldText: "a", newText: "b" });
+  start("c", "routine", { action: "create", name: "每日巡检", instruction: "查磁盘" });
+  start("d", "routine", { action: "delete", id: "r1" });
+  start("e", "routine", { action: "list" });
+  start("f", "bash", { command: 42 });
+  start("g", "bash", null);
+  start("h", "grep", { pattern: "x" });
+  event({ kind: "tool_end", id: "h", ok: false, output: "Tool grep not found" });
+
+  assert.deepEqual(
+    job.parts.map((p) => (p.kind === "tool" ? [p.id, p.tool, p.target] : p)),
+    [
+      ["a", "write", "~/a.txt"],
+      ["b", "edit", "/etc/hosts"],
+      ["c", "routine", "每日巡检"],
+      ["d", "routine", "r1"],
+      ["e", "routine", ""],
+      ["f", "bash", ""],
+      ["g", "bash", ""],
+    ],
+  );
+  // 那段只有换行的文字占过第 0 段，网页上它随后被第一个工具调用整段换掉。
+  assert.deepEqual(changes[0], { index: 0, delta: "\n" });
+  assert.deepEqual(
+    changes.slice(1).map((c) => c.index),
+    [0, 1, 2, 3, 4, 5, 6],
+  );
+});
+
+test("任务结束时还在执行的工具调用改成 error，没写完的文字留下；存不进数据库的字符去掉", () => {
+  const { changes, onPart } = collectChanges();
+  const { ended, onJobEnd } = collectEnded();
+  const hub = createHub("k", { onPart, onJobEnd });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  let seq = 0;
+  const event = (e: unknown) => ws.receive({ type: "event", jobId, seq: ++seq, event: e });
+  event({ kind: "tool_start", id: "t1", name: "bash", args: { command: "echo \0ok" } });
+  event({ kind: "tool_end", id: "t1", ok: true, output: "半个表情 \ud83d" });
+  event({ kind: "tool_start", id: "t2", name: "bash", args: { command: "sleep 600" } });
+  changes.length = 0;
+  ws.receive({ type: "done", jobId, seq: ++seq, status: "cancelled" });
+
+  const sleeping = { kind: "tool", id: "t2", tool: "bash", target: "sleep 600", state: "error" };
+  assert.deepEqual(ended.get(jobId)?.parts, [
+    {
+      kind: "tool",
+      id: "t1",
+      tool: "bash",
+      target: "echo ok",
+      state: "ok",
+      output: "半个表情 \ufffd",
+    },
+    sleeping,
+  ]);
+  assert.deepEqual(changes, [{ index: 1, part: sleeping }]);
+  assert.equal(storable("a\0b\ud83d\ude00c\ude00"), "ab\ud83d\ude00c\ufffd");
+
+  // 文字写到一半任务就没了（机器被移除）：已经显示出来的那一段留在回复里。
+  const next = hub.startJob(input)!;
+  ws.receive({ type: "event", jobId: next, seq: 1, event: { kind: "delta", text: "正在" } });
+  changes.length = 0;
+  hub.kick("m1", "已移除");
+  assert.deepEqual(ended.get(next)?.parts, [{ kind: "text", text: "正在" }]);
+  assert.equal(ended.get(next)?.partial, false);
+  assert.deepEqual(changes, [{ index: 0, part: { kind: "text", text: "正在" } }]);
+});
+
+test("stop：机器在线时发 abort 并等 runner 的 done，离线时立即标成已停止；steer 只发给执行中的任务", () => {
+  const { ended, onJobEnd } = collectEnded();
+  const hub = createHub("k", { onJobEnd });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const token = hub.job(jobId)!.token;
+
+  assert.ok(hub.steer(jobId, "顺便看看内存"));
+  assert.deepEqual(ws.sent.at(-1), { type: "steer", jobId, text: "顺便看看内存" });
+  assert.ok(hub.stop(jobId));
+  assert.deepEqual(ws.sent.at(-1), { type: "abort", jobId });
+  assert.equal(hub.job(jobId)?.status, "running");
+  assert.ok(hub.authorize(token));
+  ws.receive({ type: "done", jobId, seq: 1, status: "cancelled" });
+  assert.equal(ended.get(jobId)?.status, "cancelled");
+  assert.ok(!hub.stop(jobId));
+  assert.ok(!hub.steer(jobId, "晚了"));
+  assert.ok(!hub.stop("unknown"));
+
+  const offline = hub.startJob(input)!;
+  const offlineToken = hub.job(offline)!.token;
+  ws.close();
+  assert.ok(!hub.steer(offline, "机器不在线"));
+  assert.ok(hub.stop(offline));
+  assert.equal(ended.get(offline)?.status, "cancelled");
+  assert.equal(hub.authorize(offlineToken), undefined);
+  // 它重连时还报着这个任务：让它停下。
+  const again = connect(hub, { running: [offline] });
+  assert.deepEqual(again.sent.slice(1), [{ type: "abort", jobId: offline }]);
+});
+
+test("listen 登记的回调和 createHub 传的回调都会收到", () => {
+  const seen: string[] = [];
+  const hub = createHub("k", { onJobEnd: () => seen.push("选项") });
+  hub.listen({
+    onJobEnd: () => seen.push("后登记的"),
+    onConnect: () => seen.push("连上"),
+    onDisconnect: () => seen.push("断开"),
+  });
+  const ws = connect(hub);
+  ws.receive({ type: "done", jobId: hub.startJob(input)!, seq: 1, status: "succeeded" });
+  ws.close();
+  assert.deepEqual(seen, ["连上", "选项", "后登记的", "断开"]);
 });

@@ -2,25 +2,21 @@
  * 机器的接口（PRD N-1）：`GET /machines` 列表、`PATCH /machines/:id` 改名、`DELETE /machines/:id` 移除。
  * 机器不由接口创建：runner 第一次连上时由 `persist.ts` 写进 `machines` 表。
  *
- * - `online` 和 `running` 来自 hub（内存里的连接和任务），不来自数据库；`lastRun` 来自 `runs` 表。
+ * - `online` 和 `running` 来自 hub（内存里的连接和任务），不来自数据库；`lastRun` 来自 `runs` 表，机器离线时还没结束的显示成失联。
  * - 移除一台还连着的机器：先让 hub 用 `REJECT_CODE` 断开它（runner 收到后退出、不重连，原因写在它的日志里），
- *   再删数据库里的行。所以移除之后它不会自己再出现；有人在那台机器上重新启动 runner 时，它作为一台新机器重新加入，上面没有 Bot。
+ *   它上面执行中的任务随之标成失败；等这些任务的回复存完，再删数据库里的行。所以移除之后它不会自己再出现；有人在那台机器上重新启动 runner 时，它作为一台新机器重新加入，上面没有 Bot。
  * - 主机不能移除（PRD D-8）：server 会一直把主机 runner 拉起来，移除了也会马上回来。
  */
-import type { Machine, Ok, RenameMachineBody, RunStatus } from "@minibot/protocol/api";
+import type { Machine, Ok, RenameMachineBody } from "@minibot/protocol/api";
 import { asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "../db.ts";
 import type { Hub } from "../hub.ts";
+import { shownStatus } from "../runs.ts";
 import { bots, machines, runs } from "../schema.ts";
 import { type ApiDeps, type ApiEnv, HttpError, jsonBody, text } from "./http.ts";
 
 const NAME_MAX = 40;
-
-// 数据库里的任务状态在接口里怎么显示：还是 `running`、而它所在的机器不在线时是「失联」（`lost`），其余原样。
-function runStatus(status: Exclude<RunStatus, "lost">, online: boolean): RunStatus {
-  return status === "running" && !online ? "lost" : status;
-}
 
 async function listMachines(db: Db, hub: Hub): Promise<Machine[]> {
   const rows = await db
@@ -58,14 +54,14 @@ async function listMachines(db: Db, hub: Hub): Promise<Machine[]> {
       ...(row.ledgerSyncedAt && { ledgerSyncedAt: row.ledgerSyncedAt.getTime() }),
       running: running.get(row.id) ?? 0,
       ...(lastRun && {
-        lastRun: { status: runStatus(lastRun.status, online), at: lastRun.startedAt.getTime() },
+        lastRun: { status: shownStatus(lastRun.status, online), at: lastRun.startedAt.getTime() },
       }),
     };
   });
 }
 
 /** 机器的三个接口，挂在 `/api` 下。 */
-export function machinesApi({ db, hub, events, persist }: ApiDeps) {
+export function machinesApi({ db, hub, events, persist, runs: jobs }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.get("/machines", async (c) => c.json((await listMachines(db, hub)) satisfies Machine[]));
@@ -97,6 +93,8 @@ export function machinesApi({ db, hub, events, persist }: ApiDeps) {
     hub.kick(id, "这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner");
     // 这台机器的 `hello` 可能刚收到、还排在落库的队列里：等它写完再删，否则删掉之后又被写回来。
     await persist.settled();
+    // 刚被标成失败的任务先把回复存下来：Bot 在群聊里说过的话删机器之后还留着。
+    await jobs.settled();
     const owned = await db.select({ id: bots.id }).from(bots).where(eq(bots.machineId, id));
     // 上面的 Bot 连同它们的对话、任务、例行任务由外键级联删除。
     await db.delete(machines).where(eq(machines.id, id));

@@ -19,14 +19,17 @@ import {
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
-import { type CallSource, createHub } from "./hub.ts";
+import { type CallSource, createHub, type JobState } from "./hub.ts";
 import { createModels, findJobModel, streamHandler } from "./llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
 const file = join(home, "a.txt");
 const memories: [string, string][] = [];
 const routineCalls: [CallSource, unknown][] = [];
+// hub 只留着执行中的任务，结束的从 `onJobEnd` 收下来放在这里。
+const ended = new Map<string, JobState>();
 const hub = createHub("k", {
+  onJobEnd: (job) => ended.set(job.id, job),
   onMemory: (botId, m) => memories.push([botId, m]),
   onRoutine: async (source, args) => {
     routineCalls.push([source, args]);
@@ -145,28 +148,30 @@ function start(botId: string, prompt: string, sessionId = "t1") {
   return hub.startJob({ machineId, sessionId, bot, model, memory: "", prompt })!;
 }
 
-const finished = (id: string) => () => hub.job(id)?.status !== "running";
-const lastText = (id: string) => hub.job(id)?.parts.findLast((p) => p.type === "text");
+const state = (id: string) => hub.job(id) ?? ended.get(id);
+const finished = (id: string) => () => ended.has(id);
+const lastText = (id: string) => state(id)?.parts.findLast((p) => p.kind === "text");
 
 test("两个 Bot 并发执行，插话和停止生效", async () => {
   const a = start("bot-a", "[A] 写文件");
   const b = start("bot-b", "[B] 跑命令");
   const c = start("bot-c", "[C] 跑很久");
 
-  await until(() => hub.job(b)!.parts.some((p) => p.type === "tool"));
-  assert.ok(hub.control(b, { type: "steer", text: "顺便看看内存" }));
-  await until(() => hub.job(c)!.parts.some((p) => p.type === "tool"));
-  assert.ok(hub.control(c, { type: "abort" }));
+  await until(() => state(b)!.parts.some((p) => p.kind === "tool"));
+  assert.ok(hub.steer(b, "顺便看看内存"));
+  await until(() => state(c)!.parts.some((p) => p.kind === "tool"));
+  assert.ok(hub.stop(c));
 
   await until(() => [a, b, c].every((id) => finished(id)()));
-  assert.equal(hub.job(a)?.status, "succeeded", hub.job(a)?.error);
-  assert.deepEqual(lastText(a), { type: "text", text: "内容：world" });
+  assert.equal(state(a)?.status, "succeeded", state(a)?.error);
+  assert.deepEqual(lastText(a), { kind: "text", text: "内容：world" });
   assert.equal(readFileSync(file, "utf8"), "world");
-  assert.equal(hub.job(b)?.status, "succeeded", hub.job(b)?.error);
-  assert.deepEqual(lastText(b), { type: "text", text: "收到插话：顺便看看内存" });
-  const bash = hub.job(b)?.parts.find((p) => p.type === "tool");
-  assert.ok(bash?.type === "tool" && bash.ok && bash.output?.includes("done-b"));
-  assert.equal(hub.job(c)?.status, "cancelled");
+  assert.equal(state(b)?.status, "succeeded", state(b)?.error);
+  assert.deepEqual(lastText(b), { kind: "text", text: "收到插话：顺便看看内存" });
+  const bash = state(b)?.parts.find((p) => p.kind === "tool");
+  assert.ok(bash?.kind === "tool" && bash.state === "ok" && bash.output?.includes("done-b"));
+  assert.equal(bash.target, "sleep 1; echo done-b");
+  assert.equal(state(c)?.status, "cancelled");
 
   const oplog = readFileSync(join(home, "bots", "bot-a", "oplog.jsonl"), "utf8")
     .trim()
@@ -180,30 +185,30 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
 test("同一会话的下一个任务带着之前的上下文", async () => {
   const id = start("bot-a", "[A2] 还记得吗");
   await until(finished(id));
-  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
-  assert.deepEqual(lastText(id), { type: "text", text: "看到 2 条任务" });
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+  assert.deepEqual(lastText(id), { kind: "text", text: "看到 2 条任务" });
 
   const other = start("bot-a", "[A2] 新会话", "t2");
   await until(finished(other));
-  assert.deepEqual(lastText(other), { type: "text", text: "看到 1 条任务" });
+  assert.deepEqual(lastText(other), { kind: "text", text: "看到 1 条任务" });
 });
 
 test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它", async () => {
   const id = start("bot-m", "[M] 记一下");
   await until(finished(id));
-  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
   assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
 
   const next = start("bot-m", "[M2] 还记得吗", "t9");
   await until(finished(next));
-  assert.deepEqual(lastText(next), { type: "text", text: "记得" });
+  assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
   assert.equal(memories.length, 1);
 });
 
 test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容，操作日志里没有这次调用", async () => {
   const id = start("bot-r", "[R] 以后每个工作日 9 点巡检", "t-routine");
   await until(finished(id));
-  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
   assert.deepEqual(routineCalls, [
     [
       { jobId: id, machineId: hub.machines()[0].machineId, botId: "bot-r", sessionId: "t-routine" },
@@ -216,9 +221,10 @@ test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返
       },
     ],
   ]);
-  assert.deepEqual(lastText(id), { type: "text", text: "建好了。已创建 r1，下次触发：明天 09:00" });
-  const tool = hub.job(id)?.parts.find((p) => p.type === "tool");
-  assert.ok(tool?.type === "tool" && tool.name === "routine" && tool.ok);
+  assert.deepEqual(lastText(id), { kind: "text", text: "建好了。已创建 r1，下次触发：明天 09:00" });
+  const tool = state(id)?.parts.find((p) => p.kind === "tool");
+  assert.ok(tool?.kind === "tool" && tool.tool === "routine" && tool.state === "ok");
+  assert.equal(tool.target, "每日巡检");
 
   const dir = join(home, "bots", "bot-r");
   assert.equal(existsSync(join(dir, "oplog.jsonl")), false);
@@ -230,8 +236,8 @@ test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返
 test("routine 执行到一半时断线：runner 重连后重发，server 不执行第二遍，Bot 照常拿到结果", async () => {
   const id = start("bot-r", "[R2] 不用巡检了", "t-routine-2");
   await until(finished(id));
-  assert.equal(hub.job(id)?.status, "succeeded", hub.job(id)?.error);
-  assert.deepEqual(lastText(id), { type: "text", text: "删了。已删除 r1" });
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+  assert.deepEqual(lastText(id), { kind: "text", text: "删了。已删除 r1" });
   assert.deepEqual(
     routineCalls.filter(([source]) => source.jobId === id).map(([, args]) => args),
     [{ action: "delete", id: "r1" }],
