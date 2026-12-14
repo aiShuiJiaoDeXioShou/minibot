@@ -44,6 +44,7 @@
 | 2026-12-14 | server 实现机器、Bot、对话列表、团队记忆、设置的接口；机器上线下线、台账和 Bot 记忆副本落库；建好推给网页的 `/ws`（登录的 cookie 鉴权，登出时断开）；首次初始化时自动建主机 Bot；新环境变量 `MINIBOT_URL`。主机换机器 id 时新的接替旧的；移除在线的机器会让它的 runner 退出 |
 | 2026-12-14 | 网页接上接口：类型全部改用 `@minibot/protocol/api`，`lib/api.ts` 按接口的键带类型，加了查询层和 `/ws` 客户端（断线重连后把数据重新取一遍）；新地址 `/setup`、`/login`、`/invite/:token`、`/bots/:id/routines`、`/bots/:id/settings`；侧栏底部加了「退出登录」；修复 runner 被 server 拒绝后装成服务会不停重启的问题（改用专门的退出码） |
 | 2026-12-15 | server 实现模型接入：列出 pi 的 provider 和各自是否已接入，把 pi 的登录过程经 `/ws` 转到发起接入的那个登录会话的网页上，退出；默认模型和 Bot 的模型只能选已接入的 provider 的模型；主机 runner 不再继承数据库地址、模型凭证和 `--env-file`。API key 的接入用真实的 key 走通，账号登录只验证到去浏览器授权那一步 |
+| 2026-12-15 | server 实现消息和任务：成员发消息唤醒 Bot、解析 @、插话、离线和没有模型时的提示、下发任务、回复流式推给网页并落库、停止、失联、server 重启后的收拾（`runs.ts`、`prompt.ts`、`api/messages.ts`）。用真实模型经 HTTP 接口和 `/ws` 走通了 Bot 的对话、追问、插话、停止、群聊里 @ 两个 Bot 并互相读到对方的回复、离线提示、重启。删掉 M0 临时的开发接口 `/dev/*` |
 
 ## 1. 定位与目标
 
@@ -117,13 +118,13 @@
 | ID | 需求 | 优先级 |
 |---|---|---|
 | C-1 | 两种对话。**Bot 的对话**：每个 Bot 自带一个，全团队可见，在里面发的消息都是给它的，不用 @。**群聊**：成员自己建，里面可以 @ 任意 Bot，没有 @ 任何 Bot 的消息不触发任务。两种对话都是一条按时间排列的消息流，没有线程，没有会话列表，也没有「新话题」按钮（DS Bot、OpenBot、Orca 都是这样）。Bot 被拉进群聊后，它自己的对话照常保留 | P0 |
-| C-2 | 在 Bot 的对话里发消息，或在任何对话里 `@Bot名`，触发该 Bot 在它的机器上执行任务，在这个对话里回复；可同时 @ 多个 Bot，各自回复 | P0 |
+| C-2 | 在 Bot 的对话里发消息，或在任何对话里 `@Bot名`，触发该 Bot 在它的机器上执行任务，在这个对话里回复；可同时 @ 多个 Bot，各自回复。群聊里按现有的 Bot 名匹配 `@`，不区分大小写，一个名字是另一个的开头时取长的；`@` 后面不是 Bot 名的不算。消息 1～20000 个字符 | P0 |
 | C-3 | 流式显示：文字、工具调用（命令与结果，结果折叠，超过 4 KB 截断） | P0 |
 | C-4 | 任务立即开始，不排队。Bot 正在执行这个对话里的任务时，再在这里给它发消息或 @ 它，算插话；它在别的对话里有任务，或者正在跑例行任务时，这里的任务照样并发执行 | P0 |
 | C-5 | 停止按钮，任何成员可点 | P0 |
-| C-6 | 上下文按「Bot + 对话」保留：Bot 在自己的对话里有一段，在它被 @ 过的每个群聊里各有一段，互不相通，都一直保留，过长时自动压缩。Bot 被唤醒时，除了这次的消息，还会读到这个对话里它上次发言之后的新消息（其他成员的话、其他 Bot 的回复、例行任务的结果）。跨对话要记住的东西靠 Bot 记忆（K-3），它在每个对话里都会带上 | P0 |
-| C-7 | @ 一个机器离线的 Bot：立即在对话里回复"机器离线" | P0 |
-| C-8 | 任务状态：执行中 / 完成 / 失败 / 已停止 | P0 |
+| C-6 | 上下文按「Bot + 对话」保留：Bot 在自己的对话里有一段，在它被 @ 过的每个群聊里各有一段，互不相通，都一直保留，过长时自动压缩。Bot 被唤醒时，除了这次的消息，还会读到这个对话里它上次发言之后的新消息（其他成员的话、其他 Bot 的回复、例行任务的结果）。跨对话要记住的东西靠 Bot 记忆（K-3），它在每个对话里都会带上。具体做法：提示词分【背景】和【这次的消息】两块，背景里每条标明是谁、什么时候说的，并写明不是交给它的任务；其他 Bot 的回复只取文字，不带工具调用的输出。Bot 在一段上下文里第一次被唤醒时带最近 20 条消息，之后最多带 50 条新消息，背景里每条最多 2000 个字符 | P0 |
+| C-7 | @ 一个机器离线的 Bot：立即在对话里回复"机器离线"（「机器离线，未执行。最后在线：…」）。没有可用的模型（没选、选的模型已经没有了、它的 provider 已经退出）时同样以这个 Bot 的名义说明原因和去哪里设置，不产生任务 | P0 |
+| C-8 | 任务状态：执行中 / 完成 / 失败 / 已停止。任务失败时，原因作为一段系统提示接在回复的最后 | P0 |
 | C-9 | 附件上传、私有群聊 | P1 |
 | C-10 | 群聊负责人：给群聊指定一个 Bot，没有 @ 任何 Bot 的消息由它回答或转给合适的 Bot（DS Bot 的群管理员、OpenBot 的频道负责人） | P1 |
 | C-11 | 重开 Bot 的对话：在对话的菜单里「开始新的一段」，Bot 空闲时才能用。Bot 在这个对话里的上下文清空，Bot 记忆、职责说明、例行任务都保留；之前的消息还在，仍然可以往上翻（DS Bot 的 `/new-part`、Orca 的 `new-chat`）。v1 不提供，成员不能手动清空上下文 | P1 |
@@ -247,7 +248,7 @@ apps/
       schema.ts           10 张表（6.5 节）
       settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
       auth.ts             密码哈希与登录会话
-      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法。已有：session、invites、members、machines、bots、chats、memory、settings
+      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法。已有：session、invites、members、machines、bots、chats、memory、settings、providers、messages
       testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
       service.ts          --install-service：server 这个服务的设置
       auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
@@ -258,7 +259,8 @@ apps/
       host-bot.ts         首次初始化时建主机 Bot，只建一次
       host-runner.ts      主机 runner 的启动参数和环境变量：去掉数据库地址、模型凭证和 --env-file
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
-      dev.ts              M0 临时的开发接口 /dev/*（MINIBOT_DEV=1 时挂载），M1 删除
+      runs.ts             消息和任务：存消息、找出要唤醒的 Bot、插话还是新任务、下发、回复落库与流式推送、失联、重启后的收拾
+      prompt.ts           唤醒 Bot 时用到的文字：解析 @、拼提示词、插话的写法、机器离线和没有模型时替 Bot 说的话
       runs.ts             解析 @、创建任务、派发
       routines.ts         例行任务：定时（croner）与 webhook 入口，触发时发一条消息唤醒 Bot
     drizzle.config.ts     只用来生成迁移 SQL
@@ -305,7 +307,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（任务状态只在内存里；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）、`dev.ts` 和拉起主机 runner；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，还没实现的是取消息和发消息、停止任务、例行任务这几组；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（只管执行中的任务，结束后交给 `runs.ts` 落库并从内存里清掉；`routine` 的 `call` 已有入口，但存储和调度的 `routines.ts` 还没有，现在调用一律回「server 还不支持例行任务」）和拉起主机 runner（M0 临时的开发接口 `dev.ts` 已经删掉）；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，取消息和发消息、停止任务也已经实现（`runs.ts`、`api/messages.ts`），用真实模型经 HTTP 接口和 `/ws` 走通过；还没实现的只剩例行任务这一组；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。`croner` 已经装好但还没有代码用到，暂时列在 `knip.jsonc` 的忽略项里；写了第一处 import 后要从那里删掉，否则 `pnpm check` 报错。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/chat.e2e.test.ts` 是对话的端到端测试（建账号、发消息、流式事件、落库、同一对话续接）；`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
@@ -412,7 +414,7 @@ sequenceDiagram
 running → succeeded | failed | cancelled
 ```
 
-机器断线期间，执行中的任务显示为"失联"；重连后以机器上报的状态为准。runner 进程重启时，未完成的任务标记为失败，不自动重跑。
+机器断线期间，执行中的任务显示为"失联"（只在接口和事件里，数据库里仍是执行中）；重连后以机器上报的状态为准，runner 不再报告的任务标成失败。runner 进程重启时，未完成的任务标记为失败，不自动重跑。server 重启时，开始接受连接之前把库里还是执行中的任务都标成失败（「server 重启，任务中断」），回复里还在执行的工具调用改成出错；之后 runner 重连时带来的这些任务由 server 让它停掉。执行中每 2 秒把已经完成的段落写一次库，所以 server 意外退出也只丢最后一两秒的内容。
 
 ## 7. 里程碑
 
