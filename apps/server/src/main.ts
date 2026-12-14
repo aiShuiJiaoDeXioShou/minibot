@@ -19,8 +19,9 @@ import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { mountDev } from "./dev.ts";
 import { createEvents } from "./events.ts";
+import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
-import { createModels, streamHandler } from "./llm.ts";
+import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
 import { createPersist } from "./persist.ts";
 import { loadSettings } from "./settings.ts";
 import { mountSockets } from "./sockets.ts";
@@ -50,6 +51,8 @@ const settings = await loadSettings(db);
 const joinKey = process.env.MINIBOT_JOIN_KEY ?? settings.joinKey;
 const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
+// 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。
+const credentialEnv = await credentialEnvNames(models);
 const events = createEvents();
 const persist = createPersist(db, events);
 const hub = createHub(joinKey, {
@@ -87,10 +90,10 @@ let stopping = false;
 let hostRunner: ReturnType<typeof spawn> | undefined;
 
 // 用同一个 Node 和同一个入口文件启动 runner：开发时是 cli.ts，发布后是 dist 里的 cli.js。
-// 去掉 --watch，否则子进程也会监视文件，和父进程各自重启。
+// 参数和环境变量里 server 自己的密钥都去掉，见 host-runner.ts。
 function spawnHostRunner() {
   const args = [
-    ...process.execArgv.filter((a) => !a.startsWith("--watch")),
+    ...hostRunnerExecArgv(process.execArgv),
     process.argv[1],
     "runner",
     "--server",
@@ -101,7 +104,8 @@ function spawnHostRunner() {
     "主机",
     "--host",
   ];
-  hostRunner = spawn(process.execPath, args, { stdio: "inherit" });
+  const env = hostRunnerEnv(process.env, credentialEnv);
+  hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
   hostRunner.on("exit", () => {
     if (!stopping) setTimeout(spawnHostRunner, 1000);
   });
@@ -112,5 +116,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     stopping = true;
     hostRunner?.kill();
-    process.exit(0);
+    // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出。
+    void settleCredentials(models).finally(() => process.exit(0));
   });
