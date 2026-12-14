@@ -19,7 +19,7 @@ import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
 import type { Db } from "../db.ts";
 import type { Events } from "../events.ts";
 import type { Hub } from "../hub.ts";
-import { findJobModel, type Models } from "../llm.ts";
+import { type Models, modelProblem } from "../llm.ts";
 import type { Persist } from "../persist.ts";
 
 /** 接口用到的全部依赖，`createApi` 和 `api/` 下每个资源的函数都收它。 */
@@ -28,7 +28,7 @@ export type ApiDeps = {
   db: Db;
   /** runner 的连接和执行中的任务：机器是否在线、Bot 是否在执行、停任务、断开机器。 */
   hub: Hub;
-  /** pi 的模型运行时：判断一个 `provider/id` 是不是 server 上有的模型。 */
+  /** pi 的模型运行时：列 provider、接入和退出、判断一个 `provider/id` 现在能不能选，都经 `llm.ts` 里的函数用它。 */
   models: Models;
   /** 往网页发事件（`/ws`）。数据改动成功之后调用 `events.publish`。 */
   events: Events;
@@ -104,15 +104,16 @@ export function text(
 }
 
 /**
- * 校验一个模型的写法（`provider/id`）并确认 server 上有这个模型。
+ * 校验一个模型的写法（`provider/id`）并确认它现在能选：server 上有这个模型，而且它的 provider 已经接入（PRD M-3）。
  * @param raw 请求体里的原值
  * @returns 原样的 `provider/id`
- * @throws 不是字符串、server 上没有这个模型时抛 400
+ * @throws 不是字符串、server 上没有这个模型、它的 provider 没有接入时抛 400，原因里写明是哪一种
  */
-export function modelRef(models: Models, raw: unknown): string {
+export async function modelRef(models: Models, raw: unknown): Promise<string> {
   if (typeof raw !== "string" || raw.length > 200 || !raw.includes("/"))
     throw new HttpError(400, "模型要写成 provider/id 的形式");
-  if (!findJobModel(models, raw)) throw new HttpError(400, `server 上没有模型 ${raw}`);
+  const problem = await modelProblem(models, raw);
+  if (problem) throw new HttpError(400, problem);
   return raw;
 }
 

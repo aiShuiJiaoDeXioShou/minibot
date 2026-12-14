@@ -3,7 +3,7 @@
  *
  * `joinKey` 和 `serverUrl` 只读，网页用它们拼加机器的命令（PRD D-5）：`joinKey` 是实际生效的那一把
  * （`ApiDeps.joinKey`），`serverUrl` 的来源见 `http.ts` 的 `resolveServerUrl`。
- * 默认模型一旦选了就只能换，不能清空（退出 provider 时的清空由模型接入那边做）。
+ * 默认模型只能选已接入的 provider 的模型；一旦选了就只能换，不能清空（退出 provider 时的清空在 `providers.ts` 里做）。
  */
 import type { Settings, UpdateSettingsBody } from "@minibot/protocol/api";
 import { Hono } from "hono";
@@ -20,9 +20,13 @@ import {
   resolveServerUrl,
 } from "./http.ts";
 
-function parseUpdate(body: Record<string, unknown>, models: Models): UpdateSettingsBody {
+async function parseUpdate(
+  body: Record<string, unknown>,
+  models: Models,
+): Promise<UpdateSettingsBody> {
   const update: UpdateSettingsBody = {};
-  if (body.defaultModel !== undefined) update.defaultModel = modelRef(models, body.defaultModel);
+  if (body.defaultModel !== undefined)
+    update.defaultModel = await modelRef(models, body.defaultModel);
   if (body.timezone !== undefined) {
     const timezone = typeof body.timezone === "string" ? parseTimezone(body.timezone.trim()) : "";
     if (!timezone) throw new HttpError(400, "时区要写 IANA 时区名，例如 Asia/Shanghai");
@@ -48,7 +52,7 @@ export function settingsApi({ db, models, events, joinKey, serverUrl }: ApiDeps)
   api.get("/settings", async (c) => c.json((await current(c)) satisfies Settings));
 
   api.patch("/settings", async (c) => {
-    const body = parseUpdate(await jsonBody(c), models);
+    const body = await parseUpdate(await jsonBody(c), models);
     if (body.defaultModel !== undefined || body.timezone !== undefined) {
       await readSettings(db);
       await db.update(settings).set({

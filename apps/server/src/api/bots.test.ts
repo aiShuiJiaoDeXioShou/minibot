@@ -6,6 +6,7 @@ import { bots, channels, messages, routines, runs } from "../schema.ts";
 import {
   connectRunner,
   FakeSocket,
+  loginableProvider,
   skipWithoutDatabase,
   testClient,
   testDeps,
@@ -29,6 +30,15 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
 
   test("没登录都是 401", async () => {
     deps = await testDeps(t.db);
+    // 一个没有接入的 provider：它的模型在目录里，但不能选。
+    deps.models.registerNativeProvider(
+      loginableProvider({
+        id: "offline",
+        name: "Offline",
+        models: ["o1"],
+        envVar: "MINIBOT_TEST_OFFLINE_KEY",
+      }),
+    );
     const page = new FakeSocket();
     deps.events.attach(page.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     page.send = (text) => void events.push(JSON.parse(text));
@@ -95,6 +105,11 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       [{ name: "x", prompt: undefined }, 400, "请填写职责说明"],
       [{ name: "x", prompt: "长".repeat(20_001) }, 400, "职责说明不能超过 20000 个字符"],
       [{ name: "x", model: "faux/没有这个" }, 400, "server 上没有模型 faux/没有这个"],
+      [
+        { name: "x", model: "offline/o1" },
+        400,
+        "Offline 还没有接入，不能选它的模型 offline/o1。先在设置里接入 Offline",
+      ],
       [{ name: "x", model: "没有斜杠" }, 400, "模型要写成 provider/id 的形式"],
       [{ name: "x", model: null }, 400, "模型要写成 provider/id 的形式"],
       [{ name: "x", machineId: "no-such" }, 404, "没有这台机器"],
@@ -149,6 +164,11 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       [{ name: "@" }, 400, "名称要写在一行里，不能有 @"],
       [{ prompt: 42 }, 400, "请填写职责说明"],
       [{ model: "faux/没有这个" }, 400, "server 上没有模型 faux/没有这个"],
+      [
+        { model: "offline/o1" },
+        400,
+        "Offline 还没有接入，不能选它的模型 offline/o1。先在设置里接入 Offline",
+      ],
     ];
     for (const [body, status, error] of cases) {
       const res = await web.patch(`/api/bots/${bot.id}`, body);

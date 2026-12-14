@@ -4,7 +4,8 @@
  * - 名称全团队唯一、不区分大小写，由数据库的唯一索引（`lower(name)`）判定：写入被拒绝就是重名，不另外先查一遍，
  *   两个人同时用同一个名字时也只有一个成功。
  * - 名称 1～40 个字符，写在一行里，不能有 `@`（群聊里用 `@名称` 指定 Bot）；职责说明最多 20000 个字符，可以为空。
- * - `model` 要是 server 上有的模型；不写（新建）或写 `null`（编辑）就是用团队的默认模型，数据库里存空。
+ * - `model` 要是已接入的 provider 的模型；不写（新建）或写 `null`（编辑）就是用团队的默认模型，数据库里存空。
+ *   只在请求体里带了 `model` 时检查：选好之后它的 provider 被退出了，Bot 的模型不变，改名、改职责说明不受影响。
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着。
  * - `running` 来自 hub，Bot 记忆副本由 `persist.ts` 在任务结束时写入，接口只读。
@@ -38,23 +39,23 @@ function botName(body: Record<string, unknown>): string {
 const botPrompt = (body: Record<string, unknown>): string =>
   text(body, "prompt", "职责说明", { min: 0, max: PROMPT_MAX });
 
-function parseCreate(body: Record<string, unknown>, models: Models): CreateBotBody {
+async function parseCreate(body: Record<string, unknown>, models: Models): Promise<CreateBotBody> {
   if (typeof body.machineId !== "string" || body.machineId === "")
     throw new HttpError(400, "请选择一台机器");
   return {
     machineId: body.machineId,
     name: botName(body),
     prompt: botPrompt(body),
-    ...(body.model !== undefined && { model: modelRef(models, body.model) }),
+    ...(body.model !== undefined && { model: await modelRef(models, body.model) }),
   };
 }
 
-function parseUpdate(body: Record<string, unknown>, models: Models): UpdateBotBody {
+async function parseUpdate(body: Record<string, unknown>, models: Models): Promise<UpdateBotBody> {
   return {
     ...(body.name !== undefined && { name: botName(body) }),
     ...(body.prompt !== undefined && { prompt: botPrompt(body) }),
     ...(body.model !== undefined && {
-      model: body.model === null ? null : modelRef(models, body.model),
+      model: body.model === null ? null : await modelRef(models, body.model),
     }),
   };
 }
@@ -100,7 +101,7 @@ export function botsApi({ db, hub, models, events }: ApiDeps) {
   api.get("/bots", async (c) => c.json((await listBots(db, hub)) satisfies Bot[]));
 
   api.post("/bots", async (c) => {
-    const body = parseCreate(await jsonBody(c), models);
+    const body = await parseCreate(await jsonBody(c), models);
     const id = await db
       .transaction(async (tx) => {
         const [bot] = await tx
@@ -123,7 +124,7 @@ export function botsApi({ db, hub, models, events }: ApiDeps) {
 
   api.patch("/bots/:id", async (c) => {
     const id = c.req.param("id");
-    const body = parseUpdate(await jsonBody(c), models);
+    const body = await parseUpdate(await jsonBody(c), models);
     // 一个字段都没写时不更新（空的 `set` 是一条不合法的 SQL），直接返回现在的样子。
     if (Object.keys(body).length > 0) {
       const updated = await db
