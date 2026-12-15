@@ -136,7 +136,7 @@ export function Gallery() {
     {
       to: paths.chat("g-patrol"),
       title: "群聊 · 例行任务",
-      note: "每日巡检触发两次，几个 Bot 各自回报；失败、离线、接着 @ 一个 Bot（C-1、C-2、C-6、R-5）",
+      note: "每日巡检触发两次，几个 Bot 各自回报；失败、离线、接着 @ 一个 Bot；点群聊名可以删除（C-1、C-2、C-6、R-5）",
     },
     {
       to: paths.chat("g-ops"),
@@ -148,12 +148,23 @@ export function Gallery() {
     {
       to: paths.settings,
       title: "设置",
-      note: "接入模型、默认模型、时区、加入密钥、成员、外观（M-3、M-5）",
+      note: "接入模型、默认模型、时区、更换加入密钥、成员（重置链接、移除）、修改密码（现在的密码填 wrongpass 看出错）、外观（M-3、M-5、A-2）",
+    },
+    {
+      to: `${paths.settings}?env`,
+      title: "设置 · 加入密钥来自环境变量",
+      note: "设了 MINIBOT_JOIN_KEY 时不能在网页上更换（D-5）",
     },
     { to: paths.setup, title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
     { to: paths.login, title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
     { to: paths.invite("demo"), title: "通过邀请注册", note: "A-1" },
     { to: paths.invite("expired"), title: "邀请失效", note: "显示 server 给的原因（A-1）" },
+    { to: paths.reset("demo"), title: "重置密码", note: "用同事生成的重置链接设新密码并登录" },
+    {
+      to: paths.reset("used"),
+      title: "重置链接失效",
+      note: "地址写 used、expired、revoked 看各自的原因",
+    },
   ];
   return (
     <div className="h-full overflow-y-auto">

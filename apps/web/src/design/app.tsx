@@ -5,7 +5,7 @@
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
 import { type ReactNode, useMemo, useState } from "react";
-import { Route, Routes, useNavigate, useParams } from "react-router";
+import { Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame } from "@/components/bot-header.tsx";
 import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
 import type { MentionCandidate } from "@/components/chat/composer.tsx";
@@ -24,7 +24,9 @@ import { BotSettingsView } from "@/views/bot-settings.tsx";
 import { GroupChatView } from "@/views/group-chat.tsx";
 import { MachinesView } from "@/views/machines.tsx";
 import { MemoryView } from "@/views/memory.tsx";
+import type { ChatImpact } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "@/views/onboarding.tsx";
+import { ResetPasswordView } from "@/views/reset-password.tsx";
 import { SettingsView } from "@/views/settings.tsx";
 
 const BASE = "/design";
@@ -182,7 +184,10 @@ function DesignChat() {
   const dir = useDir();
   const candidates = useCandidates();
   const now = useNow(false);
+  const navigate = useNavigate();
   const { chatId } = useParams();
+  // 确认弹窗打开时算一次要删掉什么，和正式页面打开时才向 server 要一样。
+  const [impact, setImpact] = useState<ChatImpact>();
   const chat = s.chats.find((c) => c.id === chatId);
   if (chat?.kind !== "group") return <NotFound what="群聊" />;
   return (
@@ -194,6 +199,18 @@ function DesignChat() {
       candidates={candidates}
       onSend={(text) => actions.send(chat.id, text)}
       onStop={actions.stop}
+      menu={{
+        impact: impact ? { data: impact } : {},
+        botName: (botId) => dir.bots.get(botId)?.name,
+        onOpen: () => {
+          setImpact(undefined);
+          setTimeout(() => setImpact(actions.chatImpact(chat.id)), 400);
+        },
+        onDelete: async () => {
+          await actions.deleteChat(chat.id);
+          void navigate(to.home);
+        },
+      }}
     />
   );
 }
@@ -249,12 +266,23 @@ function LoginDialog() {
 function DesignSettings() {
   const s = useDesign();
   const now = useNow(false);
+  // 地址带 ?env 时假装加入密钥来自 server 的环境变量 MINIBOT_JOIN_KEY。
+  const [params] = useSearchParams();
   return (
     <>
       <SettingsView
         models={{ data: { providers: s.providers, defaultModel: s.defaultModel } }}
-        team={{ data: { timezone: s.timezone, timezones: TIMEZONES, joinKey: s.joinKey } }}
+        team={{
+          data: {
+            timezone: s.timezone,
+            timezones: TIMEZONES,
+            joinKey: s.joinKey,
+            joinKeyFromEnv: params.has("env"),
+          },
+        }}
         members={{ data: s.members }}
+        meId={s.meId}
+        resets={s.resets}
         invite={s.invite}
         now={now}
         onConnect={actions.connect}
@@ -262,6 +290,10 @@ function DesignSettings() {
         onDefaultModel={actions.setDefaultModel}
         onTimezone={actions.setTimezone}
         onInvite={actions.createInvite}
+        onChangePassword={actions.changePassword}
+        onReset={actions.createReset}
+        onRemove={actions.removeMember}
+        onRotateJoinKey={actions.rotateJoinKey}
       />
       <LoginDialog />
     </>
@@ -318,6 +350,37 @@ function DesignLogin({ mode }: { mode: "login" | "invite" }) {
   );
 }
 
+// 重置链接失效的几种原因，和 server 给的一样。地址里的 token 写成这几个词之一就显示对应的原因。
+const RESET_REASONS: Record<string, string> = {
+  used: "这条重置链接已经用过了。忘了新密码的话，请让同事重新生成一条",
+  expired: "这条重置链接已经过期，请让同事重新生成一条",
+  revoked:
+    "这条重置链接已经作废：之后又生成过新的，或者密码已经改过了。还需要的话，请用最新的那一条或让同事重新生成",
+};
+
+function DesignReset() {
+  const s = useDesign();
+  const navigate = useNavigate();
+  const { token = "" } = useParams();
+  const reason = RESET_REASONS[token];
+  if (reason)
+    return (
+      <EntryCard
+        botId={PLACEHOLDER_BOT_ID}
+        mood="sad"
+        title="这条重置链接用不了"
+        description={reason}
+      />
+    );
+  return (
+    <ResetPasswordView
+      member={s.members.find((m) => m.id === "li") ?? s.members[0]!}
+      hostBotId={PLACEHOLDER_BOT_ID}
+      onSubmit={() => navigate(to.bot("bot-host-35"))}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -328,6 +391,7 @@ export default function DesignApp() {
         <Route path="setup" element={<DesignSetup />} />
         <Route path="login" element={<DesignLogin mode="login" />} />
         <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
+        <Route path="reset/:token" element={<DesignReset />} />
         <Route index element={page(<Gallery />)} />
         <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />

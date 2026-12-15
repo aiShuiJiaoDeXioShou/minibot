@@ -12,6 +12,7 @@ import {
 } from "@/components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
 import { useAction } from "@/lib/use-action.ts";
+import { type ChatMenu, ChatTitleMenu } from "@/views/chat-menu.tsx";
 
 type GroupChat = Extract<Chat, { kind: "group" }>;
 
@@ -21,13 +22,16 @@ const MAX_AVATARS = 5;
 /**
  * 群聊的顶栏：`#`、群聊名，右边是在这个群聊里说过话的 Bot 的头像。
  * @param props.bots 说过话的 Bot，按出现的先后；`offline` 是它所在的机器离线
+ * @param props.menu 给了就把群聊名做成菜单（删除这个群聊）
  */
 export function GroupChatHeader({
   chat,
   bots,
+  menu,
 }: {
   chat: GroupChat;
   bots: readonly { id: string; name: string; offline: boolean }[];
+  menu?: ChatMenu;
 }) {
   const names = bots.map((b) => b.name).join("、");
   return (
@@ -35,7 +39,7 @@ export function GroupChatHeader({
       <span className="inline-flex size-7 items-center justify-center rounded-full border bg-card">
         #
       </span>
-      <h1 className="min-w-0 flex-1 truncate text-title">{chat.name}</h1>
+      <ChatTitleMenu name={chat.name} menu={menu} />
       {bots.length > 0 && (
         <div
           role="img"
@@ -60,6 +64,7 @@ export function GroupChatHeader({
  * @param props.older 还有更早的消息时怎么取；不给时不分页
  * @param props.onSend 发一条消息；里面 @ 到的 Bot 由调用方唤醒。返回 Promise 时等它的结果，失败的原因显示在输入框上面
  * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
+ * @param props.menu 顶栏的群聊菜单，见 `GroupChatHeader`
  */
 export function GroupChatView({
   chat,
@@ -70,6 +75,7 @@ export function GroupChatView({
   candidates,
   onSend,
   onStop,
+  menu,
 }: {
   chat: GroupChat;
   messages: readonly Message[];
@@ -79,6 +85,7 @@ export function GroupChatView({
   candidates: readonly MentionCandidate[];
   onSend: (text: string) => Promise<unknown> | void;
   onStop: (runId: string) => Promise<unknown> | void;
+  menu?: ChatMenu;
 }) {
   const send = useAction(onSend);
   const botIds = [
@@ -97,6 +104,7 @@ export function GroupChatView({
           name: dir.bots.get(id)?.name ?? "已删除的 Bot",
           offline: dir.offline.has(id),
         }))}
+        menu={menu}
       />
       <ChatPane
         older={older}

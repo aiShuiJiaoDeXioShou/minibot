@@ -9,6 +9,7 @@ import { HomePage } from "@/pages/home.tsx";
 import { InvitePage } from "@/pages/invite.tsx";
 import { MachinesPage } from "@/pages/machines.tsx";
 import { MemoryPage } from "@/pages/memory.tsx";
+import { ResetPage } from "@/pages/reset.tsx";
 import { SettingsPage } from "@/pages/settings.tsx";
 import { SetupPage } from "@/pages/setup.tsx";
 
@@ -17,7 +18,8 @@ const DesignApp = lazy(() => import("@/design/app.tsx"));
 
 /**
  * 全站的路由。地址里的 `botId`、`chatId` 是 server 给的 id，不是名称（名称可以改）。
- * `Gate` 下面的页面都要登录：没登录时 `Gate` 在原地显示登录页。`/setup` 和 `/invite/:token` 不在外框里，自己判断登录状态。
+ * `Gate` 下面的页面都要登录：没登录时 `Gate` 在原地显示登录页。`/setup`、`/invite/:token` 和 `/reset/:token`（找回密码）
+ * 不在外框里，自己判断登录状态。
  */
 export const router = createBrowserRouter([
   {
@@ -38,6 +40,7 @@ export const router = createBrowserRouter([
   },
   { path: "setup", element: <SetupPage /> },
   { path: "invite/:token", element: <InvitePage /> },
+  { path: "reset/:token", element: <ResetPage /> },
   {
     path: "design/*",
     element: (

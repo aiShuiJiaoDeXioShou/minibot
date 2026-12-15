@@ -1,17 +1,30 @@
-/** 设置页：接入模型、选默认模型、默认时区、加入密钥、成员和邀请（PRD M-3、M-5、R-3、D-5、A-1）。 */
+/**
+ * 设置页：接入模型、选默认模型、默认时区、加入密钥（含更换）、成员和邀请、重置链接和移除成员、修改密码
+ * （PRD M-3、M-5、R-3、D-5、A-1、A-2）。
+ */
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useState } from "react";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { errorText } from "@/lib/api.ts";
 import { paths } from "@/lib/paths.ts";
-import { membersQuery, useCreateInvite } from "@/lib/queries/account.ts";
+import {
+  membersQuery,
+  sessionQuery,
+  useChangePassword,
+  useCreateInvite,
+  useCreateReset,
+  useRemoveMember,
+} from "@/lib/queries/account.ts";
 import {
   providersQuery,
   settingsQuery,
   useDisconnectProvider,
+  useRotateJoinKey,
   useUpdateSettings,
 } from "@/lib/queries/settings.ts";
 import { useModelLogin } from "@/lib/use-model-login.ts";
 import { useNow } from "@/lib/use-now.ts";
+import type { ResetLink } from "@/views/account-settings.tsx";
 import { SettingsView } from "@/views/settings.tsx";
 
 // 浏览器认识的全部 IANA 时区名。有的浏览器不列 UTC，补上。
@@ -28,7 +41,7 @@ function waiting(...queries: UseQueryResult[]) {
   };
 }
 
-/** 设置页。邀请链接由网页用当前地址拼，只在生成它的这一页上看得到。 */
+/** 设置页。邀请链接和重置链接由网页用当前地址拼，只在生成它的这一页上看得到。 */
 export function SettingsPage() {
   const now = useNow(false);
   const settings = useQuery(settingsQuery);
@@ -37,6 +50,13 @@ export function SettingsPage() {
   const update = useUpdateSettings();
   const disconnect = useDisconnectProvider();
   const invite = useCreateInvite();
+  const session = useQuery(sessionQuery);
+  const changePassword = useChangePassword();
+  const createReset = useCreateReset();
+  const removeMember = useRemoveMember();
+  const rotateJoinKey = useRotateJoinKey();
+  // 每个成员只留最新生成的那一条：之前的已经被 server 作废了。
+  const [resets, setResets] = useState<ResetLink[]>([]);
   const login = useModelLogin(providers.data);
   const timezone = settings.data?.timezone;
   return (
@@ -55,11 +75,14 @@ export function SettingsPage() {
                   // server 上存的时区这个浏览器不一定认识，不在列表里时补上，否则下拉框显示不出当前值。
                   timezones: TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES],
                   joinKey: settings.data.joinKey,
+                  joinKeyFromEnv: settings.data.joinKeyFromEnv === true,
                 },
               }
             : waiting(settings)
         }
         members={members.data ? { data: members.data } : waiting(members)}
+        meId={session.data?.state === "signedIn" ? session.data.member.id : ""}
+        resets={resets}
         invite={
           invite.data && {
             link: location.origin + paths("").invite(invite.data.token),
@@ -72,6 +95,17 @@ export function SettingsPage() {
         onDefaultModel={(defaultModel) => update.mutateAsync({ defaultModel })}
         onTimezone={(tz) => update.mutateAsync({ timezone: tz })}
         onInvite={() => invite.mutateAsync()}
+        onChangePassword={(body) => changePassword.mutateAsync(body)}
+        onReset={async (memberId) => {
+          const reset = await createReset.mutateAsync(memberId);
+          const link = location.origin + paths("").reset(reset.token);
+          setResets((all) => [
+            ...all.filter((r) => r.memberId !== memberId),
+            { memberId, link, expiresAt: reset.expiresAt },
+          ]);
+        }}
+        onRemove={(memberId) => removeMember.mutateAsync(memberId)}
+        onRotateJoinKey={() => rotateJoinKey.mutateAsync()}
       />
       <ModelLoginDialog
         provider={login.provider}

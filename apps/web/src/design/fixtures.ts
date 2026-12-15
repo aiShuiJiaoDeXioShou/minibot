@@ -13,6 +13,7 @@ import type {
   Routine,
   RunStatus,
 } from "@minibot/protocol/api";
+import type { ResetLink } from "@/views/account-settings.tsx";
 import type { InviteLink } from "@/views/settings.tsx";
 
 /**
@@ -34,6 +35,8 @@ export type DesignState = {
   serverUrl: string;
   memory: string;
   invite: InviteLink | undefined;
+  /** 在设置页上给别的成员生成过的重置链接，每人只留最新的一条。 */
+  resets: ResetLink[];
 };
 
 const MIN = 60_000;
@@ -609,5 +612,6 @@ export function seed(): DesignState {
     serverUrl: "http://192.168.1.10:3000",
     memory: MEMORY,
     invite: undefined,
+    resets: [],
   };
 }

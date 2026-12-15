@@ -1,5 +1,5 @@
 /**
- * 对话的取法和改法（PRD C-1 ～ C-5）：对话列表、新建群聊，以及对话里的消息——分页取、发送、停止任务。
+ * 对话的取法和改法（PRD C-1 ～ C-5）：对话列表、新建和删除群聊，以及对话里的消息——分页取、发送、停止任务。
  * 消息缓存的结构见 `lib/messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/events.ts`）。
  */
 import {
@@ -69,5 +69,29 @@ export function useSendMessage(chatId: string) {
 export function useStopRun() {
   return useMutation({
     mutationFn: (runId: string) => api("POST /api/runs/:id/stop", { params: { id: runId } }),
+  });
+}
+
+/** 删除一个群聊会一起删掉什么（消息条数、发到这里的例行任务），确认弹窗打开时取；每次打开都重新取。 */
+export const chatImpactQuery = (chatId: string) =>
+  queryOptions({
+    queryKey: keys.chatImpact(chatId),
+    queryFn: () => api("GET /api/chats/:id/impact", { params: { id: chatId } }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+/**
+ * 删除一个群聊。成功后从对话列表里拿掉它、丢掉它的消息；被删掉的例行任务所在的 Bot 的列表由 `changed: routines` 重取。
+ * 跳转由调用方做。
+ */
+export function useDeleteChat() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (chatId: string) => api("DELETE /api/chats/:id", { params: { id: chatId } }),
+    onSuccess: (_, chatId) => {
+      client.setQueryData(chatsQuery.queryKey, (chats) => chats?.filter((c) => c.id !== chatId));
+      client.removeQueries({ queryKey: keys.messages(chatId) });
+    },
   });
 }

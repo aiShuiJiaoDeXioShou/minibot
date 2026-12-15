@@ -1,5 +1,5 @@
 /**
- * 全团队的设置和模型 provider 的取法和改法（PRD M-3、M-5、R-3、D-5）。
+ * 全团队的设置和模型 provider 的取法和改法（PRD M-3、M-5、R-3、D-5），包括更换加入密钥。
  * 接入一个 provider 是一个多步的过程，不在这里，见 `lib/use-model-login.ts`。
  */
 import type { UpdateSettingsBody } from "@minibot/protocol/api";
@@ -38,5 +38,14 @@ export function useDisconnectProvider() {
         client.invalidateQueries({ queryKey: keys.providers }),
         client.invalidateQueries({ queryKey: keys.settings }),
       ]),
+  });
+}
+
+/** 更换加入密钥。成功后缓存换成 server 返回的设置（里面是新的密钥）。 */
+export function useRotateJoinKey() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api("POST /api/settings/join-key"),
+    onSuccess: (settings) => client.setQueryData(settingsQuery.queryKey, settings),
   });
 }

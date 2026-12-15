@@ -1,8 +1,9 @@
 /**
- * 账号这一类数据的取法和改法：登录状态、登录登出、创建第一个账号、成员、邀请（PRD A-1、D-4）。
+ * 账号这一类数据的取法和改法：登录状态、登录登出、创建第一个账号、成员、邀请（PRD A-1、D-4），
+ * 改密码、重置链接（找回密码）、移除成员。
  * 登录状态放在缓存的 `keys.session` 下，全站从这里读「现在是谁」。
  */
-import type { AccountBody, LoginBody, SignedIn } from "@minibot/protocol/api";
+import type { AccountBody, ChangePasswordBody, LoginBody, SignedIn } from "@minibot/protocol/api";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api.ts";
 import { keys } from "@/lib/keys.ts";
@@ -27,8 +28,8 @@ export const inviteQuery = (token: string) =>
   });
 
 // 登录成功：先丢掉缓存里要登录才能取的数据（可能是上一个登录的人留下的），再记下现在是谁。
-// 登录状态和邀请是否有效不用登录就能取，而且这时页面可能正显示着它们，留着。
-const PUBLIC_KEYS: unknown[] = [keys.session[0], keys.invite("")[0]];
+// 登录状态、邀请和重置链接是否有效不用登录就能取，而且这时页面可能正显示着它们，留着。
+const PUBLIC_KEYS: unknown[] = [keys.session[0], keys.invite("")[0], keys.reset("")[0]];
 
 function signedIn(client: QueryClient, session: SignedIn) {
   client.removeQueries({ predicate: (query) => !PUBLIC_KEYS.includes(query.queryKey[0]) });
@@ -75,4 +76,48 @@ export function useLogout() {
 /** 生成一条邀请。链接由调用方用当前地址和返回的 `token` 拼。 */
 export function useCreateInvite() {
   return useMutation({ mutationFn: () => api("POST /api/invites") });
+}
+
+/** 一条重置链接是否还能用、是给谁的。重置页打开时取，不用登录。 */
+export const resetQuery = (token: string) =>
+  queryOptions({
+    queryKey: keys.reset(token),
+    queryFn: () => api("GET /api/resets/:token", { params: { token } }),
+  });
+
+/** 用重置链接设新密码并登录。和登录一样，成功后先丢掉别人留下的缓存。 */
+export function useAcceptReset(token: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) =>
+      api("POST /api/resets/:token/accept", { params: { token }, body: { password } }),
+    onSuccess: (session) => signedIn(client, session),
+  });
+}
+
+/** 改自己的密码。现在的密码不对时失败原因是 server 给的那一句。成功后这个登录会话照常可用，不用改缓存。 */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: ChangePasswordBody) => api("POST /api/password", { body }),
+  });
+}
+
+/** 给别的成员生成一条重置链接，参数是成员 id。链接由调用方用当前地址和返回的 `token` 拼。 */
+export function useCreateReset() {
+  return useMutation({
+    mutationFn: (memberId: string) =>
+      api("POST /api/members/:id/reset", { params: { id: memberId } }),
+  });
+}
+
+/** 移除一个成员，参数是成员 id。成功后直接从成员列表里拿掉；别的网页靠 `changed: members` 重取。 */
+export function useRemoveMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (memberId: string) => api("DELETE /api/members/:id", { params: { id: memberId } }),
+    onSuccess: (_, memberId) =>
+      client.setQueryData(membersQuery.queryKey, (members) =>
+        members?.filter((m) => m.id !== memberId),
+      ),
+  });
 }

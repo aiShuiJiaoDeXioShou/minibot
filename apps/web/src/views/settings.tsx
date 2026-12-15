@@ -1,5 +1,6 @@
 /**
- * 设置页：模型（PRD M-3、M-5）、团队的默认时区和加入密钥（R-3、D-5）、成员与邀请（A-1）、外观。
+ * 设置页：模型（PRD M-3、M-5）、团队的默认时区和加入密钥（R-3、D-5）、成员与邀请（A-1）、修改密码、外观。
+ * 改密码、重置链接、移除成员、更换加入密钥这几块的界面在 `account-settings.tsx`。
  * 接入模型的弹窗由外层控制（它要和 server 来回传 pi 的提问），这里只交出「要接入哪个 provider」。
  * 其余的修改（默认模型、时区、退出 provider、生成邀请）交给外层去请求，结果在各自的控件旁原地显示。
  * 模型、团队、成员三个分组的数据来自不同的接口，各自显示加载中和没取到：一个取不到不影响另外两个。
@@ -11,6 +12,12 @@ import { Page } from "@/components/layout.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
 import { ProviderList, ServerOnlyHint } from "@/components/provider-list.tsx";
 import { WorkingDots } from "@/components/status.tsx";
+import {
+  JoinKeyRotate,
+  MemberActions,
+  PasswordCard,
+  type ResetLink,
+} from "@/views/account-settings.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
@@ -163,8 +170,16 @@ function ProviderRow({
 /** 「模型」分组的数据。 */
 export type ModelSettings = { providers: readonly Provider[]; defaultModel: string | undefined };
 
-/** 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`。 */
-export type TeamSettings = { timezone: string; timezones: readonly string[]; joinKey: string };
+/**
+ * 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`；
+ * `joinKeyFromEnv` 为真时加入密钥来自 server 的环境变量，不能更换。
+ */
+export type TeamSettings = {
+  timezone: string;
+  timezones: readonly string[];
+  joinKey: string;
+  joinKeyFromEnv: boolean;
+};
 
 function ModelFields({
   providers,
@@ -225,8 +240,13 @@ function TeamFields({
   timezone,
   timezones,
   joinKey,
+  joinKeyFromEnv,
   onTimezone,
-}: TeamSettings & { onTimezone: (timezone: string) => Promise<unknown> | void }) {
+  onRotateJoinKey,
+}: TeamSettings & {
+  onTimezone: (timezone: string) => Promise<unknown> | void;
+  onRotateJoinKey: () => Promise<unknown> | void;
+}) {
   const setTimezone = useAction(onTimezone);
   return (
     <>
@@ -258,6 +278,7 @@ function TeamFields({
         <span className="text-label-md text-muted-foreground">加入密钥</span>
         <CopyField value={joinKey} />
         <FieldHint>全团队共用一把。拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
+        <JoinKeyRotate fromEnv={joinKeyFromEnv} onRotate={onRotateJoinKey} />
       </div>
     </>
   );
@@ -265,26 +286,46 @@ function TeamFields({
 
 function MemberFields({
   members,
+  meId,
+  resets,
   invite,
   now,
   onInvite,
+  onReset,
+  onRemove,
 }: {
   members: readonly Member[];
+  meId: string;
+  resets: readonly ResetLink[];
   invite: InviteLink | undefined;
   now: number;
   onInvite: () => Promise<unknown> | void;
+  onReset: (memberId: string) => Promise<unknown> | void;
+  onRemove: (memberId: string) => Promise<unknown> | void;
 }) {
   const createInvite = useAction(onInvite);
   return (
     <>
       <ul className="flex flex-col gap-1">
         {members.map((m) => (
-          <li key={m.id} className="flex items-center gap-3 py-1">
+          <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
             <MemberAvatar name={m.name} size={32} />
-            <span className="min-w-0">
-              <span className="block text-label-lg">{m.name}</span>
-              <span className="block text-label-sm text-muted-foreground">{m.email}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-label-lg">
+                {m.name}
+                {m.id === meId && <span className="text-muted-foreground">（你）</span>}
+              </span>
+              <span className="block truncate text-label-sm text-muted-foreground">{m.email}</span>
             </span>
+            {m.id !== meId && (
+              <MemberActions
+                member={m}
+                reset={resets.find((r) => r.memberId === m.id)}
+                now={now}
+                onReset={() => onReset(m.id)}
+                onRemove={() => onRemove(m.id)}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -313,8 +354,10 @@ function MemberFields({
 }
 
 /**
- * 修改类的回调（`onDisconnect`、`onDefaultModel`、`onTimezone`、`onInvite`）返回 Promise 时，等它结束之前对应的控件不可用，
- * 被拒绝时在控件下面显示它的原因。
+ * 修改类的回调（`onDisconnect`、`onDefaultModel`、`onTimezone`、`onInvite`、`onChangePassword`、`onReset`、`onRemove`、
+ * `onRotateJoinKey`）返回 Promise 时，等它结束之前对应的控件不可用，被拒绝时在控件旁边显示它的原因。
+ * @param props.meId 当前登录的成员：成员列表里自己那一行没有「生成重置链接」和「移除」
+ * @param props.resets 这一页上生成过的重置链接，每个成员最多一条（最新的）
  * @param props.invite 已经生成的邀请；没有时只显示「生成邀请链接」按钮
  * @param props.now 显示邀请失效时间用的当前时刻
  * @param props.onConnect 要接入某个 provider，参数是 provider id；外层打开接入弹窗
@@ -323,6 +366,8 @@ export function SettingsView({
   models,
   team,
   members,
+  meId,
+  resets,
   invite,
   now,
   onConnect,
@@ -330,10 +375,16 @@ export function SettingsView({
   onDefaultModel,
   onTimezone,
   onInvite,
+  onChangePassword,
+  onReset,
+  onRemove,
+  onRotateJoinKey,
 }: {
   models: Loaded<ModelSettings>;
   team: Loaded<TeamSettings>;
   members: Loaded<readonly Member[]>;
+  meId: string;
+  resets: readonly ResetLink[];
   invite: InviteLink | undefined;
   now: number;
   onConnect: (providerId: string) => void;
@@ -341,6 +392,10 @@ export function SettingsView({
   onDefaultModel: (model: string) => Promise<unknown> | void;
   onTimezone: (timezone: string) => Promise<unknown> | void;
   onInvite: () => Promise<unknown> | void;
+  onChangePassword: (body: { current: string; password: string }) => Promise<unknown> | void;
+  onReset: (memberId: string) => Promise<unknown> | void;
+  onRemove: (memberId: string) => Promise<unknown> | void;
+  onRotateJoinKey: () => Promise<unknown> | void;
 }) {
   return (
     <Page narrow title="设置">
@@ -360,7 +415,9 @@ export function SettingsView({
       </Section>
 
       <Section title="团队" source={team}>
-        {(data) => <TeamFields {...data} onTimezone={onTimezone} />}
+        {(data) => (
+          <TeamFields {...data} onTimezone={onTimezone} onRotateJoinKey={onRotateJoinKey} />
+        )}
       </Section>
 
       <Section
@@ -368,8 +425,21 @@ export function SettingsView({
         description="所有成员权限相同，都可以管理机器、Bot 和团队记忆。"
         source={members}
       >
-        {(data) => <MemberFields members={data} invite={invite} now={now} onInvite={onInvite} />}
+        {(data) => (
+          <MemberFields
+            members={data}
+            meId={meId}
+            resets={resets}
+            invite={invite}
+            now={now}
+            onInvite={onInvite}
+            onReset={onReset}
+            onRemove={onRemove}
+          />
+        )}
       </Section>
+
+      <PasswordCard onChange={onChangePassword} />
 
       <Card className="gap-4">
         <div className="space-y-1">

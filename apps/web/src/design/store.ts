@@ -13,6 +13,7 @@ import { parseInline } from "@/lib/markdown.ts";
 import type {
   AuthMethod,
   Author,
+  ChatImpact,
   LoginStep,
   Message,
   Part,
@@ -322,6 +323,9 @@ async function finishLogin(providerId: string) {
   }));
 }
 
+// 假的加入密钥的一段：4 个大写字母或数字。
+const keyPart = () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "0");
+
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
@@ -429,6 +433,55 @@ export const actions = {
   },
   setTimezone(timezone: string) {
     set(() => ({ timezone }));
+  },
+  /** 改自己的密码。现在的密码填 wrongpass 时模拟 server 拒绝。 */
+  async changePassword(body: { current: string; password: string }) {
+    await sleep(400);
+    if (body.current === "wrongpass") throw new Error("现在的密码不对，请重新输入");
+  },
+  /** 给别的成员生成一条重置链接，之前给这个成员生成的不再显示（server 上已作废）。 */
+  async createReset(memberId: string) {
+    await sleep(300);
+    const link = `${state.serverUrl}/reset/${Math.random().toString(36).slice(2, 12)}`;
+    set((s) => ({
+      resets: [
+        ...s.resets.filter((r) => r.memberId !== memberId),
+        { memberId, link, expiresAt: Date.now() + 24 * 3600_000 },
+      ],
+    }));
+  },
+  /** 移除一个成员：他说过的话留着，按查不到的成员显示成「已离开的成员」。 */
+  async removeMember(memberId: string) {
+    await sleep(400);
+    set((s) => ({
+      members: s.members.filter((m) => m.id !== memberId),
+      resets: s.resets.filter((r) => r.memberId !== memberId),
+    }));
+  },
+  /** 更换加入密钥。 */
+  async rotateJoinKey() {
+    await sleep(400);
+    set(() => ({ joinKey: `${keyPart()}-${keyPart()}-${keyPart()}-${keyPart()}` }));
+  },
+  /** 删除一个群聊会一起删掉什么，和 server 的 `GET /api/chats/:id/impact` 一样。 */
+  chatImpact(chatId: string): ChatImpact {
+    return {
+      messages: state.messages.filter((m) => m.chatId === chatId).length,
+      routines: state.routines
+        .filter((r) => r.chatId === chatId)
+        .map((r) => ({ id: r.id, name: r.name, botId: r.botId })),
+    };
+  },
+  /** 删除一个群聊，连同消息和发到这里的例行任务；正在执行的任务先停止。 */
+  async deleteChat(chatId: string) {
+    await sleep(500);
+    for (const m of state.messages)
+      if (m.chatId === chatId && m.run?.status === "running") stopped.add(m.run.id);
+    set((s) => ({
+      chats: s.chats.filter((c) => c.id !== chatId),
+      messages: s.messages.filter((m) => m.chatId !== chatId),
+      routines: s.routines.filter((r) => r.chatId !== chatId),
+    }));
   },
   createInvite() {
     set((s) => ({
