@@ -3,8 +3,9 @@
  * 新消息出现时，只有用户本来就在底部才自动滚到底（DESIGN.md「Motion」一节），往上翻着看时不打扰；
  * 例外是自己刚发了一条：这时总是回到底部，看得到自己的话和接下来的回复。
  * 翻到顶上时取更早的一页；更早的消息加在上面后，保持用户眼前的内容不动。
+ * 不经过这里重新渲染的高度变化（窗口变窄、展开一条工具调用的输出）由 `ResizeObserver` 处理，同样只在底部时跟到底。
  */
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { EventLine } from "@/components/chat/parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
@@ -55,6 +56,18 @@ export function ChatPane({
     lastFirstId.current = firstId;
     fromBottom.current = el.scrollHeight - el.scrollTop;
   });
+  useEffect(() => {
+    const el = scroller.current;
+    const content = el?.firstElementChild;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+      fromBottom.current = el.scrollHeight - el.scrollTop;
+    });
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
