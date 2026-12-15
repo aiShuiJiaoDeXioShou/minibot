@@ -160,7 +160,9 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "settings" }) {
   const { botId } = useParams();
   const bots = useQuery(botsQuery);
   const machines = useQuery(machinesQuery);
-  const routines = useQuery({ ...routinesQuery(botId ?? ""), enabled: Boolean(botId) });
+  // 只在 Bot 还在列表里时取：删掉这个 Bot 后、跳走之前，页面还会再渲染一次，这时不能再请求它的例行任务。
+  const known = Boolean(botId && bots.data?.some((b) => b.id === botId));
+  const routines = useQuery({ ...routinesQuery(botId ?? ""), enabled: known });
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (
