@@ -60,18 +60,16 @@ function RoutineCard({
   return (
     <Card>
       <CardHeader>
-        {/* DESIGN.md「卡片」：定时的是时钟，启用时 success 色、停用时灰色。webhook 的链接图标和停用时的暂停图标
-            画好了还没确认，确认之前只有 webhook 的不显示图标，停用的只变灰。 */}
-        {routine.schedule && (
-          <Icon
-            name="clock"
-            className={cn(
-              "shrink-0",
-              routine.enabled ? "text-success" : "text-muted-foreground",
-              dim,
-            )}
-          />
-        )}
+        {/* DESIGN.md「卡片」：启用时定时的是时钟、只有 webhook 的是链接，用 success 色；停用时换成暂停图标、灰色。
+            两种触发方式都有时显示时钟，webhook 由旁边的小标签表示。 */}
+        <Icon
+          name={!routine.enabled ? "pause" : routine.schedule ? "clock" : "link"}
+          className={cn(
+            "shrink-0",
+            routine.enabled ? "text-success" : "text-muted-foreground",
+            dim,
+          )}
+        />
         <CardTitle className={cn(dim)}>{routine.name}</CardTitle>
         {routine.schedule && (
           <Badge variant="outline" className={cn(dim)}>
