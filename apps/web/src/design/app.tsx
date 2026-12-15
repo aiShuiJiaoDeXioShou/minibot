@@ -28,6 +28,7 @@ import type { ChatImpact } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "@/views/onboarding.tsx";
 import { ResetPasswordView } from "@/views/reset-password.tsx";
 import { SettingsView } from "@/views/settings.tsx";
+import { commonTimezones } from "@/lib/timezones.ts";
 
 const BASE = "/design";
 const to = paths(BASE);
@@ -276,6 +277,7 @@ function DesignSettings() {
           data: {
             timezone: s.timezone,
             timezones: TIMEZONES,
+            commonTimezones: commonTimezones(s.timezone, "Asia/Shanghai"),
             joinKey: s.joinKey,
             joinKeyFromEnv: params.has("env"),
           },

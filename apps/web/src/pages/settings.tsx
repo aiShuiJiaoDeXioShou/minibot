@@ -23,6 +23,7 @@ import {
   useUpdateSettings,
 } from "@/lib/queries/settings.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
+import { commonTimezones } from "@/lib/timezones.ts";
 import { useModelLogin } from "@/lib/use-model-login.ts";
 import { useNow } from "@/lib/use-now.ts";
 import type { ResetLink } from "@/views/account-settings.tsx";
@@ -30,6 +31,7 @@ import { SettingsView } from "@/views/settings.tsx";
 
 // 浏览器认识的全部 IANA 时区名。有的浏览器不列 UTC，补上。
 const TIMEZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
+const BROWSER_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // 一个分组依赖的请求里有没取到的：交给界面显示原因和「重试」。都还在取时没有原因。
 function waiting(...queries: UseQueryResult[]) {
@@ -82,6 +84,7 @@ export function SettingsPage() {
                   timezone,
                   // server 上存的时区这个浏览器不一定认识，不在列表里时补上，否则下拉框显示不出当前值。
                   timezones: TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES],
+                  commonTimezones: commonTimezones(timezone, BROWSER_TIMEZONE),
                   joinKey: settings.data.joinKey,
                   joinKeyFromEnv: settings.data.joinKeyFromEnv === true,
                 },

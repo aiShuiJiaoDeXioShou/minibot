@@ -31,13 +31,7 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Label } from "@/components/ui/input.tsx";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select.tsx";
+import { TimezonePicker } from "@/components/timezone-picker.tsx";
 import { formatTime } from "@/lib/format.ts";
 import { disconnectImpact } from "@/lib/providers.ts";
 import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
@@ -250,12 +244,13 @@ export type ModelSettings = {
 };
 
 /**
- * 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`；
+ * 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`；`commonTimezones` 排在最前面；
  * `joinKeyFromEnv` 为真时加入密钥来自 server 的环境变量，不能更换。
  */
 export type TeamSettings = {
   timezone: string;
   timezones: readonly string[];
+  commonTimezones: readonly string[];
   joinKey: string;
   joinKeyFromEnv: boolean;
 };
@@ -321,6 +316,7 @@ function ModelFields({
 function TeamFields({
   timezone,
   timezones,
+  commonTimezones,
   joinKey,
   joinKeyFromEnv,
   onTimezone,
@@ -334,22 +330,15 @@ function TeamFields({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="timezone">默认时区</Label>
-        <Select
+        <TimezonePicker
+          id="timezone"
+          className="md:w-80"
           value={timezone}
+          timezones={timezones}
+          common={commonTimezones}
           disabled={setTimezone.pending}
-          onValueChange={(tz) => void setTimezone.run(tz)}
-        >
-          <SelectTrigger id="timezone" className="md:w-80">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {timezones.map((tz) => (
-              <SelectItem key={tz} value={tz}>
-                {tz}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={(tz) => void setTimezone.run(tz)}
+        />
         {setTimezone.error ? (
           <FieldHint error>没有改成：{setTimezone.error}</FieldHint>
         ) : (
