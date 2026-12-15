@@ -13,8 +13,11 @@ else if (cmd === "auth") {
   await runAuth(rest);
 } else {
   console.error(`用法：
-  minibot server [--install-service]
-  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]
-  minibot auth login|logout <provider>`);
+  minibot server [--install-service [--service-user 用户]]
+  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service [--service-user 用户]]
+  minibot runner --version
+  minibot auth login|logout <provider>
+  minibot auth check --provider <provider>
+加入密钥也可以用环境变量 MINIBOT_JOIN_KEY 给。server 的环境变量和完整的步骤见 docs/deploy.md。`);
   process.exit(1);
 }

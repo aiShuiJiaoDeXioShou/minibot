@@ -50,7 +50,12 @@ if (values.version) {
   console.log(pkg.version);
   process.exit(0);
 }
-if (!values.server) throw new Error("缺少 --server URL");
+if (!values.server) {
+  console.error(
+    "缺少 --server。用法：--server URL --key 加入密钥 [--name 机器名] [--install-service]，加入密钥也可以用环境变量 MINIBOT_JOIN_KEY 给。",
+  );
+  process.exit(1);
+}
 const serverUrl = values.server.replace(/\/+$/, "");
 if (values["install-service"]) {
   const named = tokens.some((t) => t.kind === "option" && t.name === "name");
