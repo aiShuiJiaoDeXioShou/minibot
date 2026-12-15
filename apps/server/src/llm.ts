@@ -64,10 +64,29 @@ export async function createModels(dir = piDir): Promise<Models> {
 // 同时进行时先开始的调用方会读到旧的快照。
 const syncing = new WeakMap<Models, Promise<void>>();
 
+// pi 内部给「检查各 provider 有没有凭证」的每一遍编的序号。它是 pi 的私有字段，没有公开的读法；
+// pi 的版本是固定的（见 pnpm-workspace.yaml），升级 pi 时这个字段没有了，`refreshSeq` 返回 `undefined`，`sync` 退回只刷新一次。
+const refreshSeq = (models: Models): number | undefined => {
+  // SAFETY: 只读一个数字，读不到时按 `undefined` 处理，不影响 pi 自己。
+  const seq = (models as unknown as { availabilityRefreshSeq?: unknown }).availabilityRefreshSeq;
+  return typeof seq === "number" ? seq : undefined;
+};
+
+// 一次 `sync` 里最多刷新几遍，防止别处不停地刷新时永远等下去。
+const SYNC_ATTEMPTS = 5;
+
 // 重新读一遍凭证文件、`models.json` 和环境变量，更新 pi 的快照。只读本机文件，不联网。
 function sync(models: Models): Promise<void> {
   const run = (syncing.get(models) ?? Promise.resolve()).then(async () => {
-    await models.refresh({ allowNetwork: false });
+    // pi 自己也会在后台刷新（登录、退出、注册 provider 之后），不等结果。它的规则是后排上的一遍让先排上的那遍
+    // 不更新快照就返回：我们这一遍被后台那遍顶掉时，`refresh` 返回了，快照却还是旧的。
+    // 所以看序号：这一遍前后序号正好加一，说明期间没有别的刷新排进来，快照就是这一遍的；否则再刷一遍。
+    for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt++) {
+      const before = refreshSeq(models);
+      await models.refresh({ allowNetwork: false });
+      const after = refreshSeq(models);
+      if (before === undefined || after === undefined || after === before + 1) return;
+    }
   });
   // 刷新失败时快照还是上一次的，调用方照旧用它；失败的原因打印出来。
   const settled = run.catch((error: unknown) => console.error("刷新模型的接入状态出错：", error));
