@@ -1,0 +1,42 @@
+# @linghe/minibot
+
+给微小企业用的机器运维 Bot 平台。每台机器上跑一个 runner，团队在网页上和 Bot 对话，让它们在各自的机器上排障、巡检、改配置。
+
+**没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限直接操作机器，所有成员权限相同，webhook 链接本身就是凭证。server 只提供 HTTP，放到公网要自己用反向代理加 HTTPS。只适合成员之间完全互信的小团队。
+
+需要 Node 22.19 或更高版本，server 还需要 PostgreSQL 16 或更高版本（自己安装并建一个空库）。
+
+## 命令
+
+```text
+minibot server [--install-service]
+minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]
+minibot auth login|logout <provider>
+```
+
+- `minibot server`：启动 server（网页、接口、模型转发），并在本机自动拉起一个 runner，装好就有一个可以对话的主机 Bot。
+- `minibot runner`：在一台机器上运行 runner，连上 server 后出现在机器列表里。加入密钥在网页的「设置」里查看。
+- `minibot auth`：在终端里接入模型（等同于 pi 的 `auth` 命令），作为网页接入的备用。不带参数时打印完整用法。
+- `--install-service`：注册成 systemd 系统服务（只支持 Linux，需要 root 权限）。
+
+## 最短的启动方式
+
+> 这个包还没有发布到 npm，下面的 `npm install -g` 现在装不到。发布之前请按[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)从源码安装。
+
+```sh
+npm install -g @linghe/minibot
+DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
+```
+
+打开 `http://localhost:3000`，创建第一个账号、接入一个模型、选默认模型，然后就可以和主机 Bot 对话。
+
+常用环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_URL`（server 对外的地址，其他机器和外部系统要经另一个地址访问 server 时必须设）、`MINIBOT_HOME`（数据目录，默认 `~/.minibot`）。
+
+## 更多
+
+- 介绍、核心概念和当前状态：[README](https://github.com/aiShuiJiaoDeXioShou/minibot#readme)
+- 安装 PostgreSQL、环境变量、加机器、系统服务、HTTPS、webhook、升级和备份：[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)
+
+## 许可证
+
+MIT
