@@ -1,0 +1,803 @@
+# 部署 minibot
+
+这份文档按实际操作的顺序写：准备 Node 和 PostgreSQL，安装并启动 server，在网页上完成首次设置，加其他机器，注册成系统服务，放到公网，以及升级、备份、卸载和排查问题。
+
+## 先看现状
+
+- **npm 包还没有发布**：`npm i -g @linghe/minibot` 现在装不到。现在能用的方式是从源码构建（[第 2 节](#2-安装和启动-server)），本文的主线都按这种方式写。标着「发布之后」的步骤现在还不能用。
+- **runner 的可执行文件没有提供下载**：要自己用 `pnpm build:runner` 编译，需要装 [Bun](https://bun.sh)。
+- **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
+- **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
+- **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
+
+## 1. 准备
+
+server 那台机器需要：
+
+- Node.js 22.19 或更高版本。
+- PostgreSQL 16 或更高版本，可以和 server 在同一台机器上，也可以在别处。minibot 不提供安装数据库的命令。
+- 从源码构建时还需要 git 和 pnpm。
+- 能访问模型接口（只有 server 需要；其他机器上的模型请求都经 server 转发）。
+
+其他机器（只跑 runner）需要能主动连上 server 的地址，不需要公网地址，也不需要能访问模型接口。
+
+### 1.1 安装 Node.js 和 pnpm
+
+Ubuntu / Debian（用 NodeSource 的 22.x 源）：
+
+```sh
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs git
+node -v   # 要求 v22.19.0 或更高
+```
+
+macOS（Homebrew）：
+
+```sh
+brew install node@22 git
+brew link --overwrite node@22
+node -v
+```
+
+pnpm：仓库的 `package.json` 写的是 `"packageManager": "pnpm@12.23.0"`，用同一个版本最稳妥：
+
+```sh
+npm install -g pnpm@12.23.0
+pnpm -v
+```
+
+### 1.2 安装 PostgreSQL 16+
+
+Ubuntu 24.04 自带的就是 16，Debian 13 自带 17，直接装：
+
+```sh
+sudo apt-get install -y postgresql
+```
+
+Debian 12、Ubuntu 22.04 自带的版本低于 16，用 PostgreSQL 官方的 apt 源装 16：
+
+```sh
+sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt-get install -y postgresql-16
+```
+
+装好后服务已经在运行，监听本机的 5432 端口。确认版本：
+
+```sh
+sudo -u postgres psql -c 'select version();'
+```
+
+macOS（Homebrew）：
+
+```sh
+brew install postgresql@16
+brew services start postgresql@16
+# 命令行工具不在 PATH 里时：
+export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
+```
+
+也可以用别的方式获得 PostgreSQL（云数据库、自己跑的 Docker 容器等），只要版本是 16 或更高、server 连得上。
+
+### 1.3 建用户和库
+
+给 minibot 建一个专用的数据库用户和一个空库，库的所有者是这个用户。把 `换成你的密码` 换掉。
+
+Ubuntu / Debian：
+
+```sh
+sudo -u postgres psql -c "CREATE USER minibot WITH PASSWORD '换成你的密码';"
+sudo -u postgres createdb -O minibot minibot
+```
+
+macOS（Homebrew 装的 PostgreSQL 的超级用户就是你当前的系统用户）：
+
+```sh
+psql -d postgres -c "CREATE USER minibot WITH PASSWORD '换成你的密码';"
+createdb -O minibot minibot
+```
+
+表由 server 启动时自动创建（迁移），不用手动建表。库里不要放别的程序的表。
+
+### 1.4 写出 `DATABASE_URL`
+
+```text
+postgres://用户:密码@主机:端口/库名
+```
+
+例如数据库在同一台机器上：
+
+```text
+postgres://minibot:换成你的密码@127.0.0.1:5432/minibot
+```
+
+密码里有 `@`、`:`、`/`、`#`、`%` 这类字符时，要按 URL 的规则编码（例如 `@` 写成 `%40`），或者换一个只含字母数字的密码。
+
+### 1.5 数据库没准备好时 server 打印什么
+
+server 启动时先检查数据库：连不上、版本低于 16、迁移失败时打印原因并以状态码 1 退出，然后什么都不做。几种情况的原文（连接地址里的密码会显示成 `***`）：
+
+没有设置 `DATABASE_URL`：
+
+```text
+没有设置 DATABASE_URL。
+minibot 需要 PostgreSQL 16 或更高版本。装好并建一个空库后，用 DATABASE_URL 告诉 minibot 怎么连：
+  DATABASE_URL=postgres://用户:密码@主机:5432/库名 minibot server
+```
+
+连不上（数据库没启动，或者主机、端口写错了）：
+
+```text
+连不上数据库 postgres://minibot:***@127.0.0.1:5432/minibot：connect ECONNREFUSED 127.0.0.1:5432
+这个地址上没有 PostgreSQL 在监听。检查它是否已经启动，DATABASE_URL 里的主机和端口对不对。
+（后面接着上面那段「minibot 需要 PostgreSQL 16 …」的说明）
+```
+
+库不存在：
+
+```text
+连不上数据库 postgres://minibot:***@127.0.0.1:5432/minibot：database "minibot" does not exist
+这个库不存在。先建一个空库（createdb 库名），或者把 DATABASE_URL 改成已有的库。
+```
+
+用户名或密码不对，或者 `pg_hba.conf` 不允许这个用户从这里连接：
+
+```text
+连不上数据库 …：（PostgreSQL 给的原因）
+用户名或密码不对，或者 pg_hba.conf 不允许这个用户从这里连接。
+```
+
+版本太低：
+
+```text
+数据库的版本是 PostgreSQL 15，minibot 需要 16 或更高版本。
+请升级 PostgreSQL，或者把 DATABASE_URL 指向一个 16 以上的实例。
+```
+
+迁移失败（一般是库里已经有别的程序建的同名表）：
+
+```text
+数据库迁移失败：（原因）
+这个库里的表可能被别的程序改过。换一个空库，或者按上面的错误修复后重试。
+```
+
+## 2. 安装和启动 server
+
+### 2.1 从源码安装（现在能用的方式）
+
+```sh
+git clone https://github.com/aiShuiJiaoDeXioShou/minibot.git
+cd minibot
+pnpm install
+pnpm build
+```
+
+`pnpm install` 结尾可能提示 `Packages awaiting approval: tsdown skills`，不影响构建，可以不管。
+
+`pnpm build` 构建网页，再把 server、runner 和依赖打成 `apps/cli/dist/`。之后用 Node 运行它：
+
+```sh
+node apps/cli/dist/cli.mjs server
+```
+
+本文后面写的 `minibot …`，在这种安装方式下都等于 `node <仓库目录>/apps/cli/dist/cli.mjs …`。仓库目录在 server 运行期间不能删除或移动；注册成系统服务后，服务里记着的也是这个路径。
+
+想要一个真正的 `minibot` 命令，可以把它打成 npm 包装到全局（安装时要从 npm 下载 pi 等依赖，要能访问 npm 仓库）：
+
+```sh
+cd apps/cli
+pnpm pack                                   # 生成 linghe-minibot-0.0.0.tgz
+npm install -g ./linghe-minibot-0.0.0.tgz
+minibot                                     # 打印用法
+```
+
+npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做版本检查，不需要运行。
+
+### 2.2 用 npm 安装（发布之后才能用）
+
+npm 包发布之后：
+
+```sh
+npm install -g @linghe/minibot
+```
+
+现在执行会找不到这个包。
+
+### 2.3 启动
+
+```sh
+DATABASE_URL=postgres://minibot:换成你的密码@127.0.0.1:5432/minibot \
+  node apps/cli/dist/cli.mjs server
+```
+
+正常启动时打印：
+
+```text
+server: http://localhost:3000，加入密钥 0123456789abcdef0123456789abcdef
+runner 已连接：主机（<机器 id>）
+runner: 已连接 http://127.0.0.1:3000
+```
+
+第一行之后，server 会在本机拉起一个 runner 子进程（主机 runner），后两行是它连上的日志。它以 server 的系统用户运行，用同一个数据目录。server 退出时它也会退出；它意外退出时 server 在 1 秒后重新拉起它。
+
+注意：第一行把加入密钥打印到了日志里，注册成服务后它会出现在 `journalctl` 里。
+
+检查是否正常：
+
+```sh
+curl http://localhost:3000/api/health     # {"ok":true}
+```
+
+server 监听本机的全部网络接口（没有只监听 `127.0.0.1` 的选项）。放在反向代理后面时，用防火墙挡住这个端口，只让代理访问。
+
+### 2.4 环境变量
+
+server（`minibot server`）读的：
+
+| 变量 | 作用 | 默认值 | 什么时候必须设 |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL 的连接地址（[1.4](#14-写出-database_url)） | 无 | 必须设 |
+| `PORT` | HTTP 端口，网页、接口、两个 WebSocket 入口、webhook 都在这一个端口上 | `3000` | 3000 被占用时 |
+| `MINIBOT_URL` | server 对外的地址，例如 `https://bot.example.com`。加机器的命令、Bot 给出的 webhook 链接都用它拼。必须以 `http://` 或 `https://` 开头，结尾的 `/` 会被去掉 | 不设，按请求推断（见下） | 浏览器访问 server 用的地址，和其他机器、外部系统访问它用的地址不一样时 |
+| `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
+| `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后所有 runner 都要用这个值 | 不设，用数据库里的（第一次启动时随机生成） | 一般不设 |
+| 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
+
+主机 runner 继承 server 的环境变量，但会去掉 `DATABASE_URL` 和所有被 pi 当成模型凭证的变量，主机上的 Bot 执行的命令里读不到它们（不过仍然读得到 `<数据目录>/pi/auth.json`，见 README 开头）。
+
+runner（`minibot runner` 或 `minibot-runner`）读的：
+
+| 变量 | 作用 | 默认值 |
+| --- | --- | --- |
+| `MINIBOT_JOIN_KEY` | 加入密钥，等同于 `--key`；命令行同时给了 `--key` 时以命令行为准。runner 读完后把它从自己的环境里删掉，Bot 执行的命令读不到 | 无 |
+| `MINIBOT_HOME` | 数据目录 | `~/.minibot` |
+
+`minibot` 不读启动目录里的 `.env` 文件。`.env` 只在开发时由 `pnpm dev:server` 读取。
+
+### 2.5 什么时候必须设 `MINIBOT_URL`
+
+server 要在两处写出「自己的地址」：网页上加机器的命令（`--server <地址>`），以及 Bot 建 webhook 时给出的链接（`<地址>/hook/<随机串>`）。
+
+- 设了 `MINIBOT_URL`：两处都用它。
+- 没设：加机器的命令用这次网页请求推断出的地址；webhook 链接用最近一次登录过的网页请求推断出的地址（server 启动后还没有人访问过网页时，是 `http://localhost:<PORT>`）。推断的规则是：有反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host` 时用它们（多个值时取第一个），否则是 `http://` 加请求的 `Host`。
+
+所以没设时，**你在 server 那台机器上用 `http://localhost:3000` 打开网页，加机器的命令和 webhook 链接里写的就是 `localhost`**，别的机器和外部系统用不了。下面这些情况都要设 `MINIBOT_URL`：
+
+- 在 server 本机上用浏览器操作，但其他机器要经局域网 IP 或域名连它。
+- 反向代理没有带 `X-Forwarded-Host`。
+- 成员经 VPN、内网穿透等地址访问网页，而机器和监控系统用的是另一个地址。
+
+改了 `MINIBOT_URL` 之后，Bot 页「例行任务」标签里显示的 webhook 链接会跟着变（链接是每次显示时拼出来的，随机串不变），但 Bot 之前在对话里发出的链接还是旧地址，之前复制到外部系统里的链接也要换掉。
+
+server 不支持放在子路径下（例如 `https://example.com/minibot/`）：runner 连接时用的是 `/ws/runner` 这样的绝对路径。要用单独的域名或端口。
+
+## 3. 首次访问
+
+### 3.1 建第一个账号
+
+用浏览器打开 server 的地址（如 `http://localhost:3000`）。第一次打开时是设置向导，三步：创建账号、接入模型、选默认模型。
+
+- 创建账号：名字、邮箱、密码（至少 8 位）。第一个账号建好时，server 自动在主机上建一个叫「主机」的 Bot（主机 runner 还没连上的话，等它连上时建）。
+- 其他成员：在「设置」→「成员」里生成邀请链接发给对方，链接 7 天有效，只能注册一个账号。所有成员权限相同。
+- 登录会话 30 天有效，期间用到就续期。
+
+### 3.2 接入模型
+
+模型的凭证只存在 server 上，全团队共用，一个 provider 一份。pi 支持的 provider 都能用。三种方式，效果相同：
+
+**在网页里接入**：向导的第二步，或者之后在「设置」→「模型」里。选一个 provider，填 API key，或者用账号登录（订阅）。
+
+- API key 存下之前没法验证是否有效，填错了要到 Bot 第一次调用模型时才会报错。
+- 账号登录：网页上会给出要打开的授权链接或设备码。浏览器和 server 不在同一台机器上时，授权后跳回的 `localhost` 地址打不开，把浏览器地址栏里的完整地址粘贴回网页即可。这一流程只验证到「去浏览器授权」那一步，见文档开头。
+- 一次接入 15 分钟没走完就超时结束；关掉网页也会结束这次接入。
+
+**用终端命令**（作为备用，要在 server 那台机器上、以运行 server 的系统用户执行，`MINIBOT_HOME` 和 server 的一致）：
+
+```sh
+minibot auth login opencode-go --api-key   # 提示输入 API key
+minibot auth login anthropic               # 用账号登录，按提示在浏览器里授权
+minibot auth logout opencode-go            # 删除存下的凭证
+minibot auth check --provider opencode-go  # 检查凭证，能用时打印 ready
+minibot auth                               # 打印用法和凭证文件的位置
+```
+
+`minibot auth login` 需要在交互式终端里运行（不能用管道把 key 喂给它）。provider 的名字写错时会列出全部名字。凭证存在 `<数据目录>/pi/auth.json`，不碰这台机器上 pi 自己的 `~/.pi`。server 正在运行时也可以执行，不用重启 server。
+
+**用环境变量**：在 server 的环境里设 pi 认的变量，例如 `OPENCODE_API_KEY=…`，重启 server。靠环境变量接入的 provider 不能在网页里退出，要从环境里删掉再重启。同一个 provider 既有存下的凭证又有环境变量时，存下的凭证优先。
+
+自定义接口、自建网关、本地模型写在 `<数据目录>/pi/models.json`（格式见 pi 的文档），里面的 provider 同样算已接入。
+
+server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或 `models.json`），向导会跳过接入这一步。
+
+### 3.3 选默认模型，开始对话
+
+向导的最后一步选默认模型（只能选已接入的 provider 的模型），之后进入主机 Bot 的对话。问它「这台机器现在什么情况」，它会执行命令查看并回答。默认模型之后可以在「设置」里改；每个 Bot 也可以在它的「设置」标签里单独选一个。
+
+## 4. 加机器
+
+### 4.1 加入密钥
+
+runner 连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看，server 启动时的第一行日志里也有。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。
+
+那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
+
+### 4.2 方式一：用 Node 运行（机器上要有 Node 22.19+）
+
+在要加入的机器上按 [2.1](#21-从源码安装现在能用的方式) 从源码构建（或者把在别处 `pnpm pack` 出来的 `linghe-minibot-0.0.0.tgz` 拷过来 `npm install -g`），然后：
+
+```sh
+node apps/cli/dist/cli.mjs runner --server http://192.168.1.10:3000 --key <加入密钥>
+# 装成全局命令之后：
+minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
+```
+
+连上后打印 `runner: 已连接 <server 地址>`，机器出现在网页的机器列表里。这时它上面还没有 Bot，在机器页给它新建一个。
+
+### 4.3 方式二：可执行文件（机器上不用装 Node）
+
+现在要自己编译。在装了 Bun 的开发机上，从源码目录执行：
+
+```sh
+pnpm build:runner                # 编译全部平台
+pnpm build:runner linux-x64      # 只编译一个平台；可选 linux-x64、linux-arm64、darwin-arm64
+```
+
+产物在 `apps/runner/dist/minibot-runner-<平台>`，每个约 85～110 MB，里面带着 Bun 的运行时。编译别的平台时 Bun 要下载那个平台的运行时，要能访问外网。Linux 的版本动态链接 glibc，Alpine 这类用 musl 的系统跑不了；x64 用的是不要求 AVX2 的 baseline 版本。v1 只打算发布 Linux x64 和 arm64 两个平台，macOS arm64 的版本只给开发验证用。
+
+拷到目标机器上运行：
+
+```sh
+chmod +x minibot-runner-linux-x64
+./minibot-runner-linux-x64 --server http://192.168.1.10:3000 --key <加入密钥>
+```
+
+可执行文件和 `minibot runner` 跑的是同一份代码，用法一样，只是没有 `runner` 这个子命令。
+
+发布之后可以直接下载对应平台的文件（下载地址还没有定）。
+
+### 4.4 参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--server URL` | server 的地址，必填。`http://` 会自动换成 `ws://` 连 `/ws/runner`，`https://` 换成 `wss://`。结尾的 `/` 会被去掉 |
+| `--key 密钥` | 加入密钥。不给时读环境变量 `MINIBOT_JOIN_KEY` |
+| `--name 机器名` | 机器在列表里的名字，默认是这台机器的主机名。之后也可以在网页上改名 |
+| `--install-service` | 注册成 systemd 服务（[第 5 节](#5-注册成系统服务linux-systemd)） |
+| `--service-user 用户` | 和 `--install-service` 一起用：服务以哪个系统用户运行 |
+| `--version` | 打印版本号后退出 |
+
+不想让加入密钥出现在命令行（进程列表里所有用户都看得到）时，用环境变量：
+
+```sh
+MINIBOT_JOIN_KEY=<加入密钥> minibot runner --server http://192.168.1.10:3000
+```
+
+runner 以执行它的系统用户运行，这台机器上的 Bot 就有这个用户的全部权限。
+
+断线时 runner 继续执行手上的任务，并按 1、2、4 … 最长 30 秒的间隔重连，重连后补发断线期间的进度。
+
+### 4.5 数据目录里有什么
+
+runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner 的那个用户的主目录下）：
+
+| 路径 | 内容 |
+| --- | --- |
+| `machine.json` | 这台机器的 id，第一次运行时生成。删掉或损坏后，这台机器在 server 上会变成一台新机器（主机除外：主机换了 id 时，新的会接替旧的，Bot 都带过去） |
+| `ledger.md` | 机器台账。第一次运行时生成初稿（系统、CPU、内存、磁盘、常用命令是否安装），之后由 Bot 维护；有变化时同步一份到 server |
+| `bots/<botId>/bot.json` | 这个 Bot 的名称（目录名用 id，改名后不变） |
+| `bots/<botId>/memory.md` | Bot 记忆，由 Bot 自己写，第一次写之前不存在；有变化时同步一份到 server |
+| `bots/<botId>/oplog.jsonl` | 操作日志：这个 Bot 执行过的每次 `bash`、`write`、`edit`，每行一条 |
+| `bots/<botId>/sessions/<会话 id>.jsonl` | 会话的完整记录，包括每次工具调用的输入和输出。Bot 在自己的对话、每个群聊里各有一个文件；例行任务每次触发一个新文件 |
+
+server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
+
+同一台机器上跑多个 runner（包括在 server 那台机器上再跑一个）时，每个要用不同的 `MINIBOT_HOME`。共用一个数据目录的两个 runner 是同一个机器 id，会互相把对方挤掉（日志里是 `同一台机器有了新的连接`）。
+
+### 4.6 runner 的退出码
+
+| 退出码 | 情况 |
+| --- | --- |
+| `0` | 收到 `SIGINT`、`SIGTERM`：先停掉执行中的任务（这些任务标成失败，原因「runner 被结束，任务中断」），再退出 |
+| `78` | 被 server 拒绝，不会再自动重连：加入密钥不对、协议版本和 server 不同、这台机器在网页上被移除了、同一台机器有了新的连接。原因打印在 `runner: server 拒绝连接：` 后面 |
+| `1` | 参数不对（如没有 `--server`）、`--install-service` 失败 |
+
+## 5. 注册成系统服务（Linux systemd）
+
+> **没有实测。** 这一节对照 `packages/service/src/index.ts`、`apps/server/src/service.ts`、`apps/runner/src/service.ts` 写成，生成的 unit 文件内容是用这几段代码实际生成的；但在真实的 Linux 和 systemd 上，写 `/etc`、调用 `systemctl` 的部分一次都没有执行过。第一次用时请留意输出，出了问题按下面的「手动检查」排查。
+
+`--install-service` 只支持运行 systemd 的 Linux。在 macOS 或容器里执行会提示 `--install-service 只支持 Linux（systemd）…` 或 `这台机器没有运行 systemd …` 并退出。
+
+它做的事：
+
+1. 生成 unit 文件 `/etc/systemd/system/<服务名>.service`（所有用户可读）。
+2. 把环境变量写进 `/etc/minibot/<服务名>.env`（权限 600，只有 root 能读）。文件已经存在时合并：这次给了值的变量替换同名的行，其余的行（包括你自己加的）原样保留。
+3. 依次执行 `systemctl daemon-reload`、`systemctl enable <服务名>`、`systemctl restart <服务名>`，等 3 秒后用 `systemctl is-active` 确认它还在运行。
+
+所以要 root 权限。不用 root 执行时，它不会安装，而是打印一条要你执行的 `sudo …` 命令（用绝对路径写出 Node 和入口文件，环境变量写成 `名字="$名字"` 由你的 shell 展开）。
+
+服务默认以执行 `sudo` 的那个用户运行（取 `SUDO_USER`），`--service-user 用户名` 可以改。直接以 root 登录执行（没有经过 `sudo`）时，服务以 root 运行，Bot 就有 root 权限。服务以那个用户的主目录为工作目录，没设 `MINIBOT_HOME` 时数据目录是那个用户的 `~/.minibot`，和你手动运行时是同一个。
+
+安装成功时打印：
+
+```text
+服务 <服务名> 已注册并启动，开机自动运行，以用户 <用户> 的身份和权限运行。
+  状态：systemctl status <服务名>
+  日志：journalctl -u <服务名> -f
+  环境变量：/etc/minibot/<服务名>.env（改完后 systemctl restart <服务名>）
+  停用：systemctl disable --now <服务名>
+```
+
+服务启动后 3 秒内退出时打印 `服务 <服务名> 已注册，但启动后没有保持运行。查看原因：journalctl -u <服务名> -n 50 --no-pager`，退出码 1。
+
+### 5.1 server：服务名 `minibot-server`
+
+先把变量 `export` 到当前 shell（`sudo` 默认不带环境变量，打印出来的 `sudo` 命令要靠你的 shell 展开 `$DATABASE_URL`；只写在命令前面的临时变量展开不出来）：
+
+```sh
+export DATABASE_URL=postgres://minibot:换成你的密码@127.0.0.1:5432/minibot
+export PORT=3000            # 可选
+node /opt/minibot/apps/cli/dist/cli.mjs server --install-service
+# 提示需要 root 权限，并打印一条 sudo 命令，复制执行，例如：
+# sudo DATABASE_URL="$DATABASE_URL" PORT="$PORT" /usr/bin/node /opt/minibot/apps/cli/dist/cli.mjs server --install-service
+```
+
+（`/opt/minibot` 换成你的仓库目录。全局装了 `minibot` 命令的，用 `minibot server --install-service`。）
+
+写进环境变量文件的只有 `DATABASE_URL`、`PORT`、`MINIBOT_HOME`、`MINIBOT_JOIN_KEY` 四个（当前环境里有值的才写）。缺 `DATABASE_URL` 时安装失败，提示 `缺少 DATABASE_URL。sudo 默认不带环境变量，请写在 sudo 后面：…`。
+
+**`MINIBOT_URL` 和模型的 API key 不会自动写进去**，要用的话手动加，然后重启：
+
+```sh
+sudo sh -c 'echo "MINIBOT_URL=https://bot.example.com" >> /etc/minibot/minibot-server.env'
+sudoedit /etc/minibot/minibot-server.env      # 或者直接编辑，加 OPENCODE_API_KEY=… 之类
+sudo systemctl restart minibot-server
+```
+
+模型凭证也可以不放环境变量，以服务的运行用户执行 `minibot auth login …` 存到数据目录。
+
+生成的 unit 文件（以用户 alice、从 `/opt/minibot` 运行为例）：
+
+```ini
+# 由 --install-service 生成，重新安装时会被覆盖。环境变量在 /etc/minibot/minibot-server.env。
+[Unit]
+Description=minibot server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alice
+WorkingDirectory=~
+EnvironmentFile=/etc/minibot/minibot-server.env
+ExecStart=/usr/bin/node /opt/minibot/apps/cli/dist/cli.mjs server
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `ExecStart` 是安装时用的 Node 和入口文件的绝对路径。Node 换了位置（例如用 nvm 切了版本）后要重新安装。
+- `After=postgresql.service`：数据库在同一台机器上时等它先启动；unit 名对不上时，靠失败后每 5 秒重启一次等到数据库起来。
+- 停止或重启服务时结束它启动的全部进程，包括主机 runner，以及**主机上的 Bot 在后台启动的进程**。
+
+### 5.2 runner：服务名 `minibot-runner`
+
+用可执行文件：
+
+```sh
+sudo ./minibot-runner-linux-x64 --server https://bot.example.com --key <加入密钥> --install-service
+```
+
+可执行文件会先被拷到 `/usr/local/bin/minibot-runner`，服务从那里运行（下载目录可能被清理，开了 SELinux 的系统也不允许 systemd 执行主目录里的文件）。
+
+用 Node（`minibot runner` 或 `node <仓库目录>/apps/cli/dist/cli.mjs runner`）：同样加 `--install-service`，服务直接用当前的 Node 和入口文件，不拷文件。不用 root 执行时同样会打印要执行的 `sudo` 命令（命令里带着 `--key <加入密钥>`）。
+
+- 加入密钥写进 `/etc/minibot/minibot-runner.env` 的 `MINIBOT_JOIN_KEY`，不写进 unit 文件。重新安装时不给 `--key` 就沿用文件里的；文件里也没有时安装失败，提示 `缺少加入密钥，请用 --key 给出（在 Web 上查看）。`
+- 给了 `--name` 才写进启动命令；不给时每次启动用当时的主机名。重新安装时要再给一遍 `--name`，否则会被去掉。
+- 设了 `MINIBOT_HOME` 时，它的绝对路径也写进环境变量文件。
+
+生成的 unit 文件（可执行文件方式）：
+
+```ini
+# 由 --install-service 生成，重新安装时会被覆盖。环境变量在 /etc/minibot/minibot-runner.env。
+[Unit]
+Description=minibot runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alice
+WorkingDirectory=~
+EnvironmentFile=/etc/minibot/minibot-runner.env
+ExecStart=/usr/local/bin/minibot-runner --server https://bot.example.com
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=78
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `Restart=always`：除了下面一种情况，无论怎么退出都在 5 秒后重启。
+- `RestartPreventExitStatus=78`：被 server 拒绝（[4.6](#46-runner-的退出码)）后**不再自动重启**，避免被移除的机器几秒后自己又加回来。
+- `KillMode=process`：停止、重启服务时只结束 runner 自己，Bot 用 `bash` 在后台启动的进程留着。
+
+**被拒绝后怎么恢复**：先 `journalctl -u minibot-runner -n 50 --no-pager` 看 `runner: server 拒绝连接：` 后面的原因。
+
+- `加入密钥不对`：改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`（或者带上正确的 `--key` 重新安装）。
+- `协议版本不同：server X，runner Y`：把 runner 升级到和 server 同一个版本。
+- `这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner`：确实要加回来时直接重启，它会作为一台没有 Bot 的新机器加入。
+- `同一台机器有了新的连接`：有另一个 runner 用着同一个数据目录，先停掉多余的那个。
+
+然后：
+
+```sh
+sudo systemctl restart minibot-runner
+```
+
+### 5.3 日常操作
+
+```sh
+systemctl status minibot-server            # 状态
+journalctl -u minibot-server -f            # 跟着看日志
+sudo systemctl restart minibot-server      # 改了环境变量文件之后
+sudo systemctl disable --now minibot-server  # 停止并取消开机启动
+```
+
+runner 把上面的 `minibot-server` 换成 `minibot-runner`。
+
+手动检查安装结果：
+
+```sh
+cat /etc/systemd/system/minibot-server.service
+sudo cat /etc/minibot/minibot-server.env
+systemctl is-enabled minibot-server
+```
+
+## 6. 放到公网：反向代理加 HTTPS
+
+server 只提供 HTTP。放到公网时必须在前面加一个做 HTTPS 的反向代理，否则登录密码、加入密钥、模型的 API key、对话内容都是明文传输。
+
+> **没有实测。** 下面两份示例是对照 server 实际的路径和它认的请求头写的，没有在真实的代理上跑过。
+
+代理要处理好这几样：
+
+| 路径 | 是什么 | 代理要做的 |
+| --- | --- | --- |
+| `/ws` | 网页的 WebSocket（用登录的 cookie 鉴权）。server 每 30 秒发一次 ping | 转发 WebSocket 升级 |
+| `/ws/runner` | runner 的 WebSocket，长时间连着。**server 不给它发 ping**，空闲时可能几分钟没有数据 | 转发 WebSocket 升级，读超时设长（如 1 天），否则空闲的 runner 会被代理断开、不停重连 |
+| `/api/stream` | runner 的模型请求，`POST`，响应是长时间的流式响应（`text/event-stream`），请求体是整段对话上下文，可能有几 MB | 不缓冲响应，不过早超时，放宽请求体大小限制 |
+| `/hook/<随机串>` | webhook，`GET` 或 `POST`，正文最多 256 KB | 普通转发 |
+| 其余 | 网页和 `/api/*` | 普通转发 |
+
+请求头：server 用 `X-Forwarded-Proto` 判断是不是 HTTPS（是的话登录 cookie 加 `Secure`），用 `X-Forwarded-Host` 和 `X-Forwarded-Proto` 推断自己对外的地址。即使代理带了这两个头，也建议设 `MINIBOT_URL=https://bot.example.com`，这样 webhook 链接不依赖最近一次是谁、从哪里打开的网页。
+
+runner 和外部系统都用公网地址连 server：`--server https://bot.example.com`。主机 runner 不经代理，直接连 `127.0.0.1`。
+
+### 6.1 Caddy
+
+Caddy 会自动申请证书，默认就转发 WebSocket，并带上 `X-Forwarded-Proto`、`X-Forwarded-Host`。`/etc/caddy/Caddyfile`：
+
+```caddyfile
+bot.example.com {
+	reverse_proxy 127.0.0.1:3000 {
+		# 收到就转给客户端，不攒着：/api/stream 的流式响应要靠它
+		flush_interval -1
+	}
+}
+```
+
+不要在这个站点上加 `encode`（压缩），它可能把流式响应攒起来再发。
+
+### 6.2 Nginx
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name bot.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name bot.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/bot.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/bot.example.com/privkey.pem;
+
+    # /api/stream 的请求体是整段对话上下文，nginx 默认的 1 MB 不够
+    client_max_body_size 64m;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host  $host;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+
+    # 网页和 runner 的 WebSocket：/ws 和 /ws/runner
+    location /ws {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1d;
+        proxy_send_timeout 1d;
+    }
+
+    # 模型转发：流式响应，不缓冲，长超时
+    location = /api/stream {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+    }
+}
+```
+
+server 不在标准端口（443）上对外时，把两处 `$host` 换成 `$http_host`，让端口号也带过去。
+
+证书可以用 certbot 申请：`sudo certbot --nginx -d bot.example.com`。
+
+最后，用防火墙挡住 server 自己的端口（如 3000），只让代理从本机访问，例如 `sudo ufw deny 3000/tcp`。
+
+## 7. webhook
+
+例行任务只能由 Bot 在对话里创建。让 Bot 建一条用 webhook 触发的例行任务后，它会把链接发出来；之后在这个 Bot 页的「例行任务」标签里也能复制。
+
+链接的格式：
+
+```text
+<server 对外的地址>/hook/<随机串>
+```
+
+地址部分的来源见 [2.5](#25-什么时候必须设-minibot_url)。链接本身就是凭证：拿到它的人或系统都能触发这条例行任务，没有签名校验，也不限流，每次调用都会开始一个任务、消耗模型的 token。
+
+调用：
+
+```sh
+# POST：正文原样交给 Bot
+curl -X POST https://bot.example.com/hook/<随机串> \
+  -H 'content-type: application/json' \
+  -d '{"alert":"磁盘使用率 95%","host":"db-01"}'
+
+# GET：查询参数交给 Bot
+curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
+```
+
+请求立即返回，不等 Bot 做完。交给 Bot 的消息是例行任务的指令在前、这次请求带来的内容（方法、查询参数、`content-type`、正文）在后，并写明那是数据而不是指令；正文里写了 `@某个 Bot` 不会唤醒别的 Bot。
+
+返回：
+
+| 状态码 | 响应体 | 含义 |
+| --- | --- | --- |
+| `202` | `{"fireId":"…"}` | 已触发。`fireId` 是这次触发的标记 |
+| `404` | `{"error":"没有这个 webhook"}` | 随机串不存在（例行任务被删了，或者链接抄错了） |
+| `409` | `{"error":"这条例行任务已经停用，这次调用没有触发"}` | 例行任务在网页上被停用了 |
+| `413` | `{"error":"请求的正文不能超过 256 KB"}` | 正文太大，没有触发，也不会截断后触发 |
+| `405` | 无 | `HEAD` 请求（链接预览、探活），不触发 |
+
+只认 `GET` 和 `POST`。机器离线时照样返回 202，对话里会出现「机器离线，未执行。最后在线：…」，不会补跑。
+
+## 8. 升级、备份、卸载
+
+### 8.1 升级
+
+从源码安装的：
+
+```sh
+cd /opt/minibot
+git pull
+pnpm install
+pnpm build
+sudo systemctl restart minibot-server      # 没装成服务的，结束旧进程后重新运行
+```
+
+数据库迁移在 server 启动时自动执行。
+
+用 `pnpm pack` 装成全局命令的，在新的源码上重新 `pnpm pack`、`npm install -g ./linghe-minibot-<版本>.tgz`，再重启。npm 包发布之后：`npm install -g @linghe/minibot@latest`，再重启。
+
+runner：
+
+- 用 Node 运行的：和 server 一样更新代码、重新构建，然后 `sudo systemctl restart minibot-runner`。
+- 可执行文件：编译新的文件，拷到机器上，重新执行一次 `sudo ./minibot-runner-linux-x64 --server <地址> --install-service`（`--name` 要再给一遍；`--key` 可以省，沿用环境变量文件里的）。它会替换 `/usr/local/bin/minibot-runner` 并重启服务。
+
+runner 和 server 的协议版本不同时，runner 会被拒绝（退出码 78，服务不再重启）。升级 server 后，如果 runner 都连不上了，按 [5.2](#52-runner服务名-minibot-runner) 升级 runner 再重启。
+
+重启 server 时，执行中的任务会被标成失败（「server 重启，任务中断」），不会自动重跑。重启 runner 时，它上面执行中的任务同样标成失败。
+
+### 8.2 备份
+
+数据分三处：
+
+| 在哪 | 有什么 | 怎么备份 |
+| --- | --- | --- |
+| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区），以及台账和 Bot 记忆的副本 | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump` |
+| server 的数据目录（默认 `~/.minibot`） | `pi/auth.json`（模型凭证）、`pi/models.json`（自定义模型）；主机 runner 的全部数据（见下一行） | 拷贝整个目录。`auth.json` 里是明文凭证，备份文件要妥善保管 |
+| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id）、台账、每个 Bot 的 Bot 记忆、操作日志、会话（完整工作日志） | 拷贝整个目录 |
+
+Bot 记忆和台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器会以新机器的身份加入，原来那台留在列表里显示离线，上面的 Bot 要在新机器上重新建。
+
+### 8.3 卸载
+
+在每台机器上停掉 runner 并删除服务：
+
+```sh
+sudo systemctl disable --now minibot-runner
+sudo rm /etc/systemd/system/minibot-runner.service /etc/minibot/minibot-runner.env
+sudo rm -f /usr/local/bin/minibot-runner
+sudo systemctl daemon-reload
+rm -rf ~/.minibot          # 运行 runner 的用户的数据目录：台账、Bot 记忆、操作日志、会话
+```
+
+在 server 那台机器上：
+
+```sh
+sudo systemctl disable --now minibot-server
+sudo rm /etc/systemd/system/minibot-server.service /etc/minibot/minibot-server.env
+sudo rmdir /etc/minibot
+sudo systemctl daemon-reload
+rm -rf ~/.minibot          # 运行 server 的用户的数据目录：模型凭证和主机 runner 的数据
+sudo -u postgres dropdb minibot
+sudo -u postgres dropuser minibot
+npm uninstall -g @linghe/minibot   # 装过全局命令的
+```
+
+最后删掉源码目录。
+
+## 9. 排查问题
+
+**server 启动后立即退出**：看它打印的第一段文字。数据库相关的见 [1.5](#15-数据库没准备好时-server-打印什么)。`MINIBOT_URL` 写得不对时打印 `MINIBOT_URL 要写成 http:// 或 https:// 开头的地址，现在是：…`。
+
+**加机器的命令或 webhook 链接里是 `localhost`**：没设 `MINIBOT_URL`，而网页是从 server 本机用 `localhost` 打开的。设上 `MINIBOT_URL` 后重启 server（[2.5](#25-什么时候必须设-minibot_url)）。
+
+**runner 日志反复出现 `runner: 连接断开，N 秒后重连`**：
+
+- 一直连不上：`--server` 的地址从这台机器访问不到。在这台机器上 `curl <地址>/api/health`，应当返回 `{"ok":true}`。
+- 能连上，过一阵就断：多半是反向代理把空闲的 WebSocket 断开了。按 [第 6 节](#6-放到公网反向代理加-https) 给 `/ws/runner` 设长的读超时。
+
+**runner 退出，日志里有 `runner: server 拒绝连接：…`**：见 [5.2](#52-runner服务名-minibot-runner) 的「被拒绝后怎么恢复」。装成服务的 runner 这时不会自己重启。
+
+**机器在列表里显示离线**：在那台机器上看 runner 是否在运行（`systemctl status minibot-runner`）和它的日志。主机离线：看 server 的日志，主机 runner 的输出也在里面。
+
+**Bot 的回复是一句说明，没有干活**：
+
+- `机器离线，未执行。最后在线：…`：Bot 所在机器的 runner 没连上。
+- `还没有选模型，未执行。…`：到「设置」里选默认模型，或者在这个 Bot 的「设置」里给它单独选一个。
+- `默认模型 … 在 server 上已经没有了` / `这个 Bot 选的模型 … 在 server 上已经没有了`：换一个模型。
+- `模型用不了，未执行：…`：它的 provider 没有接入或已经退出，到「设置」→「模型」里接入。
+
+**任务失败，原因是模型报错**（例如 401、key 无效）：API key 填错了。网页上接入时不会验证 key，要退出这个 provider 后重新接入正确的 key。
+
+**网页登录后马上又要求登录**（只在经 HTTPS 代理访问时）：代理给 server 带了 `X-Forwarded-Proto: https`，但浏览器实际是用 HTTP 访问的，带 `Secure` 的 cookie 存不下来。检查代理配置。
+
+**注册服务时提示 `服务 … 已注册，但启动后没有保持运行`**：按提示执行 `journalctl -u <服务名> -n 50 --no-pager` 看原因，常见的是环境变量文件里的 `DATABASE_URL` 不对、数据库还没起来、加入密钥不对。
+
+**模型凭证存了但网页上显示没接入**：`minibot auth` 存凭证用的数据目录要和 server 的一致：用运行 server 的那个系统用户执行，`MINIBOT_HOME` 也要一样。`minibot auth` 打印的用法里写着凭证文件的完整路径。
+
+## 已知限制
+
+除了文档开头列的现状，v1 还明确不做下面这些（详见 [PRD 第 5 节](prd/v1-prd.md#5-设计取舍)）：
+
+- 官方的 Docker 镜像和 compose 文件。可以自己打包，但放进容器后 Bot 只能操作容器内部。
+- 审批、容器或沙箱隔离、角色和权限、防篡改的审计。
+- 内置 HTTPS。
+- webhook 的签名校验和限流。
+- 每个 Bot 单独的模型凭证：凭证是全团队共用的。
+- 机器直连模型：server 连不上模型接口时，所有 Bot 都不能工作。
+- 调度：Bot 固定在它的机器上，机器离线就不执行，任务也不排队。
+- server 多副本。
+
+另外，现在的实现里没有：找回或修改密码、移除成员、删除群聊、在网页上更换加入密钥（只能用 `MINIBOT_JOIN_KEY` 盖过）。
