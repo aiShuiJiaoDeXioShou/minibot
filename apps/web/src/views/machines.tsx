@@ -185,7 +185,8 @@ export function MachinesView({
         </Button>
       }
     >
-      <Card className="overflow-x-auto p-1">
+      {/* relative：表头里 sr-only 的「操作」是绝对定位的，没有它会以页面为准撑出横向滚动条。 */}
+      <Card className="relative overflow-x-auto p-1">
         <table className="w-full min-w-180 text-body-sm whitespace-nowrap">
           <thead>
             <tr className="border-b text-left text-label-md text-muted-foreground">
