@@ -51,7 +51,7 @@
 | 2026-12-15 | 整体联调：在浏览器里用真实模型走通第 3 节的 8 个场景和全部页面，并用构建产物跑了一遍。修掉 5 个问题：同一个文件上并行的几次 `edit` 互相覆盖（runner，会丢改动）；加粗里带 `*` 或行内代码时不显示成加粗；窄屏下机器页整页横向滚动；Bot 按 id 修改或删除例行任务时对话里写成「已保存」；一处提示缺句号 |
 | 2026-12-15 | 补上四样管理功能（A-3、A-4、A-5，以及 C-1 和 D-5 里新增的部分）：修改密码、用重置链接找回密码（新命令 `minibot reset-password`，新表 `password_resets`）、移除成员、删除群聊、在网页上更换加入密钥。在浏览器里对着真实 server 走通 |
 | 2026-12-15 | 联调后的界面细节：Bot 改例行任务后对话里写明已创建、已修改或已删除哪一条（工具调用的 `Part` 加可选字段 `routine`）；定时的例行任务卡片显示时钟图标；退出 provider 前先确认并写明后果；名称拼进中文句子时的空格规则；Markdown 列表的续行和一层嵌套；默认时区改成可以筛选的选择框。补做了三项验证，都通过：工具输出超过 4 KB 的截断、改默认时区后例行任务跟着变、停止按钮 |
-| 2026-12-15 | 发布 0.1.0：npm 包名从 `@linghe/minibot` 改为 `@linghe28322/minibot`（npm 上 `linghe` 这个名字已经被别人占用）；runner 的可执行文件放在 GitHub 的发布页上（第 9 节问题 4 就此定下），网页上加机器的命令改成从那里下载；例行任务卡片用上链接和暂停两个图标 |
+| 2026-12-15 | 发布 0.1.0：npm 包名从 `@linghe/minibot` 改为 `@linghe28322/minibot`（npm 上 `linghe` 这个名字已经被别人占用）；runner 的可执行文件放在 GitHub 的发布页上（第 9 节问题 4 就此定下），网页上加机器的命令改成从那里下载；例行任务卡片用上链接和暂停两个图标。npm 包 `@linghe28322/minibot@0.1.0` 已发布（npm 要求账号开启两步验证才能发布）；从 npm 安装后起 server 验证过 |
 
 ## 1. 定位与目标
 
@@ -103,11 +103,11 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe28322/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`）。环境变量 `HOST` 可以让 server 只监听一个地址（放在反向代理后面时设成 `127.0.0.1`）。**现状：npm 包还没有发布**（`apps/cli/package.json` 仍是 `private`），现在只能从源码构建后运行，步骤见 `docs/deploy.md` | P0 |
+| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe28322/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`）。环境变量 `HOST` 可以让 server 只监听一个地址（放在反向代理后面时设成 `127.0.0.1`）。npm 包已于 2026-12-15 发布（0.1.0）；也可以从源码构建后运行，步骤见 `docs/deploy.md` | P0 |
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe28322/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件放在 GitHub 的发布页上**（`https://github.com/aiShuiJiaoDeXioShou/minibot/releases`，Linux x64、Linux arm64、macOS arm64 各一个），网页上「加一台机器」弹窗里的第一条命令会按机器的系统和架构下载对应的文件；第二条命令（npm）要等 npm 包发布之后才能用。加入密钥可以在设置页更换：已经连着的机器不受影响，但它们下次重新连接时必须用新密钥，否则被拒绝且不再自动重连，所以更换后要到每台机器上换上新的（主机不用管）；用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥时不能在网页上更换 | P0 |
+| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe28322/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件放在 GitHub 的发布页上**（`https://github.com/aiShuiJiaoDeXioShou/minibot/releases`，Linux x64、Linux arm64、macOS arm64 各一个），网页上「加一台机器」弹窗里的第一条命令会按机器的系统和架构下载对应的文件；第二条命令是用 npm 安装后运行。加入密钥可以在设置页更换：已经连着的机器不受影响，但它们下次重新连接时必须用新密钥，否则被拒绝且不再自动重连，所以更换后要到每台机器上换上新的（主机不用管）；用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥时不能在网页上更换 | P0 |
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -233,7 +233,7 @@
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | 两样：npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`；**还没有发布到 npm**）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
+| 发布物 | 两样：npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`；0.1.0 已发布到 npm）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
