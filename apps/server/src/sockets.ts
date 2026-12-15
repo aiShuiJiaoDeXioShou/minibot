@@ -14,7 +14,7 @@ import type { Hub } from "./hub.ts";
 
 // 网页发来的消息只有接入模型时的回答，最长的是粘贴回来的授权地址，64 KB 足够；超过的 ws 会直接断开连接。
 const WEB_MAX_PAYLOAD = 64 * 1024;
-// 每隔这么久给网页连接发一次 ping：中间有反向代理时，长时间没有数据的连接会被它断开（nginx 默认 60 秒）。
+// 每隔这么久给网页和 runner 的连接各发一次 ping：中间有反向代理时，长时间没有数据的连接会被它断开（nginx 默认 60 秒）。
 const PING_EVERY = 30_000;
 
 const ignore = () => {};
@@ -57,7 +57,8 @@ export function mountSockets(
   });
 
   const ping = setInterval(() => {
-    for (const ws of web.clients) if (ws.readyState === ws.OPEN) ws.ping();
+    // runner 的连接也要 ping：空闲的机器很久没有任何消息，反向代理会按读超时把连接断掉，runner 就不停地重连。
+    for (const ws of [...web.clients, ...runners.clients]) if (ws.readyState === ws.OPEN) ws.ping();
   }, PING_EVERY);
   // 只剩这个定时器时不拦着进程退出。
   ping.unref();
