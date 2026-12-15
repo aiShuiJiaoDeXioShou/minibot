@@ -12,10 +12,12 @@
 minibot server [--install-service]
 minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service]
 minibot auth login|logout <provider>
+minibot reset-password <邮箱>
 ```
 
 - `minibot server`：启动 server（网页、接口、模型转发），并在本机自动拉起一个 runner，装好就有一个可以对话的主机 Bot。
 - `minibot runner`：在一台机器上运行 runner，连上 server 后出现在机器列表里。加入密钥在网页的「设置」里查看。
+- `minibot reset-password`：谁都登不上网页时，在 server 那台机器上给某个成员生成一条重置密码的链接（24 小时有效、只能用一次）。直接连数据库，不需要 server 正在运行，用和 server 一样的 `DATABASE_URL`、`MINIBOT_URL`、`PORT`。能登录的话，更简单的办法是让同事在「设置」的成员列表里生成。
 - `minibot auth`：在终端里接入模型（等同于 pi 的 `auth` 命令），作为网页接入的备用。不带参数时打印完整用法。
 - `--install-service`：注册成 systemd 系统服务（只支持 Linux，需要 root 权限）。
 

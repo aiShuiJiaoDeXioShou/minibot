@@ -241,7 +241,7 @@ server（`minibot server`）读的：
 | `HOST` | 监听哪个地址。放在同一台机器的反向代理后面时设成 `127.0.0.1` | 不设，监听全部网络接口 | 一般不设 |
 | `MINIBOT_URL` | server 对外的地址，例如 `https://bot.example.com`。加机器的命令、Bot 给出的 webhook 链接都用它拼。必须以 `http://` 或 `https://` 开头，结尾的 `/` 会被去掉 | 不设，按请求推断（见下） | 浏览器访问 server 用的地址，和其他机器、外部系统访问它用的地址不一样时 |
 | `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
-| `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后所有 runner 都要用这个值 | 不设，用数据库里的（第一次启动时随机生成） | 一般不设 |
+| `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后所有 runner 都要用这个值，网页上也不能再更换加入密钥 | 不设，用数据库里的（第一次启动时随机生成，可以在网页上更换，见 [4.1](#41-加入密钥)） | 一般不设 |
 | 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
 
 主机 runner 继承 server 的环境变量，但会去掉 `DATABASE_URL` 和所有被 pi 当成模型凭证的变量，主机上的 Bot 执行的命令里读不到它们（不过仍然读得到 `<数据目录>/pi/auth.json`，见 README 开头）。
@@ -314,11 +314,36 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 
 向导的最后一步选默认模型（只能选已接入的 provider 的模型），之后进入主机 Bot 的对话。问它「这台机器现在什么情况」，它会执行命令查看并回答。默认模型之后可以在「设置」里改；每个 Bot 也可以在它的「设置」标签里单独选一个。
 
+### 3.4 成员、密码和群聊
+
+- **修改密码**：「设置」→「修改密码」，填现在的密码和两遍新密码（至少 8 位）。改好之后，你在别的浏览器和电脑上的登录全部失效，当前这个不受影响。
+- **忘了密码**：产品不发邮件，有两条路。
+  - 请任何一个同事在「设置」→「成员」里点你那一行的「生成重置链接」，把链接（`<网页地址>/reset/…`）发给你。打开后设新密码就直接登录了。链接 24 小时有效、只能用一次；再生成一条时，之前没用过的作废。重置之后你原来的登录全部失效。
+  - 谁都登不上时（只有一个成员，或者大家都忘了），在 server 那台机器上执行 `minibot reset-password <邮箱>`，它打印一条同样的重置链接。它直接连数据库，不需要 server 正在运行，但要和 server 用同样的环境变量：`DATABASE_URL`（必填）、`MINIBOT_URL`（链接里的地址；没设时用 `http://localhost:<PORT>`，并提示你换成浏览器访问 server 用的地址）。邮箱不存在时打印 `没有邮箱是 … 的成员。` 并列出现有成员的邮箱，以非零状态退出。
+
+    ```sh
+    DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot minibot reset-password boss@example.com
+    # 装成了系统服务时，环境变量在只有 root 能读的文件里，用 Node 读进来：
+    sudo node --env-file=/etc/minibot/minibot-server.env /opt/minibot/apps/cli/dist/cli.mjs reset-password boss@example.com
+    ```
+
+- **移除成员**：「设置」→「成员」里别人那一行的「移除」。所有成员都可以移除别人，但不能移除自己（避免把团队锁在外面）。被移除的人账号删除，登录立即失效，开着的网页回到登录页；这个成员生成的、还没用过的邀请链接和重置链接一起作废，在对话里说过的话留着，显示成「已离开的成员」。
+- **删除群聊**：点群聊页顶上的群聊名，菜单里「删除这个群聊」。确认弹窗写明会删掉多少条消息、哪些把结果发到这里的例行任务；在里面执行中的任务先停止。所有成员都看不到它了，正开着它的人回到首页。Bot 自己的对话不能删，它跟着 Bot 走，删除 Bot 时一起删。
+
 ## 4. 加机器
 
 ### 4.1 加入密钥
 
 runner 连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看（不会出现在 server 的日志里）。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。
+
+**更换加入密钥**（例如密钥泄露了）：「设置」→「团队」→「更换加入密钥」，会生成一把新的，立刻生效。后果：
+
+- 已经连着的机器不受影响，照常工作。
+- 但它们下次重新连接时（runner 重启、server 重启、网络断过）必须用新密钥，否则被拒绝，打印 `runner: server 拒绝连接： 加入密钥不对` 并以退出码 78 退出，不再自动重连（装成服务的也不会被 systemd 拉起）。
+- 所以更换之后，到每台机器上换成新的：装成服务的改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`，再 `sudo systemctl restart minibot-runner`；直接运行的换掉 `--key`（或 `MINIBOT_JOIN_KEY`）后重新启动。
+- 主机不用管：主机 runner 是 server 拉起的，下次被拉起时 server 给它的就是新密钥。
+
+server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上不能更换（设置页显示一行说明）；要换就改 server 的环境变量后重启 server。
 
 那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
 
@@ -527,7 +552,7 @@ WantedBy=multi-user.target
 
 **被拒绝后怎么恢复**：先 `journalctl -u minibot-runner -n 50 --no-pager` 看 `runner: server 拒绝连接：` 后面的原因。
 
-- `加入密钥不对`：改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`（或者带上正确的 `--key` 重新安装）。
+- `加入密钥不对`：改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`（或者带上正确的 `--key` 重新安装）。网页上更换过加入密钥之后，每台机器都会在下次重连时遇到它（[4.1](#41-加入密钥)）。
 - `协议版本不同：server X，runner Y`：把 runner 升级到和 server 同一个版本。
 - `这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner`：确实要加回来时直接重启，它会作为一台没有 Bot 的新机器加入。
 - `同一台机器有了新的连接`：有另一个 runner 用着同一个数据目录，先停掉多余的那个。
@@ -800,4 +825,3 @@ npm uninstall -g @linghe/minibot   # 装过全局命令的
 - 调度：Bot 固定在它的机器上，机器离线就不执行，任务也不排队。
 - server 多副本。
 
-另外，现在的实现里没有：找回或修改密码、移除成员、删除群聊、在网页上更换加入密钥（只能用 `MINIBOT_JOIN_KEY` 盖过）。

@@ -94,7 +94,7 @@ flowchart LR
 
 ## 当前状态
 
-v1 的功能代码已经写完：账号和邀请、首次访问向导、在网页里接入模型、主机 Bot、机器和 Bot 的管理、Bot 的对话和群聊（流式回复、插话、停止、离线提示）、例行任务（定时、webhook、立即触发）、团队记忆、台账和 Bot 记忆的同步、`--install-service`。开发和验证都在 macOS arm64 上，用真实模型（opencode-go 的 `deepseek-v4.1-flash`）走通了对话、群聊和例行任务。
+v1 的功能代码已经写完：账号和邀请、修改密码和找回密码（同事生成重置链接，或在 server 上执行 `minibot reset-password`）、移除成员、删除群聊、更换加入密钥、首次访问向导、在网页里接入模型、主机 Bot、机器和 Bot 的管理、Bot 的对话和群聊（流式回复、插话、停止、离线提示）、例行任务（定时、webhook、立即触发）、团队记忆、台账和 Bot 记忆的同步、`--install-service`。开发和验证都在 macOS arm64 上，用真实模型（opencode-go 的 `deepseek-v4.1-flash`）走通了对话、群聊和例行任务。
 
 还没有做到或没有验证的：
 
