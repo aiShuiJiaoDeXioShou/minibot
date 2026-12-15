@@ -339,7 +339,7 @@ runner 连 server 时要带加入密钥，全团队共用一把。在网页的�
 **更换加入密钥**（例如密钥泄露了）：「设置」→「团队」→「更换加入密钥」，会生成一把新的，立刻生效。后果：
 
 - 已经连着的机器不受影响，照常工作。
-- 但它们下次重新连接时（runner 重启、server 重启、网络断过）必须用新密钥，否则被拒绝，打印 `runner: server 拒绝连接： 加入密钥不对` 并以退出码 78 退出，不再自动重连（装成服务的也不会被 systemd 拉起）。
+- 但它们下次重新连接时（runner 重启、server 重启、网络断过）必须用新密钥，否则被拒绝，打印 `runner: server 拒绝连接：加入密钥不对` 并以退出码 78 退出，不再自动重连（装成服务的也不会被 systemd 拉起）。
 - 所以更换之后，到每台机器上换成新的：装成服务的改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`，再 `sudo systemctl restart minibot-runner`；直接运行的换掉 `--key`（或 `MINIBOT_JOIN_KEY`）后重新启动。
 - 主机不用管：主机 runner 是 server 拉起的，下次被拉起时 server 给它的就是新密钥。
 
