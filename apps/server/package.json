@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/main.ts",
     "./auth": "./src/auth-cli.ts",
+    "./reset-password": "./src/reset-cli.ts",
     "./service": "./src/service.ts"
   },
   "scripts": {

@@ -11,6 +11,9 @@ else if (cmd === "runner") await import("@minibot/runner");
 else if (cmd === "auth") {
   const { runAuth } = await import("@minibot/server/auth");
   await runAuth(rest);
+} else if (cmd === "reset-password") {
+  const { runResetPassword } = await import("@minibot/server/reset-password");
+  process.exit(await runResetPassword(rest));
 } else {
   console.error(`用法：
   minibot server [--install-service [--service-user 用户]]
@@ -18,6 +21,7 @@ else if (cmd === "auth") {
   minibot runner --version
   minibot auth login|logout <provider>
   minibot auth check --provider <provider>
+  minibot reset-password <邮箱>   谁都登不上网页时，在 server 那台机器上生成一条重置密码的链接
 加入密钥也可以用环境变量 MINIBOT_JOIN_KEY 给。server 的环境变量和完整的步骤见 docs/deploy.md。`);
   process.exit(1);
 }
