@@ -6,6 +6,7 @@
 import { type SubmitEvent, type ReactNode, useState } from "react";
 import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
+import { ProviderList, ServerOnlyHint } from "@/components/provider-list.tsx";
 import { WorkingDots } from "@/components/status.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -284,23 +285,32 @@ export function SetupView({
           </p>
           {!providers && !error && loading}
           {failed}
-          <ul className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border empty:hidden">
-            {providers?.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                <span className="flex-1 text-label-lg">{p.name}</span>
-                {p.connected ? (
-                  <Badge variant="success">
-                    <i className="size-1.5 rounded-full bg-current" />
-                    已接入
-                  </Badge>
-                ) : (
-                  <Button variant="outline" size="sm" onClick={() => onConnect(p.id)}>
-                    接入
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          {providers && (
+            <ProviderList providers={providers}>
+              {(p) => (
+                <>
+                  <span className="flex-1 text-label-lg">{p.name}</span>
+                  {p.connected ? (
+                    <Badge variant="success">
+                      <i className="size-1.5 rounded-full bg-current" />
+                      已接入
+                    </Badge>
+                  ) : p.auth.length > 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`接入 ${p.name}`}
+                      onClick={() => onConnect(p.id)}
+                    >
+                      接入
+                    </Button>
+                  ) : (
+                    <ServerOnlyHint />
+                  )}
+                </>
+              )}
+            </ProviderList>
+          )}
           <Button className="w-full" disabled={!connected} onClick={onNext}>
             下一步
           </Button>

@@ -23,12 +23,15 @@ function TextAnswer({
   label,
   secret,
   placeholder,
+  hint,
   submitText,
   onAnswer,
 }: {
   label: string;
   secret: boolean;
   placeholder?: string;
+  /** 输入框下面的说明；密钥的输入框固定说明「只保存在 server 上」，不用它。 */
+  hint?: string;
   submitText: string;
   onAnswer: (value: string) => void;
 }) {
@@ -38,7 +41,7 @@ function TextAnswer({
     if (value.trim()) onAnswer(value.trim());
   };
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-4">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="login-answer">{label}</Label>
         <Input
@@ -51,7 +54,11 @@ function TextAnswer({
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
-        {secret && <FieldHint>只保存在 server 上，机器上不会有任何模型凭证。</FieldHint>}
+        {secret ? (
+          <FieldHint>只保存在 server 上，机器上不会有任何模型凭证。</FieldHint>
+        ) : (
+          hint && <FieldHint>{hint}</FieldHint>
+        )}
       </div>
       <DialogFooter>
         <Button type="submit" disabled={!value.trim()}>
@@ -76,7 +83,7 @@ function StepBody({
   switch (step.kind) {
     case "choose":
       return (
-        <div className="grid gap-2">
+        <div className="grid grid-cols-1 gap-2">
           {step.options.map((o) => (
             <button
               key={o.id}
@@ -103,7 +110,7 @@ function StepBody({
       );
     case "select":
       return (
-        <div className="grid gap-2">
+        <div className="grid grid-cols-1 gap-2">
           <p className="text-body-sm">{step.message}</p>
           {step.options.map((o) => (
             <Button key={o} variant="outline" className="justify-start" onClick={() => onAnswer(o)}>
@@ -114,11 +121,12 @@ function StepBody({
       );
     case "open-url":
       return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <p className="text-body-sm">{step.message}</p>
           <div className="flex items-center gap-2">
             <CopyField value={step.url} className="min-w-0 flex-1" />
-            <Button asChild>
+            {/* 要粘贴回来时「完成登录」是主操作，一个区域只放一个墨色按钮。 */}
+            <Button asChild variant={step.pasteBack ? "outline" : "default"}>
               <a href={step.url} target="_blank" rel="noreferrer">
                 打开
               </a>
@@ -129,21 +137,16 @@ function StepBody({
               label="授权后浏览器跳到的地址"
               secret={false}
               placeholder="http://localhost:…"
+              hint="浏览器和 server 不在同一台机器时，授权后会跳到一个打不开的 localhost 地址。把地址栏里的整个地址粘贴到这里。"
               submitText="完成登录"
               onAnswer={onAnswer}
             />
-          )}
-          {step.pasteBack && (
-            <FieldHint>
-              浏览器和 server 不在同一台机器时，授权后会跳到一个打不开的 localhost
-              地址。把地址栏里的整个地址粘贴到上面。
-            </FieldHint>
           )}
         </div>
       );
     case "device-code":
       return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <p className="text-body-sm">在浏览器里打开下面的地址，输入这个设备码：</p>
           <p className="text-center font-mono text-display tracking-widest">{step.code}</p>
           <CopyField value={step.url} label="复制地址" />
@@ -160,7 +163,7 @@ function StepBody({
       );
     case "done":
       return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <p className="flex items-center gap-2 text-body-sm">
             <span className="inline-flex size-6 items-center justify-center rounded-full bg-success-container text-success">
               <Icon name="check" />
@@ -174,7 +177,7 @@ function StepBody({
       );
     case "error":
       return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <p className="text-body-sm text-destructive">{step.message}</p>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>

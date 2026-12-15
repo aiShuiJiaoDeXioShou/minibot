@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.tsx";
-import { nameTaken } from "@/lib/bot-form.ts";
+import { nameProblem } from "@/lib/bot-form.ts";
 import { useAction } from "@/lib/use-action.ts";
 import type { Machine, Provider } from "@minibot/protocol/api";
 
@@ -60,7 +60,8 @@ function NewBotForm({
     model: undefined,
   });
   const name = draft.name.trim();
-  const nameError = nameTaken(takenNames, name) ? "这个名称已经被别的 Bot 用了" : undefined;
+  // 还没填名称时不报「不能为空」，只是不能提交。
+  const nameError = name ? nameProblem(takenNames, name) : undefined;
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
     if (!name || nameError || !draft.machineId || create.pending) return;

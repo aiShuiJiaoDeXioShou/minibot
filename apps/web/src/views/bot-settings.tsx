@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
 import { formatTime } from "@/lib/format.ts";
-import { nameTaken } from "@/lib/bot-form.ts";
+import { nameProblem } from "@/lib/bot-form.ts";
+import { modelAvailable } from "@/lib/providers.ts";
 import { useAction } from "@/lib/use-action.ts";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";
 
@@ -65,11 +66,7 @@ export function BotSettingsView({
   const save = useAction(onSave);
   const remove = useAction(onDelete);
   const name = draft.name.trim();
-  const nameError = !name
-    ? "名称不能为空"
-    : nameTaken(takenNames, name)
-      ? "这个名称已经被别的 Bot 用了"
-      : undefined;
+  const nameError = nameProblem(takenNames, name);
   const dirty = name !== bot.name || draft.prompt !== bot.prompt || draft.model !== bot.model;
 
   const submit = (e: SubmitEvent) => {
@@ -128,7 +125,14 @@ export function BotSettingsView({
                 defaultModel={defaultModel}
                 onChange={(model) => edit({ model })}
               />
-              <FieldHint>从 server 上已接入的模型里选，不选就用团队的默认模型。</FieldHint>
+              {draft.model && !modelAvailable(providers, draft.model) ? (
+                <FieldHint error>
+                  这个模型的 provider
+                  没有接入，它现在调用不了模型。重新接入后照旧能用，也可以换一个。
+                </FieldHint>
+              ) : (
+                <FieldHint>从 server 上已接入的模型里选，不选就用团队的默认模型。</FieldHint>
+              )}
             </div>
             <div className="flex items-center justify-end gap-3">
               {save.error && <FieldHint error>没有保存：{save.error}</FieldHint>}
@@ -155,9 +159,7 @@ export function BotSettingsView({
           {bot.memory.trim() ? (
             <Markdown text={bot.memory} />
           ) : (
-            <p className="text-body-sm text-muted-foreground">
-              还没有内容。它在任务里记下值得记的事实和约定后，会同步到这里。
-            </p>
+            <p className="text-body-sm text-muted-foreground">它还没有记下任何东西。</p>
           )}
         </Card>
         <Card className="flex-row flex-wrap items-center justify-between">

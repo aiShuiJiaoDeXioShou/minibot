@@ -9,6 +9,7 @@ import { MemberAvatar } from "@/components/bot-avatar.tsx";
 import { CopyField } from "@/components/copy-field.tsx";
 import { Page } from "@/components/layout.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
+import { ProviderList, ServerOnlyHint } from "@/components/provider-list.tsx";
 import { WorkingDots } from "@/components/status.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -115,7 +116,7 @@ function ProviderRow({
 }) {
   const disconnect = useAction(onDisconnect);
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+    <>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2 text-label-lg">
           {provider.name}
@@ -127,7 +128,8 @@ function ProviderRow({
           )}
         </span>
         <span className="block text-label-sm text-muted-foreground">
-          {provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} ·{" "}
+          {provider.auth.length > 0 &&
+            `${provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} · `}
           {provider.models.length} 个模型
         </span>
         {disconnect.error && <FieldHint error>没有退出：{disconnect.error}</FieldHint>}
@@ -136,17 +138,25 @@ function ProviderRow({
         <Button
           variant="destructive"
           size="sm"
+          aria-label={`退出 ${provider.name}`}
           disabled={disconnect.pending}
           onClick={() => void disconnect.run()}
         >
           退出
         </Button>
-      ) : (
-        <Button variant="outline" size="sm" onClick={onConnect}>
+      ) : provider.auth.length > 0 ? (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`接入 ${provider.name}`}
+          onClick={onConnect}
+        >
           接入
         </Button>
+      ) : (
+        <ServerOnlyHint />
       )}
-    </li>
+    </>
   );
 }
 
@@ -167,7 +177,6 @@ function ModelFields({
   onDisconnect: (providerId: string) => Promise<unknown> | void;
   onDefaultModel: (model: string) => Promise<unknown> | void;
 }) {
-  const sorted = providers.toSorted((a, b) => Number(b.connected) - Number(a.connected));
   const anyConnected = providers.some((p) => p.connected);
   const setModel = useAction(onDefaultModel);
   return (
@@ -187,25 +196,26 @@ function ModelFields({
         )}
         {setModel.error ? (
           <FieldHint error>没有改成：{setModel.error}</FieldHint>
+        ) : anyConnected && !defaultModel ? (
+          <FieldHint error>还没有选。没有单独选模型的 Bot 现在调用不了模型。</FieldHint>
         ) : (
           <FieldHint>没有单独选模型的 Bot 都用它。</FieldHint>
         )}
       </div>
-      {sorted.length === 0 ? (
+      {providers.length === 0 ? (
         <p className="text-body-sm text-muted-foreground">
           server 没有列出任何 provider。确认 server 是最新的版本。
         </p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {sorted.map((p) => (
+        <ProviderList providers={providers}>
+          {(p) => (
             <ProviderRow
-              key={p.id}
               provider={p}
               onConnect={() => onConnect(p.id)}
               onDisconnect={() => onDisconnect(p.id)}
             />
-          ))}
-        </ul>
+          )}
+        </ProviderList>
       )}
     </>
   );

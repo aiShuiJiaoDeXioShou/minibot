@@ -124,6 +124,21 @@ function RenameDialog({
   );
 }
 
+// 移除确认里的说明（PRD N-1）：会一起删掉哪些 Bot；在线的机器会被断开、runner 退出；之后重新启动 runner 是一台新机器。
+function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] }) {
+  return (
+    <AlertDialogDescription>
+      {bots.length > 0
+        ? `它上面的 ${bots.length} 个 Bot（${bots.map((b) => `「${b.name}」`).join("")}）连同它们的对话和例行任务会一起删除，不能恢复。`
+        : "它上面还没有 Bot。"}
+      {machine.online &&
+        "它现在在线：server 会断开它，那台机器上的 runner 随即退出，正在执行的任务记为失败。"}
+      机器本地的台账、操作日志和工作日志不受影响。之后在那台机器上重新启动 runner，它会作为一台没有
+      Bot 的新机器加入。
+    </AlertDialogDescription>
+  );
+}
+
 const botMood = (machine: Machine, bot: Bot) =>
   !machine.online ? "offline" : bot.running ? "working" : "idle";
 
@@ -273,7 +288,7 @@ export function MachinesView({
       </Card>
 
       {selected && (
-        <div className="grid items-start gap-3 md:grid-cols-[3fr_2fr]">
+        <div className="grid items-start gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card>
             <CardHeader>
               <CardTitle>{selected.name} 的台账</CardTitle>
@@ -355,11 +370,7 @@ export function MachinesView({
       >
         <AlertDialogContent>
           <AlertDialogTitle>移除「{removing?.name}」？</AlertDialogTitle>
-          <AlertDialogDescription>
-            它上面的 {removing ? botsOn(removing.id).length : 0} 个
-            Bot、它们的对话和例行任务会一起删除。机器本地的台账、操作日志和工作日志不受影响；runner
-            还在运行的话，下次连上时会重新加入。
-          </AlertDialogDescription>
+          {removing && <RemoveText machine={removing} bots={botsOn(removing.id)} />}
           {remove.error && <FieldHint error>没有移除：{remove.error}</FieldHint>}
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
