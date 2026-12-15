@@ -18,10 +18,11 @@ export function InlineText({
 }) {
   // 一段文字里的片段顺序固定，可以用下标当 key。
   return parseInline(text).map((piece, i) => {
+    // 加粗里还可能有行内代码和提及，再拆一次；拆出来的文字比原来短，不会无限递归。
     if (piece.kind === "bold")
       return (
         <strong key={i} className="font-semibold">
-          {piece.text}
+          <InlineText text={piece.text} mentions={mentions} onPrimary={onPrimary} />
         </strong>
       );
     if (piece.kind === "code")

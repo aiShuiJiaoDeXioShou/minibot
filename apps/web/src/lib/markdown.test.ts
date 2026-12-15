@@ -49,6 +49,15 @@ test("行内的加粗、代码和提及", () => {
   ]);
 });
 
+test("加粗里可以有单个的 *，紧挨空白的 ** 不算加粗", () => {
+  assert.deepEqual(parseInline("**每分钟一次（cron * * * * *）。** 和 **短**"), [
+    { kind: "bold", text: "每分钟一次（cron * * * * *）。" },
+    { kind: "text", text: " 和 " },
+    { kind: "bold", text: "短" },
+  ]);
+  assert.deepEqual(parseInline("a ** b ** c"), [{ kind: "text", text: "a ** b ** c" }]);
+});
+
 test("邮箱里的 @ 不算提及", () => {
   assert.deepEqual(parseInline("发给 ops@example.com"), [
     { kind: "text", text: "发给 ops@example.com" },
