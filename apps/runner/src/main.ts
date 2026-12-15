@@ -166,7 +166,7 @@ function startJob(job: Job) {
 
 async function onMessage(text: string) {
   const msg = parseServerMessage(text);
-  if (!msg) return console.error("runner: 收到无法识别的消息", text.slice(0, 200));
+  if (!msg) return console.error(`runner: 收到无法识别的消息：${text.slice(0, 200)}`);
   if (msg.type === "welcome") {
     for (const [jobId, job] of jobs) {
       const acked = msg.acked[jobId] ?? 0;
@@ -214,10 +214,10 @@ async function connect() {
     if (ws !== socket) return;
     ready = false;
     if (e.code === REJECT_CODE) {
-      console.error("runner: server 拒绝连接：", e.reason);
+      console.error(`runner: server 拒绝连接：${e.reason}`);
       process.exit(REJECTED_EXIT_CODE);
     }
-    console.error(`runner: 连接断开，${retryMs / 1000} 秒后重连`, e.reason);
+    console.error(`runner: 连接断开，${retryMs / 1000} 秒后重连${e.reason ? `：${e.reason}` : ""}`);
     setTimeout(() => void connect(), retryMs);
     retryMs = Math.min(retryMs * 2, 30_000);
   });
