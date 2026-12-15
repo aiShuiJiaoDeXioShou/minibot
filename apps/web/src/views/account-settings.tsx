@@ -147,7 +147,7 @@ export function MemberActions({
         </Button>
       </span>
       {(create.error || reset) && (
-        <div className="flex basis-full flex-col gap-1.5 pl-11">
+        <div className="flex min-w-0 basis-full flex-col gap-1.5 pl-11">
           {create.error && <FieldHint error>没有生成：{create.error}</FieldHint>}
           {reset && (
             <>
