@@ -36,7 +36,7 @@ const parameters = {
     at: {
       type: "string",
       description:
-        "一次性触发的时间，例如 `2027-01-05T09:00:00`，触发一次后这条例行任务自动删除。和 cron 只能写一个。不确定现在的日期和时间时，先用 bash 执行 date",
+        "一次性触发的时间，例如 `2027-01-05T09:00:00`（按 timezone 或团队默认时区算），也可以带偏移如 `2027-01-05T09:00:00+08:00`。触发一次后这条例行任务自动删除。和 cron 只能写一个。不确定现在的日期和时间时，先用 bash 执行 date",
     },
     timezone: {
       type: "string",
@@ -46,7 +46,7 @@ const parameters = {
     webhook: {
       type: "boolean",
       description:
-        "是否可以用 webhook 触发。true 时 server 生成一个链接，任何系统用 GET 或 POST 请求它就触发一次，请求带的正文和查询参数会附在消息里交给你。update 时写 false 表示关掉",
+        "是否可以用 webhook 触发。true 时 server 生成一个链接，任何系统用 GET 或 POST 请求它就触发一次，请求带的正文和查询参数会附在消息里交给你。update 时不想改 webhook 就不要写这个字段：写 false 会关掉它，原来的链接随即失效",
     },
     removeSchedule: {
       type: "boolean",
