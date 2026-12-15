@@ -271,7 +271,7 @@ function DesignSettings() {
   return (
     <>
       <SettingsView
-        models={{ data: { providers: s.providers, defaultModel: s.defaultModel } }}
+        models={{ data: { providers: s.providers, defaultModel: s.defaultModel, bots: s.bots } }}
         team={{
           data: {
             timezone: s.timezone,

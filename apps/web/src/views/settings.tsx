@@ -5,7 +5,7 @@
  * 其余的修改（默认模型、时区、退出 provider、生成邀请）交给外层去请求，结果在各自的控件旁原地显示。
  * 模型、团队、成员三个分组的数据来自不同的接口，各自显示加载中和没取到：一个取不到不影响另外两个。
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { MemberAvatar } from "@/components/bot-avatar.tsx";
 import { CopyField } from "@/components/copy-field.tsx";
 import { Page } from "@/components/layout.tsx";
@@ -18,6 +18,15 @@ import {
   PasswordCard,
   type ResetLink,
 } from "@/views/account-settings.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
@@ -30,10 +39,11 @@ import {
   SelectValue,
 } from "@/components/ui/select.tsx";
 import { formatTime } from "@/lib/format.ts";
+import { disconnectImpact } from "@/lib/providers.ts";
 import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
 import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
-import type { Member, Provider } from "@minibot/protocol/api";
+import type { Bot, Member, Provider } from "@minibot/protocol/api";
 
 /**
  * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。
@@ -112,15 +122,55 @@ export function ThemePicker() {
 /** 已经生成的一条邀请：完整的链接和它失效的时间。 */
 export type InviteLink = { link: string; expiresAt: number };
 
+// 退出确认里的说明：凭证会被删掉，以及这次退出实际影响到的默认模型和 Bot（PRD M-5）。
+function DisconnectEffects({
+  provider,
+  defaultModel,
+  bots,
+}: {
+  provider: Provider;
+  defaultModel: string | undefined;
+  bots: readonly Pick<Bot, "id" | "name" | "model">[];
+}) {
+  const impact = disconnectImpact(provider, defaultModel, bots);
+  return (
+    <>
+      <AlertDialogDescription>
+        server 上它的凭证会被删除，之后要用它的模型需要重新接入。
+      </AlertDialogDescription>
+      {impact.defaultModel && (
+        <AlertDialogDescription>
+          默认模型 <span className="font-mono">{impact.defaultModel}</span>{" "}
+          是它的，会被清空。重新选一个之前，没有单独选模型的 Bot 都调用不了模型。
+        </AlertDialogDescription>
+      )}
+      {impact.bots.length > 0 && (
+        <AlertDialogDescription>
+          {impact.bots.map((b) => `「${b.name}」`).join("、")}
+          单独选了它的模型，退出后调用不了模型，要在 Bot 的「设置」里换一个。
+        </AlertDialogDescription>
+      )}
+      {!impact.defaultModel && impact.bots.length === 0 && (
+        <AlertDialogDescription>默认模型和各个 Bot 都没有用它的模型。</AlertDialogDescription>
+      )}
+    </>
+  );
+}
+
 function ProviderRow({
   provider,
+  defaultModel,
+  bots,
   onConnect,
   onDisconnect,
 }: {
   provider: Provider;
+  defaultModel: string | undefined;
+  bots: readonly Pick<Bot, "id" | "name" | "model">[];
   onConnect: () => void;
   onDisconnect: () => Promise<unknown> | void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const disconnect = useAction(onDisconnect);
   return (
     <>
@@ -139,15 +189,13 @@ function ProviderRow({
             `${provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} · `}
           {provider.models.length} 个模型
         </span>
-        {disconnect.error && <FieldHint error>没有退出：{disconnect.error}</FieldHint>}
       </span>
       {provider.connected ? (
         <Button
           variant="destructive"
           size="sm"
           aria-label={`退出 ${provider.name}`}
-          disabled={disconnect.pending}
-          onClick={() => void disconnect.run()}
+          onClick={() => setConfirming(true)}
         >
           退出
         </Button>
@@ -163,12 +211,42 @@ function ProviderRow({
       ) : (
         <ServerOnlyHint />
       )}
+      <AlertDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          setConfirming(open);
+          disconnect.reset();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogTitle>退出「{provider.name}」？</AlertDialogTitle>
+          <DisconnectEffects provider={provider} defaultModel={defaultModel} bots={bots} />
+          {disconnect.error && <FieldHint error>没有退出：{disconnect.error}</FieldHint>}
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={disconnect.pending}
+              onClick={(e) => {
+                // 等结果出来再关：失败时原因要显示在这个弹窗里。
+                e.preventDefault();
+                void disconnect.run().then((ok) => ok && setConfirming(false));
+              }}
+            >
+              退出
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
 
-/** 「模型」分组的数据。 */
-export type ModelSettings = { providers: readonly Provider[]; defaultModel: string | undefined };
+/** 「模型」分组的数据。`bots` 用来在退出 provider 前说明哪些 Bot 正在用它的模型。 */
+export type ModelSettings = {
+  providers: readonly Provider[];
+  defaultModel: string | undefined;
+  bots: readonly Pick<Bot, "id" | "name" | "model">[];
+};
 
 /**
  * 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`；
@@ -184,6 +262,7 @@ export type TeamSettings = {
 function ModelFields({
   providers,
   defaultModel,
+  bots,
   onConnect,
   onDisconnect,
   onDefaultModel,
@@ -226,6 +305,8 @@ function ModelFields({
           {(p) => (
             <ProviderRow
               provider={p}
+              defaultModel={defaultModel}
+              bots={bots}
               onConnect={() => onConnect(p.id)}
               onDisconnect={() => onDisconnect(p.id)}
             />

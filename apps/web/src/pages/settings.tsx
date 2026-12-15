@@ -22,6 +22,7 @@ import {
   useRotateJoinKey,
   useUpdateSettings,
 } from "@/lib/queries/settings.ts";
+import { botsQuery } from "@/lib/queries/bots.ts";
 import { useModelLogin } from "@/lib/use-model-login.ts";
 import { useNow } from "@/lib/use-now.ts";
 import type { ResetLink } from "@/views/account-settings.tsx";
@@ -47,6 +48,7 @@ export function SettingsPage() {
   const settings = useQuery(settingsQuery);
   const providers = useQuery(providersQuery);
   const members = useQuery(membersQuery);
+  const bots = useQuery(botsQuery);
   const update = useUpdateSettings();
   const disconnect = useDisconnectProvider();
   const invite = useCreateInvite();
@@ -63,9 +65,15 @@ export function SettingsPage() {
     <>
       <SettingsView
         models={
-          settings.data && providers.data
-            ? { data: { providers: providers.data, defaultModel: settings.data.defaultModel } }
-            : waiting(settings, providers)
+          settings.data && providers.data && bots.data
+            ? {
+                data: {
+                  providers: providers.data,
+                  defaultModel: settings.data.defaultModel,
+                  bots: bots.data,
+                },
+              }
+            : waiting(settings, providers, bots)
         }
         team={
           settings.data && timezone

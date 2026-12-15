@@ -1,8 +1,8 @@
 /**
  * 模型 provider 列表的排序和筛选（PRD M-5）。pi 列出的 provider 有四十多个，设置页和首次访问都要让人快速找到要接入的那一个。
- * 只是不依赖 React 的纯函数，给 `views/settings.tsx` 和 `views/onboarding.tsx` 共用。
+ * 还有退出一个 provider 会影响到什么。只是不依赖 React 的纯函数，给 `views/settings.tsx` 和 `views/onboarding.tsx` 共用。
  */
-import type { Provider } from "@minibot/protocol/api";
+import type { Bot, Provider } from "@minibot/protocol/api";
 
 /**
  * 已接入的排在前面，其余保持 server 给的顺序（按名称排好的）。
@@ -28,4 +28,22 @@ export function filterProviders(providers: readonly Provider[], query: string): 
  */
 export function modelAvailable(providers: readonly Provider[], model: string): boolean {
   return providers.some((p) => p.connected && p.models.includes(model));
+}
+
+/**
+ * 退出 `provider` 会影响到什么（PRD M-5）：默认模型是它的模型时 server 会把默认模型清空；
+ * 单独选了它的模型的 Bot 不会被改掉，之后调用不了模型。模型按 `provider/id` 的前缀判断，
+ * 不看 `provider.models`：server 上已经没有的模型也算它的。
+ * @returns `defaultModel` 是会被清空的默认模型，不会清空时没有；`bots` 是选了它的模型的 Bot，按传入的顺序
+ */
+export function disconnectImpact(
+  provider: Pick<Provider, "id">,
+  defaultModel: string | undefined,
+  bots: readonly Pick<Bot, "id" | "name" | "model">[],
+): { defaultModel?: string; bots: Pick<Bot, "id" | "name">[] } {
+  const mine = (model: string | undefined) => Boolean(model?.startsWith(`${provider.id}/`));
+  return {
+    ...(mine(defaultModel) && { defaultModel }),
+    bots: bots.filter((b) => mine(b.model)).map(({ id, name }) => ({ id, name })),
+  };
 }
