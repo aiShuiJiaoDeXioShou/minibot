@@ -22,6 +22,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { formatTime } from "@/lib/format.ts";
 import type { Bot, Routine } from "@minibot/protocol/api";
+import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
 
 function scheduleText(routine: Routine, now: number) {
@@ -45,11 +46,15 @@ function RoutineCard({
   chatName: string;
   mentions: ReadonlySet<string>;
   now: number;
-  onToggle: (enabled: boolean) => void;
-  onTrigger: () => void;
-  onDelete: () => void;
+  onToggle: (enabled: boolean) => Promise<unknown> | void;
+  onTrigger: () => Promise<unknown> | void;
+  onDelete: () => Promise<unknown> | void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const toggle = useAction(onToggle);
+  const trigger = useAction(onTrigger);
+  const remove = useAction(onDelete);
+  const error = toggle.error ?? trigger.error;
   const dim = !routine.enabled && "opacity-55";
   return (
     <Card>
@@ -67,7 +72,11 @@ function RoutineCard({
         )}
         <label className="ml-auto flex items-center gap-2 text-label-md text-muted-foreground">
           {routine.enabled ? "已启用" : "已停用"}
-          <Switch checked={routine.enabled} onCheckedChange={onToggle} />
+          <Switch
+            checked={routine.enabled}
+            disabled={toggle.pending}
+            onCheckedChange={(enabled) => void toggle.run(enabled)}
+          />
         </label>
       </CardHeader>
       <div className={cn("flex flex-col gap-3", dim)}>
@@ -92,15 +101,31 @@ function RoutineCard({
           <span>累计 {routine.count} 次</span>
         </div>
       </div>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={onTrigger}>
-          立即触发
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={trigger.pending}
+          onClick={() => void trigger.run()}
+        >
+          {trigger.pending ? "正在触发" : "立即触发"}
         </Button>
         <Button variant="destructive" size="sm" onClick={() => setConfirming(true)}>
           删除
         </Button>
+        {error && (
+          <span role="alert" className="text-label-sm text-destructive">
+            {error}
+          </span>
+        )}
       </div>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <AlertDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          setConfirming(open);
+          remove.reset();
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogTitle>删除例行任务「{routine.name}」？</AlertDialogTitle>
           <AlertDialogDescription>
@@ -108,9 +133,23 @@ function RoutineCard({
             {routine.webhook ? "，webhook 链接也会失效，调用它的系统会收到 404" : ""}
             。已经发出的消息和执行记录不受影响。
           </AlertDialogDescription>
+          {remove.error && (
+            <p role="alert" className="text-label-sm text-destructive">
+              没有删除：{remove.error}
+            </p>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={onDelete}>删除</AlertDialogAction>
+            <AlertDialogAction
+              disabled={remove.pending}
+              onClick={(e) => {
+                // 等删除有了结果再关：失败时原因要显示在这个弹窗里。成功后这张卡片随列表一起消失。
+                e.preventDefault();
+                void remove.run();
+              }}
+            >
+              删除
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -121,6 +160,8 @@ function RoutineCard({
 /**
  * @param props.chatName 例行任务发到哪个对话，返回「自己的对话」或「群聊 # 巡检」这样的文字
  * @param props.mentions 指令里哪些 `@名称` 要高亮
+ * @param props.onToggle 启用或停用。三个操作返回 Promise 时，等待期间按钮不可点，失败的原因写在卡片里
+ * @param props.onTrigger 立即触发，成功后由调用方跳到它的目标对话
  */
 export function BotRoutinesView({
   bot,
@@ -137,9 +178,9 @@ export function BotRoutinesView({
   chatName: (chatId: string) => string;
   mentions: ReadonlySet<string>;
   now: number;
-  onToggle: (routineId: string, enabled: boolean) => void;
-  onTrigger: (routineId: string) => void;
-  onDelete: (routineId: string) => void;
+  onToggle: (routineId: string, enabled: boolean) => Promise<unknown> | void;
+  onTrigger: (routineId: string) => Promise<unknown> | void;
+  onDelete: (routineId: string) => Promise<unknown> | void;
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">

@@ -1,22 +1,118 @@
 /**
  * Bot 页，全站的主界面：对话、例行任务、设置三个标签，各有自己的地址（PRD P-2）。
- * 这一版只接上了「设置」；「对话」和「例行任务」保留标签和外框，内容区是占位。
+ * 例行任务的列表在三个标签里都取：顶栏的「例行任务 N」和删除 Bot 时的确认都要它的数量。
  */
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { BotFrame } from "@/components/bot-header.tsx";
-import { EmptyState, LoadError, Loading, NotFound } from "@/components/layout.tsx";
+import { LoadError, Loading, NotFound } from "@/components/layout.tsx";
 import { errorText } from "@/lib/api.ts";
 import { botPatch } from "@/lib/bot-form.ts";
+import { isRunning } from "@/lib/messages.ts";
 import { usePaths } from "@/lib/paths.ts";
+import { routineTarget, routineTargetText } from "@/lib/routines.ts";
+import { membersQuery } from "@/lib/queries/account.ts";
 import { botsQuery, useDeleteBot, useUpdateBot } from "@/lib/queries/bots.ts";
+import { chatsQuery } from "@/lib/queries/chats.ts";
 import { machinesQuery } from "@/lib/queries/machines.ts";
+import {
+  routinesQuery,
+  useDeleteRoutine,
+  useToggleRoutine,
+  useTriggerRoutine,
+} from "@/lib/queries/routines.ts";
 import { providersQuery, settingsQuery } from "@/lib/queries/settings.ts";
+import { useConversation } from "@/lib/use-conversation.ts";
 import { useNow } from "@/lib/use-now.ts";
+import { BotChatView } from "@/views/bot-chat.tsx";
+import { BotRoutinesView } from "@/views/bot-routines.tsx";
 import { BotSettingsView } from "@/views/bot-settings.tsx";
 
-function SettingsTab({ bot, machine }: { bot: Bot; machine: Machine }) {
+function ChatTab({ bot, machine }: { bot: Bot; machine: Machine }) {
+  const now = useNow(false);
+  const c = useConversation(bot.chatId);
+  if (c.loading)
+    return c.error ? <LoadError what="对话" error={c.error} onRetry={c.retry} /> : <Loading />;
+  return (
+    <BotChatView
+      key={bot.chatId}
+      bot={bot}
+      machine={machine}
+      running={c.messages.some((m) => isRunning(m, bot.id))}
+      messages={c.messages}
+      older={c.older}
+      dir={c.dir}
+      now={now}
+      onSend={c.onSend}
+      onStop={c.onStop}
+    />
+  );
+}
+
+function RoutinesTab({ bot }: { bot: Bot }) {
+  const paths = usePaths();
+  const navigate = useNavigate();
+  const now = useNow(false);
+  const routines = useQuery(routinesQuery(bot.id));
+  const chats = useQuery(chatsQuery);
+  const bots = useQuery(botsQuery);
+  const members = useQuery(membersQuery);
+  const toggle = useToggleRoutine();
+  const remove = useDeleteRoutine();
+  const trigger = useTriggerRoutine();
+  if (!routines.data)
+    return routines.isError ? (
+      <LoadError
+        what="例行任务"
+        error={errorText(routines.error)}
+        onRetry={() => void routines.refetch()}
+      />
+    ) : (
+      <Loading />
+    );
+  const list = routines.data;
+  const find = (id: string) => {
+    const routine = list.find((r) => r.id === id);
+    // 列表里的卡片都来自同一份数据，找不到只可能是刚被别人删掉、列表还没刷新。
+    if (!routine) throw new Error("这条例行任务已经被删除了");
+    return routine;
+  };
+  return (
+    <BotRoutinesView
+      bot={bot}
+      routines={list}
+      mentions={
+        new Set([
+          ...(bots.data ?? []).map((b) => b.name),
+          ...(members.data ?? []).map((m) => m.name),
+        ])
+      }
+      now={now}
+      chatName={(chatId) => routineTargetText(routineTarget({ chatId }, bot, chats.data))}
+      onToggle={(id, enabled) => toggle.mutateAsync({ id, enabled })}
+      onDelete={(id) => remove.mutateAsync(find(id))}
+      onTrigger={async (id) => {
+        const routine = find(id);
+        await trigger.mutateAsync(routine);
+        const target = routineTarget(routine, bot, chats.data);
+        // 目标群聊已经被删掉时留在这一页：触发的结果只能从列表里的「上次」看。
+        if (target.kind === "own") await navigate(paths.bot(bot.id));
+        else if (target.kind === "group") await navigate(paths.chat(target.chatId));
+      }}
+    />
+  );
+}
+
+function SettingsTab({
+  bot,
+  machine,
+  routineCount,
+}: {
+  bot: Bot;
+  machine: Machine;
+  routineCount: number | undefined;
+}) {
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
@@ -45,7 +141,7 @@ function SettingsTab({ bot, machine }: { bot: Bot; machine: Machine }) {
       providers={providers.data}
       defaultModel={settings.data.defaultModel}
       takenNames={new Set(bots.data?.filter((b) => b.id !== bot.id).map((b) => b.name))}
-      // shortcut: 删除确认里「会一起删掉几条例行任务」的数量没有传，由接上「例行任务」的任务补上。
+      routineCount={routineCount}
       now={now}
       onSave={(draft) => updateBot.mutateAsync({ id: bot.id, ...botPatch(bot, draft) })}
       onDelete={async () => {
@@ -64,6 +160,7 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "settings" }) {
   const { botId } = useParams();
   const bots = useQuery(botsQuery);
   const machines = useQuery(machinesQuery);
+  const routines = useQuery({ ...routinesQuery(botId ?? ""), enabled: Boolean(botId) });
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (
@@ -79,32 +176,14 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "settings" }) {
   const bot = bots.data.find((b) => b.id === botId);
   const machine = machines.data.find((m) => m.id === bot?.machineId);
   if (!bot || !machine) return <NotFound what=" Bot" />;
+  const routineCount = routines.data?.length;
   return (
-    // shortcut: 「例行任务」标签后面的数量（`routineCount`）没有传，由接上「例行任务」的任务补上。
-    <BotFrame bot={bot} machine={machine}>
-      {tab === "chat" && (
-        // shortcut: 对话还没有接上，由后续的任务换成 `BotChatView`（取消息、发送、停止、`/ws` 上的流式输出）。
-        <EmptyState
-          botId={bot.id}
-          mood={machine.online ? "idle" : "offline"}
-          title={`和 ${bot.name} 的对话`}
-        >
-          在这里直接说要它做什么，它会在 {machine.name}{" "}
-          上执行，并把过程和结果回在这里。这一版的网页还没有接上对话。
-        </EmptyState>
+    <BotFrame bot={bot} machine={machine} routineCount={routineCount}>
+      {tab === "chat" && <ChatTab bot={bot} machine={machine} />}
+      {tab === "routines" && <RoutinesTab key={bot.id} bot={bot} />}
+      {tab === "settings" && (
+        <SettingsTab bot={bot} machine={machine} routineCount={routineCount} />
       )}
-      {tab === "routines" && (
-        // shortcut: 例行任务还没有接上，由后续的任务换成 `BotRoutinesView`（列表、启用停用、立即触发、删除）。
-        <EmptyState
-          botId={bot.id}
-          mood={machine.online ? "idle" : "offline"}
-          title={`${bot.name} 的例行任务`}
-        >
-          它名下的定时和 webhook
-          会列在这里，可以停用、立即触发、删除。这一版的网页还没有接上例行任务。
-        </EmptyState>
-      )}
-      {tab === "settings" && <SettingsTab bot={bot} machine={machine} />}
     </BotFrame>
   );
 }
