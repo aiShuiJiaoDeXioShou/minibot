@@ -44,6 +44,7 @@ import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
 import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
 import type { Bot, Member, Provider } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 /**
  * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。
@@ -194,7 +195,7 @@ function ProviderRow({
         <Button
           variant="destructive"
           size="sm"
-          aria-label={`退出 ${provider.name}`}
+          aria-label={zh`退出${provider.name}`}
           onClick={() => setConfirming(true)}
         >
           退出
@@ -203,7 +204,7 @@ function ProviderRow({
         <Button
           variant="outline"
           size="sm"
-          aria-label={`接入 ${provider.name}`}
+          aria-label={zh`接入${provider.name}`}
           onClick={onConnect}
         >
           接入

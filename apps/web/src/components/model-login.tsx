@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
 import type { LoginStep, Provider } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 function TextAnswer({
   label,
@@ -214,7 +215,7 @@ export function ModelLoginDialog({
     <Dialog open={Boolean(provider && step)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>接入 {provider?.name}</DialogTitle>
+          <DialogTitle>{zh`接入${provider?.name ?? ""}`}</DialogTitle>
           <DialogDescription>
             接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在 server 上。
           </DialogDescription>

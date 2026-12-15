@@ -7,6 +7,7 @@ import { NavLink } from "react-router";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
+import { zh } from "@/lib/spacing.ts";
 
 const tab =
   "inline-flex h-7 items-center rounded-full px-3 text-label-md font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border";
@@ -48,7 +49,7 @@ export function BotHeader({
       <div className="min-w-0">
         <h1 className="truncate text-title">{bot.name}</h1>
         <p className="truncate text-label-sm text-muted-foreground">
-          住在 {machine.name} · {machine.online ? machine.os : "离线"}
+          {zh`住在${machine.name}`} · {machine.online ? machine.os : "离线"}
         </p>
       </div>
       <nav aria-label="Bot 页" className="ml-auto flex gap-0.5 rounded-full bg-muted p-0.75">

@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/layout.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
 import { useAction } from "@/lib/use-action.ts";
+import { zh } from "@/lib/spacing.ts";
 
 const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
 
@@ -50,7 +51,7 @@ export function BotChatView({
     <div className="flex flex-col gap-2">
       {!machine.online && (
         <p className="text-center text-label-sm text-muted-foreground">
-          {machine.name} 离线，发的消息它暂时收不到，会直接回复「机器离线」。
+          {zh`${machine.name}离线`}，发的消息它暂时收不到，会直接回复「机器离线」。
         </p>
       )}
       <Composer
@@ -72,9 +73,9 @@ export function BotChatView({
         <EmptyState
           botId={bot.id}
           mood={machine.online ? "idle" : "offline"}
-          title={`跟 ${bot.name} 说点什么`}
+          title={zh`跟${bot.name}说点什么`}
         >
-          它住在 {machine.name} 上，能直接在这台机器上执行命令、看日志、改配置。
+          {zh`它住在${machine.name}上`}，能直接在这台机器上执行命令、看日志、改配置。
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {SUGGESTIONS.map((text) => (
               <Button

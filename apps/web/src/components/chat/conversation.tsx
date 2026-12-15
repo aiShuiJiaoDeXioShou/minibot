@@ -17,6 +17,7 @@ import { formatTime } from "@/lib/format.ts";
 import { parseBlocks } from "@/lib/markdown.ts";
 import { routineEventText } from "@/lib/routines.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
@@ -51,7 +52,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
         kind: "event",
         key: `e-${m.id}`,
         icon: "clock",
-        text: `${bot?.name ?? "已删除的 Bot"} 的例行任务「${m.author.name}」${via} · ${formatTime(m.createdAt, now)}`,
+        text: zh`${bot?.name ?? "已删除的 Bot"}的例行任务「${m.author.name}」${via} · ${formatTime(m.createdAt, now)}`,
       });
     } else if (
       !prev ||

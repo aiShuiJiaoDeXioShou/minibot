@@ -29,6 +29,7 @@ import { formatTime } from "@/lib/format.ts";
 import { newPasswordProblems } from "@/lib/password.ts";
 import { useAction } from "@/lib/use-action.ts";
 import type { Member } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 /** 已经生成的一条重置链接：给谁的、完整的链接、失效的时间。 */
 export type ResetLink = { memberId: string; link: string; expiresAt: number };
@@ -131,7 +132,7 @@ export function MemberActions({
         <Button
           variant="ghost"
           size="sm"
-          aria-label={`给 ${member.name} 生成重置密码的链接`}
+          aria-label={zh`给${member.name}生成重置密码的链接`}
           disabled={create.pending}
           onClick={() => void create.run()}
         >
@@ -140,7 +141,7 @@ export function MemberActions({
         <Button
           variant="destructive"
           size="sm"
-          aria-label={`移除 ${member.name}`}
+          aria-label={zh`移除${member.name}`}
           onClick={() => setConfirming(true)}
         >
           移除
@@ -153,7 +154,7 @@ export function MemberActions({
             <>
               <CopyField value={reset.link} label="复制链接" />
               <FieldHint>
-                发给 {member.name}，打开后设新密码就能登录。{formatTime(reset.expiresAt, now)}{" "}
+                {zh`发给${member.name}`}，打开后设新密码就能登录。{formatTime(reset.expiresAt, now)}{" "}
                 前有效，只能用一次；之前给这个成员生成的已经作废。离开这一页后不能再查看。
               </FieldHint>
             </>

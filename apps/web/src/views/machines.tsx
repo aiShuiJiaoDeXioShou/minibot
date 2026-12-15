@@ -36,6 +36,7 @@ import { usePaths } from "@/lib/paths.ts";
 import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
 import type { Bot, Machine } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 /** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
 function AddMachineDialog({
@@ -292,7 +293,7 @@ export function MachinesView({
         <div className="grid items-start gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card>
             <CardHeader>
-              <CardTitle>{selected.name} 的台账</CardTitle>
+              <CardTitle>{zh`${selected.name}的台账`}</CardTitle>
               <span className="ml-auto text-label-sm text-muted-foreground">
                 {selected.ledgerSyncedAt
                   ? `同步于 ${formatTime(selected.ledgerSyncedAt, now)}`
