@@ -37,6 +37,18 @@ test("edit 只替换唯一的一处，不唯一或找不到时抛错", async () 
   );
 });
 
+test("同一个文件上并行的几次 edit 都生效，不会互相覆盖", async () => {
+  const file = join(dir, "b.conf");
+  writeFileSync(file, "listen 9090;\nsize 200m;\nname a;\n");
+  // 模型常在同一批工具调用里对一个文件发出多个 edit，pi 默认并行执行它们。
+  await Promise.all([
+    tool("edit").execute({ path: file, oldText: "listen 9090;", newText: "listen 8080;" }),
+    tool("edit").execute({ path: file, oldText: "size 200m;", newText: "size 50m;" }),
+    tool("edit").execute({ path: file, oldText: "name a;", newText: "name b;" }),
+  ]);
+  assert.equal(readFileSync(file, "utf8"), "listen 8080;\nsize 50m;\nname b;\n");
+});
+
 test("write 自动建目录，read 支持分段", async () => {
   const file = join(dir, "sub", "b.txt");
   await tool("write").execute({ path: file, content: "1\n2\n3" });

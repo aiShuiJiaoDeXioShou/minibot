@@ -34,6 +34,21 @@ export function truncate(text: string, limit = OUTPUT_LIMIT): string {
 
 const resolvePath = (p: string) => resolve(homedir(), p.replace(/^~(?=$|\/)/, homedir()));
 
+// 每个文件上排着的最后一次 write / edit。pi 默认并行执行同一批工具调用，模型又常对同一个文件一次发出几个 edit：
+// 不排队的话它们读到的都是改之前的内容，后写的盖掉先写的。进程里的任务共用这张表，跑完的从表里删掉。
+const fileQueues = new Map<string, Promise<unknown>>();
+
+// 等这个文件上之前的 write / edit 都结束（成功或失败）后再执行 `work`。
+function queued<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const run = (fileQueues.get(path) ?? Promise.resolve()).then(work, work);
+  const settled = run.catch(() => {});
+  fileQueues.set(path, settled);
+  void settled.then(() => {
+    if (fileQueues.get(path) === settled) fileQueues.delete(path);
+  });
+  return run;
+}
+
 const bash: ToolDef = {
   name: "bash",
   description:
@@ -131,9 +146,11 @@ const write: ToolDef = {
   },
   async execute(params) {
     const path = resolvePath(String(params.path));
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, String(params.content));
-    return `已写入 ${path}`;
+    return queued(path, async () => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, String(params.content));
+      return `已写入 ${path}`;
+    });
   },
 };
 
@@ -150,20 +167,22 @@ const edit: ToolDef = {
     },
     required: ["path", "oldText", "newText"],
   },
-  async execute(params) {
+  execute(params) {
     const path = resolvePath(String(params.path));
     const oldText = String(params.oldText);
-    const text = await readFile(path, "utf8");
-    const count = oldText ? text.split(oldText).length - 1 : 0;
-    if (count === 0) throw new Error(`${path} 里没有找到 oldText，先用 read 看一下当前内容`);
-    if (count > 1)
-      throw new Error(`oldText 在 ${path} 里出现了 ${count} 次，多带几行上下文让它唯一`);
-    // 用函数作替换值，newText 里的 `$&` 之类不会被当成替换模式。
-    await writeFile(
-      path,
-      text.replace(oldText, () => String(params.newText)),
-    );
-    return `已修改 ${path}`;
+    return queued(path, async () => {
+      const text = await readFile(path, "utf8");
+      const count = oldText ? text.split(oldText).length - 1 : 0;
+      if (count === 0) throw new Error(`${path} 里没有找到 oldText，先用 read 看一下当前内容`);
+      if (count > 1)
+        throw new Error(`oldText 在 ${path} 里出现了 ${count} 次，多带几行上下文让它唯一`);
+      // 用函数作替换值，newText 里的 `$&` 之类不会被当成替换模式。
+      await writeFile(
+        path,
+        text.replace(oldText, () => String(params.newText)),
+      );
+      return `已修改 ${path}`;
+    });
   },
 };
 
