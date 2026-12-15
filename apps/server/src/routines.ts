@@ -745,7 +745,11 @@ export function createRoutines(deps: {
       .returning();
     await reschedule(row!, timezone);
     changed(source.botId);
-    return `已创建例行任务：\n${await describe(row!, timezone, false)}\n\n把下次触发时间${row!.webhookToken ? "和 webhook 链接" : ""}告诉成员。`;
+    const tell = [
+      ...(row!.nextAt ? ["下次触发时间"] : []),
+      ...(row!.webhookToken ? ["webhook 链接"] : []),
+    ].join("和");
+    return `已创建例行任务：\n${await describe(row!, timezone, false)}\n\n把${tell}告诉成员。`;
   }
 
   async function update(source: CallSource, args: Extract<RoutineArgs, { action: "update" }>) {
