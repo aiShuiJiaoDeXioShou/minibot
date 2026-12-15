@@ -1,10 +1,16 @@
 /**
- * 对话列表的取法和新建群聊（PRD C-1）。
- * shortcut: 对话里的消息（分页取、发送、停止任务）还没有，由接上「对话」的任务加在这个文件里。
+ * 对话的取法和改法（PRD C-1 ～ C-5）：对话列表、新建群聊，以及对话里的消息——分页取、发送、停止任务。
+ * 消息缓存的结构见 `lib/messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/events.ts`）。
  */
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api } from "@/lib/api.ts";
 import { keys } from "@/lib/keys.ts";
+import { insertMessage, olderCursor } from "@/lib/messages.ts";
 
 /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
 export const chatsQuery = queryOptions({
@@ -21,5 +27,47 @@ export function useCreateChat() {
       client.setQueryData(chatsQuery.queryKey, (chats) =>
         chats && !chats.some((c) => c.id === chat.id) ? [...chats, chat] : chats,
       ),
+  });
+}
+
+/**
+ * 一个对话里的消息，分页：第一页是最新的 50 条，`fetchNextPage` 往前取更早的一页。
+ * 数据由 `/ws` 的事件保持最新，不用定时重取；断线重连后整份重取（`refreshAfterConnect`），已经翻过的页一起重取。
+ */
+export const messagesQuery = (chatId: string) =>
+  infiniteQueryOptions({
+    queryKey: keys.messages(chatId),
+    queryFn: ({ pageParam }) =>
+      api("GET /api/chats/:id/messages", {
+        params: { id: chatId },
+        query: pageParam === undefined ? {} : { before: pageParam },
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: olderCursor,
+    // 切回一个看过的对话时不重取：事件一直在改它，重取只会把翻过的页全部再取一遍。
+    staleTime: Infinity,
+  });
+
+/**
+ * 在一个对话里发一条消息。成功后直接把这条消息加进缓存；同一条消息随后还会从 `/ws` 来一次，按 id 去重。
+ * 失败时抛 `ApiFailure`，原因由调用方显示在输入框旁边。
+ */
+export function useSendMessage(chatId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) =>
+      api("POST /api/chats/:id/messages", { params: { id: chatId }, body: { text } }),
+    onSuccess: (message) =>
+      client.setQueryData(
+        messagesQuery(chatId).queryKey,
+        (data) => data && insertMessage(data, message),
+      ),
+  });
+}
+
+/** 停止一次任务。任务的新状态和被打断的工具调用从 `/ws` 来，这里不改缓存。 */
+export function useStopRun() {
+  return useMutation({
+    mutationFn: (runId: string) => api("POST /api/runs/:id/stop", { params: { id: runId } }),
   });
 }

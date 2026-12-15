@@ -3,17 +3,26 @@
  * 登出或离开时关掉。首次访问流程接入模型时还没有外框，那一页自己建立。
  * 这里把三样东西接在一起：会自己重连的连接（`socket.ts`）、事件怎么改请求缓存（`events.ts`）、TanStack Query 的缓存。
  *
- * 接上「对话」的任务从这里接：要改缓存的事件在 `events.ts` 的 `applyEvent` 里加；不进缓存、只在某个组件里用的
- * （例如只用于实时显示的 `part.delta`）用 `subscribeLive` 订阅。
+ * 要改缓存的事件在 `events.ts` 的 `applyEvent` 里加；不进缓存、只在某个组件里用的用 `subscribeLive` 订阅。
+ *
+ * 对话里的事件有两处特别处理：
+ * - 流式输出的 `part.delta` 攒到下一帧，合并后一起改缓存，一次回复几百条增量时页面每帧最多重画一次。
+ *   其他事件到来时先把攒着的增量用掉，保证先后顺序。
+ * - 一个对话的消息正在取的时候，取回来的数据会整份盖掉这期间事件对缓存的改动。所以这期间的事件另记一份，
+ *   取完后再用一遍：`message`、`part`、`run` 重复用一次结果不变。增量只在翻更早的一页时重放（那时最新一页
+ *   是本地数据，增量一条不差）；整份重取时取回来的内容可能已经含有这些增量，不重放，这一段写完时的 `part` 会补全它。
  */
 import type { ClientMessage, ServerEvent } from "@minibot/protocol/api";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
-import { applyEvent, parseEvent, refreshAfterConnect } from "./events.ts";
+import { applyEvent, chatOfEvent, parseEvent, refreshAfterConnect } from "./events.ts";
 import { keys } from "./keys.ts";
+import { mergeDeltas } from "./messages.ts";
 import { connectSocket, type SocketStatus } from "./socket.ts";
 
-/** 订阅连接上发生的事。两个回调都在事件已经改完缓存之后调用。 */
+/**
+ * 订阅连接上发生的事。两个回调都在事件已经改完缓存之后调用。同一帧里连续的 `part.delta` 合并成一条再给 `onEvent`。
+ */
 export type LiveListener = {
   onEvent?: (event: ServerEvent) => void;
   /** 连接断了或没连上。断线期间的事件收不到了，等着某个事件的组件要自己处理（例如接入模型的弹窗）。 */
@@ -30,6 +39,71 @@ function setStatus(next: SocketStatus) {
   for (const listener of statusListeners) listener();
 }
 
+type Delta = Extract<ServerEvent, { type: "part.delta" }>;
+
+/** 把事件改进缓存并通知订阅者，同时处理「消息正在取」的那段时间。返回 `flush` 和 `stop`。 */
+function eventSink(client: QueryClient) {
+  let deltas: Delta[] = [];
+  let frame: number | undefined;
+  // 对话 id → 它的消息正在取时收到的事件，`replayDeltas` 是这次取的是不是更早的一页。
+  const held = new Map<string, { events: ServerEvent[]; replayDeltas: boolean }>();
+
+  const apply = (event: ServerEvent) => {
+    const chatId = chatOfEvent(event);
+    if (chatId) {
+      const key = keys.messages(chatId);
+      const state = client.getQueryState(key);
+      if (state?.fetchStatus === "fetching") {
+        const replayDeltas = Boolean(state.fetchMeta?.fetchMore);
+        const entry = held.get(chatId) ?? { events: [], replayDeltas };
+        if (event.type !== "part.delta" || entry.replayDeltas) entry.events.push(event);
+        held.set(chatId, entry);
+      }
+    }
+    applyEvent(client, event);
+    for (const listener of listeners) listener.onEvent?.(event);
+  };
+
+  const flush = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    const batch = mergeDeltas(deltas);
+    deltas = [];
+    for (const event of batch) apply(event);
+  };
+
+  const unsubscribe = client.getQueryCache().subscribe((e) => {
+    if (e.type !== "updated" || e.query.queryKey[0] !== keys.messages("")[0]) return;
+    const type = e.action.type;
+    if (type !== "success" && type !== "error") return;
+    const chatId = String(e.query.queryKey[1]);
+    const entry = held.get(chatId);
+    if (!entry) return;
+    held.delete(chatId);
+    // 在缓存的通知里不直接改缓存，等这一轮通知结束。
+    if (type === "success")
+      queueMicrotask(() => {
+        for (const event of entry.events) applyEvent(client, event);
+      });
+  });
+
+  return {
+    receive(event: ServerEvent) {
+      if (event.type === "part.delta") {
+        deltas.push(event);
+        frame ??= requestAnimationFrame(flush);
+        return;
+      }
+      flush();
+      apply(event);
+    },
+    stop() {
+      flush();
+      unsubscribe();
+    },
+  };
+}
+
 /**
  * 建立 `/ws` 连接并保持到返回的函数被调用。每次连上（含重连）把已有的数据重新取一遍；
  * 每次断开或没连上时重新取登录状态：登录失效时握手会被拒绝，这样能回到登录页，而不是一直重连。
@@ -37,6 +111,7 @@ function setStatus(next: SocketStatus) {
  */
 function startLive(client: QueryClient): () => void {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const sink = eventSink(client);
   const current = connectSocket({
     url: `${scheme}://${location.host}/ws`,
     onOpen: () => refreshAfterConnect(client),
@@ -46,15 +121,14 @@ function startLive(client: QueryClient): () => void {
     },
     onMessage: (data) => {
       const event = parseEvent(data);
-      if (!event) return;
-      applyEvent(client, event);
-      for (const listener of listeners) listener.onEvent?.(event);
+      if (event) sink.receive(event);
     },
     onStatus: setStatus,
   });
   socket = current;
   return () => {
     current.close();
+    sink.stop();
     if (socket === current) socket = undefined;
     setStatus("connecting");
   };

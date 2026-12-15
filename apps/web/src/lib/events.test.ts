@@ -1,27 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Bot, Machine, ServerEvent } from "@minibot/protocol/api";
-import { applyEvent, type EventCache, parseEvent, refreshAfterConnect } from "./events.ts";
+import type { Bot, Chat, Machine, Message, ServerEvent } from "@minibot/protocol/api";
+import {
+  applyEvent,
+  chatOfEvent,
+  type EventCache,
+  parseEvent,
+  refreshAfterConnect,
+} from "./events.ts";
 import { keys } from "./keys.ts";
+import { flattenMessages, type MessagePages } from "./messages.ts";
 
 /** 假的缓存：数据放在 Map 里，记下被作废的键。 */
 function fakeCache(initial: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>(Object.entries(initial));
   const invalidated: string[] = [];
+  const kept: string[] = [];
   const predicates: ((query: { state: { dataUpdatedAt: number } }) => boolean)[] = [];
   const cache: EventCache = {
     setQueryData<T>(key: readonly unknown[], update: (old: T | undefined) => T | undefined) {
       const next = update(data.get(JSON.stringify(key)) as T | undefined);
       if (next !== undefined) data.set(JSON.stringify(key), next);
     },
-    invalidateQueries(filters) {
+    invalidateQueries(filters, options) {
       if (filters.queryKey) invalidated.push(JSON.stringify(filters.queryKey));
+      if (filters.queryKey && options?.cancelRefetch === false)
+        kept.push(JSON.stringify(filters.queryKey));
       if (filters.predicate) predicates.push(filters.predicate);
     },
   };
   return {
     cache,
     invalidated,
+    kept,
     predicates,
     get: <T>(key: readonly unknown[]) => data.get(JSON.stringify(key)) as T | undefined,
   };
@@ -151,18 +162,139 @@ test("login：只有完成时才重新取 provider 和设置", () => {
   assert.deepEqual(c.invalidated, [k(keys.providers), k(keys.settings)]);
 });
 
-test("对话的事件这次不改任何缓存", () => {
+const reply = (id: string, createdAt: number, parts: Message["parts"] = []): Message => ({
+  id,
+  chatId: "c",
+  author: { kind: "bot", id: "a" },
+  createdAt,
+  parts,
+  run: { id: `run-${id}`, status: "running", startedAt: createdAt },
+});
+
+const said = (id: string, createdAt: number): Message => ({
+  id,
+  chatId: "c",
+  author: { kind: "member", id: "u" },
+  createdAt,
+  parts: [{ kind: "text", text: id }],
+});
+
+const loaded = (...messages: Message[]): MessagePages => ({
+  pages: [{ messages, hasMore: false }],
+  pageParams: [undefined],
+});
+
+const chat = (id: string, lastMessageAt?: number): Chat => ({
+  id,
+  kind: "group",
+  name: id,
+  ...(lastMessageAt && { lastMessageAt }),
+});
+
+test("message：加进取过的对话，去重，更新对话的时间，回复开始时标上执行中", () => {
+  const c = fakeCache({
+    [k(keys.messages("c"))]: loaded(said("m1", 1)),
+    [k(keys.chats)]: [chat("c", 1), chat("other", 5)],
+    [k(keys.bots)]: [bot("a", false), bot("b", false)],
+  });
+  applyEvent(c.cache, { type: "message", message: reply("m2", 10) });
+  applyEvent(c.cache, { type: "message", message: reply("m2", 10) });
+  assert.deepEqual(
+    flattenMessages(c.get(keys.messages("c"))).map((m) => m.id),
+    ["m1", "m2"],
+  );
+  assert.deepEqual(
+    c.get<Chat[]>(keys.chats)!.map((x) => x.lastMessageAt),
+    [10, 5],
+  );
+  assert.deepEqual(
+    c.get<Bot[]>(keys.bots)!.map((b) => b.running),
+    [true, false],
+  );
+});
+
+test("message：成员的消息不改 Bot 的执行状态；没取过的对话不凭空造列表", () => {
   const c = fakeCache({ [k(keys.bots)]: [bot("a", false)] });
-  applyEvent(c.cache, { type: "part.delta", chatId: "c", messageId: "m", index: 0, text: "好" });
+  applyEvent(c.cache, { type: "message", message: said("m1", 1) });
+  assert.equal(c.get(keys.messages("c")), undefined);
+  assert.equal(c.get<Bot[]>(keys.bots)![0]!.running, false);
+  assert.deepEqual(c.invalidated, []);
+});
+
+test("message：已有的回复（取回来时已经有内容）不被事件里空的那份盖掉", () => {
+  const c = fakeCache({
+    [k(keys.messages("c"))]: loaded(reply("m1", 1, [{ kind: "text", text: "已经写了" }])),
+  });
+  applyEvent(c.cache, { type: "message", message: reply("m1", 1) });
+  assert.equal(flattenMessages(c.get(keys.messages("c")))[0]!.parts.length, 1);
+});
+
+test("part.delta 和 part：流式追加文字，工具调用先执行中再有结果", () => {
+  const c = fakeCache({ [k(keys.messages("c"))]: loaded(reply("m1", 1)) });
+  const at = { chatId: "c", messageId: "m1" };
+  applyEvent(c.cache, { type: "part.delta", ...at, index: 0, text: "先看" });
+  applyEvent(c.cache, { type: "part.delta", ...at, index: 0, text: "一下" });
+  applyEvent(c.cache, { type: "part", ...at, index: 0, part: { kind: "text", text: "先看一下" } });
+  const tool = { kind: "tool", id: "t1", tool: "bash", target: "uptime" } as const;
+  applyEvent(c.cache, { type: "part", ...at, index: 1, part: { ...tool, state: "running" } });
+  applyEvent(c.cache, {
+    type: "part",
+    ...at,
+    index: 1,
+    part: { ...tool, state: "ok", output: "up 3 days" },
+  });
+  applyEvent(c.cache, { type: "part.delta", ...at, index: 2, text: "正常" });
+  assert.deepEqual(flattenMessages(c.get(keys.messages("c")))[0]!.parts, [
+    { kind: "text", text: "先看一下" },
+    { ...tool, state: "ok", output: "up 3 days" },
+    { kind: "text", text: "正常" },
+  ]);
+  assert.deepEqual(c.invalidated, []);
+});
+
+test("part.delta：重取回来的是完整段落后，针对旧下标的增量不重复追加", () => {
+  const c = fakeCache({
+    [k(keys.messages("c"))]: loaded(
+      reply("m1", 1, [
+        { kind: "text", text: "完整的段落" },
+        { kind: "tool", id: "t1", tool: "bash", target: "ls", state: "running" },
+      ]),
+    ),
+  });
+  applyEvent(c.cache, { type: "part.delta", chatId: "c", messageId: "m1", index: 0, text: "尾巴" });
+  const parts = flattenMessages(c.get(keys.messages("c")))[0]!.parts;
+  assert.deepEqual(parts[0], { kind: "text", text: "完整的段落" });
+  assert.deepEqual(c.invalidated, []);
+});
+
+test("part.delta 和 part：漏了事件（跳段、消息不在手里）时重新取这个对话，不打断正在取的", () => {
+  const c = fakeCache({ [k(keys.messages("c"))]: loaded(reply("m1", 1)) });
+  applyEvent(c.cache, { type: "part.delta", chatId: "c", messageId: "m1", index: 2, text: "x" });
   applyEvent(c.cache, {
     type: "part",
     chatId: "c",
-    messageId: "m",
+    messageId: "nope",
     index: 0,
-    part: { kind: "text", text: "好" },
+    part: { kind: "text", text: "x" },
   });
-  assert.deepEqual(c.invalidated, []);
-  assert.equal(c.get<Bot[]>(keys.bots)![0]!.running, false);
+  assert.deepEqual(c.kept, [k(keys.messages("c")), k(keys.messages("c"))]);
+  assert.deepEqual(flattenMessages(c.get(keys.messages("c")))[0]!.parts, []);
+});
+
+test("run：更新那条回复的任务状态", () => {
+  const c = fakeCache({ [k(keys.messages("c"))]: loaded(reply("m1", 1)) });
+  const run = { id: "run-m1", status: "cancelled", startedAt: 1, endedAt: 9 } as const;
+  applyEvent(c.cache, { type: "run", chatId: "c", messageId: "m1", botId: "a", run });
+  assert.deepEqual(flattenMessages(c.get(keys.messages("c")))[0]!.run, run);
+});
+
+test("chatOfEvent：对话里的四种事件给出对话 id，其余的没有", () => {
+  assert.equal(chatOfEvent({ type: "message", message: said("m", 1) }), "c");
+  assert.equal(
+    chatOfEvent({ type: "part.delta", chatId: "x", messageId: "m", index: 0, text: "" }),
+    "x",
+  );
+  assert.equal(chatOfEvent({ type: "changed", resource: "bots" }), undefined);
 });
 
 test("refreshAfterConnect：只作废已经取到过数据的缓存", () => {

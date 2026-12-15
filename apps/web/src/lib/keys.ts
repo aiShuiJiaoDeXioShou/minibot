@@ -3,7 +3,7 @@
  * （`lib/events.ts`）用的是同一组键，所以事件到了能找到对应的缓存。
  */
 
-/** 每类数据的缓存键。带参数的是函数：一个 Bot 的例行任务、一条邀请各有自己的键。 */
+/** 每类数据的缓存键。带参数的是函数：一个对话的消息、一个 Bot 的例行任务、一条邀请各有自己的键。 */
 export const keys = {
   session: ["session"],
   members: ["members"],
@@ -15,4 +15,5 @@ export const keys = {
   providers: ["providers"],
   invite: (token: string) => ["invite", token],
   routines: (botId: string) => ["routines", botId],
+  messages: (chatId: string) => ["messages", chatId],
 } as const;
