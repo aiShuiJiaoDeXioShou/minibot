@@ -492,8 +492,8 @@ async function logoutProvider(
       return { ok: false, status: 409, reason: `${provider.name} 还没有接入，不用退出` };
     const where =
       status.source === "models_json_key" || status.source === "models_json_command"
-        ? "它是在 server 数据目录的 pi/models.json 里配置的，要停用它，改这个文件里它的 apiKey"
-        : `它用的是 server 那台机器的环境里的凭证${status.label ? `（${status.label}）` : ""}，要停用它，去掉对应的环境变量再重启 server`;
+        ? "它是在 server 数据目录的 pi/models.json 里配置的，要停用它，改这个文件里它的 apiKey。"
+        : `它用的是 server 那台机器的环境里的凭证${status.label ? `（${status.label}）` : ""}，要停用它，去掉对应的环境变量再重启 server。`;
     return {
       ok: false,
       status: 409,
