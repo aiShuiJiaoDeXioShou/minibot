@@ -4,7 +4,8 @@
  *
  * 各模块之间怎么接在这里定：hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库，任务的回复和结果由 `runs.ts` 写库
  * （它自己往 hub 上登记），写完由 `events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
- * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`）。
+ * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
+ * Bot 调 `routine` 工具由 hub 转给 `routines.ts`；hub 要先建好（`runs`、`routines` 都用到它），所以经一个函数转过去。
  *
  * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
  * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
@@ -23,6 +24,7 @@ import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
 import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
 import { createPersist } from "./persist.ts";
+import { createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
 import { mountSockets } from "./sockets.ts";
@@ -61,11 +63,21 @@ const hub = createHub(joinKey, {
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
   onMemory: persist.memory,
+  onRoutine: (source, args) => routines.handle(source, args),
 });
 const runs = createRuns({ db, hub, models, events });
+const port = Number(process.env.PORT ?? 3000);
+const routines = createRoutines({
+  db,
+  runs,
+  events,
+  serverUrl,
+  fallbackUrl: `http://localhost:${port}`,
+});
 const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
-const deps: ApiDeps = { db, hub, models, events, persist, runs, joinKey, serverUrl };
+await routines.start();
+const deps: ApiDeps = { db, hub, models, events, persist, runs, routines, joinKey, serverUrl };
 
 const app = new Hono();
 app.get("/api/health", (c) => c.json({ ok: true }));
@@ -81,7 +93,6 @@ if (existsSync(webRoot)) {
   app.get("*", serveStatic({ root: webRoot, path: "index.html" }));
 }
 
-const port = Number(process.env.PORT ?? 3000);
 const server = serve({ fetch: app.fetch, port }, () => {
   console.log(`server: http://localhost:${port}，加入密钥 ${joinKey}`);
   spawnHostRunner();
@@ -118,6 +129,7 @@ function spawnHostRunner() {
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     stopping = true;
+    routines.stop();
     hostRunner?.kill();
     // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出。
     void settleCredentials(models).finally(() => process.exit(0));

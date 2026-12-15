@@ -91,6 +91,11 @@ export type DispatchInput = {
   steer?: boolean;
   /** 放在提示词最前面的交接内容，如这条例行任务上一次运行的结果。对话里最近的消息不用放进来，会自动带上。 */
   handoff?: string;
+  /**
+   * 群聊里在哪段文字中找 `@`，不写就是 `text`。webhook 触发时 `text` 后面附着调用方发来的内容，
+   * 只在指令里找，免得请求里碰巧写了 `@Bot名` 就唤醒别的 Bot。
+   */
+  mentionsIn?: string;
 };
 
 /**
@@ -614,7 +619,8 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       })
       .from(bots);
     // Bot 自己的对话里消息只交给它；群聊里是被 @ 的。例行任务所属的 Bot 排在最前面，不用 @。
-    const mentioned = chat.botId === null ? findMentions(text, allBots) : [chat.botId];
+    const mentioned =
+      chat.botId === null ? findMentions(input.mentionsIn ?? text, allBots) : [chat.botId];
     const ids = new Set([...(author.kind === "routine" ? [author.botId] : []), ...mentioned]);
     const woken: Woken[] = [];
     if (ids.size === 0) return { message, woken };

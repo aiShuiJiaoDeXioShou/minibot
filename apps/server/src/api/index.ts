@@ -1,6 +1,8 @@
 /**
  * 网页用的 HTTP 接口的总装：鉴权、统一的出错响应，再把 `api/` 下每类资源的路由挂上。
  * 接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
+ * 例行任务的 webhook 入口 `/hook/:token` 也挂在这里（不在 `/api` 下，不用登录），出错时同样返回 `{ "error": "原因" }`。
+ * 登录过的请求顺带把推断出的 server 地址告诉 `routines`（`noteServerUrl`）：Bot 建 webhook 时没有请求可以推断，用的是它。
  *
  * 加一类资源：在 `api/` 下新建一个文件，导出一个收 `ApiDeps`、返回 `Hono<ApiEnv>` 的函数（照 `chats.ts`），
  * 然后在 `createApi` 里的 `resources` 加一项。新接口默认要登录，不用另外声明。
@@ -10,13 +12,20 @@ import { Hono } from "hono";
 import { findSession } from "../auth.ts";
 import { botsApi } from "./bots.ts";
 import { chatsApi } from "./chats.ts";
-import { type ApiDeps, type ApiEnv, HttpError, setSessionCookie } from "./http.ts";
+import {
+  type ApiDeps,
+  type ApiEnv,
+  HttpError,
+  resolveServerUrl,
+  setSessionCookie,
+} from "./http.ts";
 import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
 import { messagesApi } from "./messages.ts";
 import { memoryApi } from "./memory.ts";
 import { providersApi } from "./providers.ts";
+import { hooksApi, routinesApi } from "./routines.ts";
 import { sessionApi } from "./session.ts";
 import { settingsApi } from "./settings.ts";
 
@@ -40,7 +49,7 @@ const PUBLIC: [method: string, path: RegExp][] = [
  * 打印出来并返回 500，不把内部信息给调用方。没有匹配的 `/api/*` 返回 404。
  */
 export function createApi(deps: ApiDeps) {
-  const { db } = deps;
+  const { db, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
   api.onError((error, c) => {
@@ -55,6 +64,8 @@ export function createApi(deps: ApiDeps) {
     c.set("member", session?.member);
     c.set("sessionId", session?.id);
     if (session?.renewed) setSessionCookie(c, session.token);
+    if (session && !serverUrl)
+      routines.noteServerUrl(resolveServerUrl(undefined, (name) => c.req.header(name)));
     const open = PUBLIC.some(([method, path]) => c.req.method === method && path.test(c.req.path));
     if (!session && !open) throw new HttpError(401, "请先登录");
     await next();
@@ -71,8 +82,11 @@ export function createApi(deps: ApiDeps) {
     memoryApi,
     settingsApi,
     providersApi,
+    routinesApi,
   ];
   for (const resource of resources) api.route("/api", resource(deps));
+
+  api.route("/", hooksApi(deps));
 
   api.all("/api/*", () => {
     throw new HttpError(404, "没有这个接口");

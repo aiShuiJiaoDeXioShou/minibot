@@ -16,6 +16,7 @@ export default defineConfig({
       "ws",
       "drizzle-orm",
       "postgres",
+      "croner",
       // runner 的内核：打包时去掉用不到的代码（包括各家模型厂商的 SDK）。
       "@earendil-works/pi-agent-core",
       "@earendil-works/pi-ai",

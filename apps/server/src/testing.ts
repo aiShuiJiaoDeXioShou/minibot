@@ -26,6 +26,7 @@ import { createEvents } from "./events.ts";
 import { createHub, type Hub } from "./hub.ts";
 import { createModels, type Models } from "./llm.ts";
 import { createPersist } from "./persist.ts";
+import { type Clock, createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -152,10 +153,16 @@ export function loginableProvider(options: {
 /**
  * 给测试装一份接口的依赖，接法和 `main.ts` 一样：hub 报上来的事经 `persist` 和 `runs` 写进 `db`，再由 `events` 通知网页。
  * 顺带插入 `settings` 那一行（`main.ts` 启动时也会做）。每调用一次得到一套新的 hub 和 events；同一个 `db` 上可以建多套。
- * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份
- * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`
+ * 例行任务的 `routine` 调用经 hub 交给 `routines.handle`，和 `main.ts` 一样；`routines.start` 不会自动调用。
+ * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份，
+ *   换 `serverUrl` 时 `routines` 用的也是它。`clock` 是例行任务用的时钟，不写就是系统时钟
+ * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`；
+ *   Bot 拿到的 webhook 链接在没有网页请求过时是 `http://localhost:3000`
  */
-export async function testDeps(db: Db, over: Partial<ApiDeps> = {}): Promise<ApiDeps> {
+export async function testDeps(
+  db: Db,
+  { clock, ...over }: Partial<ApiDeps> & { clock?: Clock } = {},
+): Promise<ApiDeps> {
   await loadSettings(db);
   const events = createEvents();
   const persist = createPersist(db, events);
@@ -164,15 +171,26 @@ export async function testDeps(db: Db, over: Partial<ApiDeps> = {}): Promise<Api
     onDisconnect: persist.disconnected,
     onLedger: persist.ledger,
     onMemory: persist.memory,
+    onRoutine: (source, args) => routines.handle(source, args),
   });
   const models = over.models ?? (await testModels());
+  const runs = createRuns({ db, hub, models, events });
+  const routines = createRoutines({
+    db,
+    runs,
+    events,
+    serverUrl: over.serverUrl,
+    fallbackUrl: "http://localhost:3000",
+    ...(clock && { clock }),
+  });
   return {
     db,
     hub,
     models,
     events,
     persist,
-    runs: createRuns({ db, hub, models, events }),
+    runs,
+    routines,
     joinKey: TEST_JOIN_KEY,
     serverUrl: undefined,
     ...over,
