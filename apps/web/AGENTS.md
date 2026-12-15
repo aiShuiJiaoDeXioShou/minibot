@@ -33,6 +33,7 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
 - **在 web 里重新定义一遍消息类型。** runner、server、web 共用的类型从 `@minibot/protocol` 取。
 - **自己写一个 shadcn 已有的组件，或者在使用的地方覆盖它的样式。** 先把组件拷进 `components/ui/`，按 DESIGN.md 的 Components 一节改一次，之后各处直接用。
 - **修改类的操作没有反馈，或者弹窗先关了。** view 里修改类的回调返回 Promise，用 `lib/use-action.ts` 的 `useAction` 在原地显示进行中和失败的原因；弹窗等结果出来再关。每个页面都要有加载中、出错（显示 server 给的原因和「重试」）、空状态。
+- **把名称拼进中文句子时手写空格。** 用 `lib/spacing.ts` 的 `zh` 模板标签，它只在名称挨着中文的那一端是英文或数字时补空格。
 - **界面文字用词不统一。** 按 DESIGN.md 的用词表：Bot、机器、对话、任务、例行任务。状态只用它列出的那几个词。不用 toast，不用 emoji，图标按钮必须有 `aria-label`。
 - **在页面里直接写 `<svg>`，或者装一个图标库。** 图标是自己画的，统一用 `<Icon name="…" />`。没有合适的图标时，按 [minibot-icons](../../.agents/skills/minibot-icons/SKILL.md) 画一个加进 `icon-glyphs.ts`。lint 会拦住别处的 `<svg>`。
 - **跨目录用相对路径引用。** `src` 里跨目录用 `@/`，带扩展名：`import { api } from "@/lib/api.ts"`。
