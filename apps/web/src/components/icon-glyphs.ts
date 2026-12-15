@@ -73,4 +73,9 @@ export const GLYPHS = {
     ],
   ],
   menu: [["path", { d: "M3 4.5h10M3 8h10M3 11.5h10" }]],
+  link: [["path", { d: "M6.5 4.5h-1a3.5 3.5 0 0 0 0 7h1M9.5 4.5h1a3.5 3.5 0 0 1 0 7h-1M5.5 8h5" }]],
+  pause: [
+    ["circle", { cx: 8, cy: 8, r: 5.5 }],
+    ["path", { d: "M6.5 6v4M9.5 6v4" }],
+  ],
 } satisfies Record<string, Shape[]>;

@@ -4,6 +4,7 @@
  */
 import { useState } from "react";
 import { CopyField } from "@/components/copy-field.tsx";
+import { Icon } from "@/components/icon.tsx";
 import { EmptyState } from "@/components/layout.tsx";
 import { InlineText } from "@/components/markdown.tsx";
 import { RunBadge } from "@/components/status.tsx";
@@ -59,6 +60,18 @@ function RoutineCard({
   return (
     <Card>
       <CardHeader>
+        {/* DESIGN.md「卡片」：定时的是时钟，启用时 success 色、停用时灰色。webhook 的链接图标和停用时的暂停图标
+            画好了还没确认，确认之前只有 webhook 的不显示图标，停用的只变灰。 */}
+        {routine.schedule && (
+          <Icon
+            name="clock"
+            className={cn(
+              "shrink-0",
+              routine.enabled ? "text-success" : "text-muted-foreground",
+              dim,
+            )}
+          />
+        )}
         <CardTitle className={cn(dim)}>{routine.name}</CardTitle>
         {routine.schedule && (
           <Badge variant="outline" className={cn(dim)}>
