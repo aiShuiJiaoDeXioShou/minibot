@@ -49,6 +49,7 @@
 | 2026-12-15 | 网页接上对话、群聊和例行任务页：消息分页、发送和停止，`/ws` 的消息、流式增量和任务状态改进缓存（增量按帧合并）；Bot 页的例行任务可以启用停用、删除、立即触发并跳到目标对话。对话和群聊在浏览器里用真实模型走通 |
 | 2026-12-15 | 新增 `README.md`、`docs/deploy.md`（照着它从一个全新克隆走通过）和 `apps/cli/README.md`。写文档时查出并修掉的问题：`--install-service` 不带 `MINIBOT_URL`；`/ws/runner` 没有心跳，经反向代理时空闲的 runner 会被反复断开；加入密钥出现在 server 的启动日志和主机 runner 的进程参数里；server 不能只监听本机（新环境变量 `HOST`）；端口被占用时没有明确的提示；命令行的用法提示不全。另外修了读模型接入状态时偶尔读到旧状态的问题（pi 的后台刷新会顶掉我们的刷新） |
 | 2026-12-15 | 整体联调：在浏览器里用真实模型走通第 3 节的 8 个场景和全部页面，并用构建产物跑了一遍。修掉 5 个问题：同一个文件上并行的几次 `edit` 互相覆盖（runner，会丢改动）；加粗里带 `*` 或行内代码时不显示成加粗；窄屏下机器页整页横向滚动；Bot 按 id 修改或删除例行任务时对话里写成「已保存」；一处提示缺句号 |
+| 2026-12-15 | 补上四样管理功能（A-3、A-4、A-5，以及 C-1 和 D-5 里新增的部分）：修改密码、用重置链接找回密码（新命令 `minibot reset-password`，新表 `password_resets`）、移除成员、删除群聊、在网页上更换加入密钥。在浏览器里对着真实 server 走通 |
 
 ## 1. 定位与目标
 
@@ -104,7 +105,7 @@
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件还没有提供下载**，要自己用 `pnpm build:runner` 编译；网页上「加一台机器」弹窗里的两条命令要等发布之后才能原样使用 | P0 |
+| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件还没有提供下载**，要自己用 `pnpm build:runner` 编译；网页上「加一台机器」弹窗里的两条命令要等发布之后才能原样使用。加入密钥可以在设置页更换：已经连着的机器不受影响，但它们下次重新连接时必须用新密钥，否则被拒绝且不再自动重连，所以更换后要到每台机器上换上新的（主机不用管）；用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥时不能在网页上更换 | P0 |
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -116,12 +117,15 @@
 |---|---|---|
 | A-1 | 邮箱 + 密码登录；邀请链接注册 | P0 |
 | A-2 | 所有成员权限相同，都可以管理机器、Bot 和团队记忆；例行任务只能查看、停用、删除、立即触发 | P0 |
+| A-3 | 修改密码：成员在设置页改自己的密码，要填现在的密码。改完后他在别处的登录全部失效，当前这个保留 | P0 |
+| A-4 | 找回密码：产品不发邮件。任何成员都可以在成员列表里给别的成员生成一条重置链接（一次性，24 小时有效，再生成一条时旧的作废），自己转交；谁都登不上时，在 server 那台机器上执行 `minibot reset-password <邮箱>` 得到同样的链接。重置后这个成员原有的登录全部失效 | P0 |
+| A-5 | 移除成员：任何成员都可以移除别的成员，不能移除自己。被移除的人立即被登出，他生成的、还没用过的邀请链接和重置链接一起作废；他在对话里说过的话保留，显示成「已离开的成员」 | P0 |
 
 ### 4.3 对话
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| C-1 | 两种对话。**Bot 的对话**：每个 Bot 自带一个，全团队可见，在里面发的消息都是给它的，不用 @。**群聊**：成员自己建，里面可以 @ 任意 Bot，没有 @ 任何 Bot 的消息不触发任务。两种对话都是一条按时间排列的消息流，没有线程，没有会话列表，也没有「新话题」按钮（DS Bot、OpenBot、Orca 都是这样）。Bot 被拉进群聊后，它自己的对话照常保留 | P0 |
+| C-1 | 两种对话。**Bot 的对话**：每个 Bot 自带一个，全团队可见，在里面发的消息都是给它的，不用 @。**群聊**：成员自己建，里面可以 @ 任意 Bot，没有 @ 任何 Bot 的消息不触发任务。两种对话都是一条按时间排列的消息流，没有线程，没有会话列表，也没有「新话题」按钮（DS Bot、OpenBot、Orca 都是这样）。Bot 被拉进群聊后，它自己的对话照常保留。群聊可以由任何成员删除，连同里面的全部消息和发到这个群聊的例行任务，删除前先停掉正在里面执行的任务；Bot 自己的对话不能删，它跟着 Bot 走 | P0 |
 | C-2 | 在 Bot 的对话里发消息，或在任何对话里 `@Bot名`，触发该 Bot 在它的机器上执行任务，在这个对话里回复；可同时 @ 多个 Bot，各自回复。群聊里按现有的 Bot 名匹配 `@`，不区分大小写，一个名字是另一个的开头时取长的；`@` 后面不是 Bot 名的不算。消息 1～20000 个字符 | P0 |
 | C-3 | 流式显示：文字、工具调用（命令与结果，结果折叠，超过 4 KB 截断） | P0 |
 | C-4 | 任务立即开始，不排队。Bot 正在执行这个对话里的任务时，再在这里给它发消息或 @ 它，算插话；它在别的对话里有任务，或者正在跑例行任务时，这里的任务照样并发执行 | P0 |
@@ -227,7 +231,7 @@
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | 两样：npm 包 `@linghe/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth`）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
+| 发布物 | 两样：npm 包 `@linghe/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
@@ -251,13 +255,16 @@ apps/
     src/
       main.ts             启动：检查数据库、迁移、HTTP、WebSocket、拉起本机 runner
       db.ts               连接数据库、检查版本、执行迁移
-      schema.ts           10 张表（6.5 节）
+      schema.ts           11 张表（6.5 节）
       settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
       auth.ts             密码哈希与登录会话
       api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法。已有：session、invites、members、machines、bots、chats、memory、settings、providers、messages、routines（含 webhook 的入口 /hook/:token）
       testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
       service.ts          --install-service：server 这个服务的设置
       auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
+      reset-cli.ts        minibot reset-password：直接连数据库，给一个成员生成重置密码的链接
+      resets.ts           重置密码的链接：生成、查状态、使用、作废
+      join-key.ts         加入密钥：现在生效的是哪一把（环境变量盖过数据库里的），更换
       hub.ts              runner 连接、任务下发与事件汇总、任务令牌
       sockets.ts          两个 WebSocket 入口：/ws/runner（runner）和 /ws（网页，用登录的 cookie 鉴权）
       events.ts           推给网页的事件：发给所有在线的网页或只发给一个登录会话；校验并分发网页发来的消息
@@ -403,6 +410,7 @@ sequenceDiagram
 | `users` | 邮箱（小写、唯一）、名称、密码哈希（scrypt） |
 | `sessions` | 登录会话：只存 cookie 里随机串的哈希、所属成员、过期时间。有效期 30 天，剩下不到一半时用到就续满 |
 | `invites` | 邀请：随机串的哈希、谁建的、过期时间、被谁用了。7 天有效，一条只能注册一个账号 |
+| `password_resets` | 重置密码的链接：随机串的哈希、给哪个成员、谁生成的（空表示命令行生成的）、过期时间、用掉的时间、作废的时间。24 小时有效，一次性 |
 | `machines` | id（runner 的机器 id）、名称、系统、架构、runner 版本、是否主机、台账副本与同步时间、最后在线时间。**是否在线不落库**，以 hub 里有没有连接为准 |
 | `bots` | 名称（不区分大小写全团队唯一）、所在机器、职责说明、选用的模型、Bot 记忆副本与同步时间 |
 | `channels` | 对话：某个 Bot 自己的对话（每个 Bot 一个），或群聊（有名称） |
