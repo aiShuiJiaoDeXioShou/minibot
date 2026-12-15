@@ -109,9 +109,16 @@ export type HubOptions = HubListener & {
    * 执行 Bot 的一次 `routine` 调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
    * `args` 只校验过字段和类型：cron 是否合法、`at` 是不是一个时间、时区是否存在、`id` 是不是这个 Bot 名下的、
    * 修改后是否还剩一种触发方式，都要在这里检查。同一个 `callId` 只会调用一次；不传时所有调用都回失败。
+   * 创建、修改、删除成功时返回 `RoutineReply` 并带上 `routine`，对话里那条工具调用才能写明是哪一条例行任务。
    */
-  onRoutine?: (source: CallSource, args: RoutineArgs) => Promise<string>;
+  onRoutine?: (source: CallSource, args: RoutineArgs) => Promise<string | RoutineReply>;
 };
+
+/**
+ * `onRoutine` 的结果。`content` 是给模型看的内容；`routine` 是这次创建、修改或删除的那条例行任务，
+ * 名称是操作之后的（删除的是删除前的），查看列表时没有。
+ */
+export type RoutineReply = { content: string; routine?: { id: string; name: string } };
 
 type Outcome = { ok: true; content: string } | { ok: false; error: string };
 
@@ -134,6 +141,21 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  */
 export function storable(text: string): string {
   return text.replaceAll("\0", "").replace(LONE_SURROGATE, "\uFFFD");
+}
+
+// `routine` 工具调用的参数里和显示有关的部分：动作，和修改、删除时的 id、创建时的名称。参数是模型填的，
+// 按 runner 整理参数时的规则（`apps/runner/src/routine.ts`）去掉两端空白，查看列表和填错的不记。
+type RoutineRef = { action: "create"; name: string } | { action: "update" | "delete"; id: string };
+
+const trimmed = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function routineRef(args: unknown): RoutineRef | undefined {
+  const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const name = trimmed(a.name);
+  const id = trimmed(a.id);
+  if (a.action === "create" && name) return { action: "create", name };
+  if ((a.action === "update" || a.action === "delete") && id) return { action: a.action, id };
+  return undefined;
 }
 
 // 工具调用显示成什么：bash 是命令，read、write、edit 是路径，routine 是例行任务的名称（没有名称的操作用 id）。
@@ -164,6 +186,11 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
   const tokens = new Map<string, JobState>();
   // 执行中的任务已经收到的调用：任务 id → `callId` → 结果。任务结束时整个删掉。
   const calls = new Map<string, Map<string, Promise<Outcome>>>();
+  // 执行中的任务里 `routine` 工具调用的参数（工具调用 id → 参数），和 `routine` 调用成功后知道的例行任务名称
+  // （例行任务 id → 名称）。runner 先拿到 `result` 再报 `tool_end`，所以 `tool_end` 时名称已经在这里了。
+  // `call` 里的 `callId` 和工具调用的 id 不是一回事，只能这样经例行任务的 id 对上。任务结束时整个删掉。
+  const routineRefs = new Map<string, Map<string, RoutineRef>>();
+  const routineNames = new Map<string, Map<string, string>>();
 
   // 调用每一处登记的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
   function notify(call: (listener: HubListener) => void) {
@@ -211,6 +238,12 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     } else if (event.kind === "tool_start") {
       closeText(job);
       if (!isToolName(event.name)) return;
+      const ref = event.name === "routine" ? routineRef(event.args) : undefined;
+      if (ref) {
+        const refs = routineRefs.get(job.id) ?? new Map<string, RoutineRef>();
+        routineRefs.set(job.id, refs);
+        refs.set(event.id, ref);
+      }
       const part: Part = {
         kind: "tool",
         id: event.id,
@@ -224,12 +257,18 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
       const index = job.parts.findIndex((p) => p.kind === "tool" && p.id === event.id);
       const started = job.parts[index];
       if (started?.kind !== "tool") return;
+      const ref = routineRefs.get(job.id)?.get(event.id);
+      routineRefs.get(job.id)?.delete(event.id);
+      // 创建时 id 是 server 生成的，参数里没有，名称就用参数里的（server 不改写名称，只检查）。
+      const name =
+        ref?.action === "create" ? ref.name : ref && routineNames.get(job.id)?.get(ref.id);
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
         output: storable(event.output),
         ...(event.output.length > OUTPUT_LIMIT &&
           TRUNCATION_MARK.test(event.output) && { truncated: true }),
+        ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
       };
       job.parts[index] = part;
       changed(job, { index, part });
@@ -242,6 +281,8 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     jobs.delete(job.id);
     tokens.delete(job.token);
     calls.delete(job.id);
+    routineRefs.delete(job.id);
+    routineNames.delete(job.id);
     closeText(job);
     job.parts.forEach((part, index) => {
       if (part.kind !== "tool" || part.state !== "running") return;
@@ -290,7 +331,16 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         const { id: jobId, botId, sessionId } = job;
         // 放在 async 函数里调用，处理函数同步抛出的错误也变成失败的结果，不会让进程退出。
         outcome = (async () => onRoutine({ jobId, machineId, botId, sessionId }, msg.args))().then(
-          (content): Outcome => ({ ok: true, content }),
+          (reply): Outcome => {
+            if (typeof reply === "string") return { ok: true, content: reply };
+            // 任务可能已经结束（处理函数还没返回时被停止），这时不再记。
+            if (reply.routine && jobs.has(jobId)) {
+              const names = routineNames.get(jobId) ?? new Map<string, string>();
+              routineNames.set(jobId, names);
+              names.set(reply.routine.id, reply.routine.name);
+            }
+            return { ok: true, content: reply.content };
+          },
           (error: unknown): Outcome => ({
             ok: false,
             error: error instanceof Error ? error.message : String(error),

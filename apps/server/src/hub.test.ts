@@ -463,6 +463,67 @@ test("工具调用显示的对象从参数里取；不是 minibot 的工具不�
   );
 });
 
+test("routine 工具成功创建、修改、删除时，工具调用带上动作和例行任务的名称；查看、失败的不带", async () => {
+  const hub = createHub("k", {
+    onRoutine: async (_source, args) => {
+      if (args.action === "list") return "两条";
+      if (args.action === "create")
+        return { content: "已创建", routine: { id: "r9", name: args.name } };
+      if (args.action === "update")
+        return { content: "已修改", routine: { id: args.id, name: "夜间巡检" } };
+      return { content: "已删除", routine: { id: args.id, name: "旧的备份" } };
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const job = hub.job(jobId)!;
+  let seq = 0;
+  const event = (e: unknown) => ws.receive({ type: "event", jobId, seq: ++seq, event: e });
+  // runner 的顺序：tool_start，发 call，等到 result，再报 tool_end。
+  const run = async (id: string, raw: unknown, args: unknown, ok = true) => {
+    event({ kind: "tool_start", id, name: "routine", args: raw });
+    if (args) {
+      ws.receive({ type: "call", jobId, callId: `call-${id}`, tool: "routine", args });
+      await settled();
+    }
+    event({ kind: "tool_end", id, ok, output: "…" });
+  };
+
+  await run(
+    "a",
+    { action: "create", name: " 每日巡检 ", instruction: "查磁盘", webhook: true },
+    { action: "create", name: "每日巡检", instruction: "查磁盘", webhook: true },
+  );
+  await run(
+    "b",
+    { action: "update", id: "r1 ", cron: "0 9 * * *" },
+    { action: "update", id: "r1", name: "x" },
+  );
+  await run("c", { action: "delete", id: "r2" }, { action: "delete", id: "r2" });
+  await run("d", { action: "list" }, { action: "list" });
+  // runner 本地就判定参数不对，没有发 call
+  await run("e", { action: "delete" }, undefined, false);
+  // server 处理失败（这里用 runner 报的失败代替）
+  await run(
+    "f",
+    { action: "create", name: "重名", instruction: "x", webhook: true },
+    undefined,
+    false,
+  );
+
+  assert.deepEqual(
+    job.parts.map((p) => (p.kind === "tool" ? [p.id, p.state, p.routine] : p)),
+    [
+      ["a", "ok", { action: "create", name: "每日巡检" }],
+      ["b", "ok", { action: "update", name: "夜间巡检" }],
+      ["c", "ok", { action: "delete", name: "旧的备份" }],
+      ["d", "ok", undefined],
+      ["e", "error", undefined],
+      ["f", "error", undefined],
+    ],
+  );
+});
+
 test("任务结束时还在执行的工具调用改成 error，没写完的文字留下；存不进数据库的字符去掉", () => {
   const { changes, onPart } = collectChanges();
   const { ended, onJobEnd } = collectEnded();

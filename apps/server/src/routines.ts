@@ -23,7 +23,7 @@ import { Cron } from "croner";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
-import type { CallSource } from "./hub.ts";
+import type { CallSource, RoutineReply } from "./hub.ts";
 import { replyText } from "./prompt.ts";
 import type { EndedRun, Runs } from "./runs.ts";
 import { bots, channels, messages, routines, runs as runsTable } from "./schema.ts";
@@ -719,7 +719,10 @@ export function createRoutines(deps: {
     return row;
   }
 
-  async function create(source: CallSource, args: Extract<RoutineArgs, { action: "create" }>) {
+  async function create(
+    source: CallSource,
+    args: Extract<RoutineArgs, { action: "create" }>,
+  ): Promise<RoutineReply> {
     const [job] = await db
       .select({ channelId: runsTable.channelId })
       .from(runsTable)
@@ -749,10 +752,14 @@ export function createRoutines(deps: {
       ...(row!.nextAt ? ["下次触发时间"] : []),
       ...(row!.webhookToken ? ["webhook 链接"] : []),
     ].join("和");
-    return `已创建例行任务：\n${await describe(row!, timezone, false)}\n\n把${tell}告诉成员。`;
+    const content = `已创建例行任务：\n${await describe(row!, timezone, false)}\n\n把${tell}告诉成员。`;
+    return { content, routine: { id: row!.id, name: row!.name } };
   }
 
-  async function update(source: CallSource, args: Extract<RoutineArgs, { action: "update" }>) {
+  async function update(
+    source: CallSource,
+    args: Extract<RoutineArgs, { action: "update" }>,
+  ): Promise<RoutineReply> {
     const row = await ownRoutine(source.botId, args.id);
     const timezone = await defaultTimezone();
     const changes: Partial<Row> = {};
@@ -792,7 +799,8 @@ export function createRoutines(deps: {
       changed(source.botId);
     }
     const what = notes.length > 0 ? `这次改了：${notes.join("、")}。` : "没有需要改的地方。";
-    return `已修改例行任务。${what}现在是：\n${await describe(next, timezone, false)}`;
+    const content = `已修改例行任务。${what}现在是：\n${await describe(next, timezone, false)}`;
+    return { content, routine: { id: next.id, name: next.name } };
   }
 
   async function list(source: CallSource) {
@@ -807,12 +815,13 @@ export function createRoutines(deps: {
     return `你名下有 ${rows.length} 条例行任务：\n${parts.join("\n")}`;
   }
 
-  async function remove(source: CallSource, id: string) {
+  async function remove(source: CallSource, id: string): Promise<RoutineReply> {
     const row = await ownRoutine(source.botId, id);
     disarm(row.id);
     await db.delete(routines).where(eq(routines.id, row.id));
     changed(source.botId);
-    return `已删除例行任务「${row.name}」（id ${row.id}）${row.webhookToken ? "，它的 webhook 链接已经失效" : ""}。`;
+    const content = `已删除例行任务「${row.name}」（id ${row.id}）${row.webhookToken ? "，它的 webhook 链接已经失效" : ""}。`;
+    return { content, routine: { id: row.id, name: row.name } };
   }
 
   // ---- 给接口用的 ----
@@ -820,10 +829,11 @@ export function createRoutines(deps: {
   return {
     /**
      * `routine` 工具的处理函数，接到 `createHub` 的 `onRoutine` 上。只操作 `source.botId` 名下的例行任务；
-     * 新建的发到 `source.jobId` 这次任务所在的对话（PRD R-2）。成功时返回给模型看的内容，变化后发 `changed: routines`。
+     * 新建的发到 `source.jobId` 这次任务所在的对话（PRD R-2）。成功时返回给模型看的内容，创建、修改、删除的还带上
+     * 那条例行任务的 id 和名称；变化后发 `changed: routines`。
      * @throws 参数不对（cron、at、时区、id、名称重复、改完没有触发方式）时抛错，`message` 原样交给模型，写明了怎么改
      */
-    async handle(source: CallSource, args: RoutineArgs): Promise<string> {
+    async handle(source: CallSource, args: RoutineArgs): Promise<string | RoutineReply> {
       if (args.action === "create") return create(source, args);
       if (args.action === "update") return update(source, args);
       if (args.action === "delete") return remove(source, args.id);

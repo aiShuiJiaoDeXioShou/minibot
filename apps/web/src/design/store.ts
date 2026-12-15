@@ -86,6 +86,8 @@ type Step =
       target: string;
       output: string;
       fail?: boolean;
+      /** `routine` 工具成功时 server 填上的动作和名称。 */
+      routine?: Extract<Part, { kind: "tool" }>["routine"];
     }
   | { say: string };
 
@@ -128,7 +130,12 @@ async function play(
         ...m,
         parts: m.parts.map((p) =>
           p.kind === "tool" && p.id === partId
-            ? { ...p, state: step.fail ? "error" : "ok", output: step.output }
+            ? {
+                ...p,
+                state: step.fail ? "error" : "ok",
+                output: step.output,
+                ...(!step.fail && step.routine && { routine: step.routine }),
+              }
             : p,
         ),
       }));
@@ -165,7 +172,12 @@ function scriptFor(text: string, botId: string, chatId: string): Step[] {
     // 模拟 Bot 调用 routine 工具：脚本开始时就把例行任务存进去。
     set((s) => ({ routines: [...s.routines, routine] }));
     return [
-      { tool: "routine", target: routine.name, output: "" },
+      {
+        tool: "routine",
+        target: routine.name,
+        output: "",
+        routine: { action: "create", name: routine.name },
+      },
       {
         say: `建好了：每个工作日 09:00（${state.timezone}）检查一次，结果发在这里。下次触发是明天 09:00。可以在「例行任务」里停用或立即触发一次。`,
       },

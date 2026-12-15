@@ -55,6 +55,7 @@ const tool = (
   kind: "bash" | "read" | "write" | "edit" | "routine",
   target: string,
   output = "",
+  routine?: Extract<Part, { kind: "tool" }>["routine"],
 ): Part => ({
   kind: "tool",
   id,
@@ -62,6 +63,7 @@ const tool = (
   target,
   state: "ok",
   output,
+  ...(routine && { routine }),
 });
 
 let seq = 0;
@@ -430,7 +432,7 @@ export function seed(): DesignState {
     // db-01：建 webhook（PRD 场景 7），以及一次 webhook 触发
     said("c-bot-db-4", "wang", yesterday(16, 20), "给我一个链接，监控系统告警时调用它，你来排查"),
     replied("c-bot-db-4", "bot-db-4", yesterday(16, 20) + 3000, 9, [
-      tool("d1", "routine", "磁盘告警"),
+      tool("d1", "routine", "磁盘告警", "", { action: "create", name: "磁盘告警" }),
       text(
         "建好了，把这个链接填到监控系统的告警通知里：\n\n```\nhttp://192.168.1.10:3000/hook/9pLc2vRtXw7Bq4mZ\n```\n\n收到告警后我会在这里排查并回复。链接之后也能在我的「例行任务」里复制。",
       ),

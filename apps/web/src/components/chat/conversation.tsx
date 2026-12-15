@@ -15,6 +15,7 @@ import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.ts
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { formatTime } from "@/lib/format.ts";
 import { parseBlocks } from "@/lib/markdown.ts";
+import { routineEventText } from "@/lib/routines.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
 
 /** 排对话时要查的名字。 */
@@ -31,8 +32,6 @@ type Item =
   | { kind: "group"; key: string; author: Author; messages: Message[] };
 
 const MINUTE = 60_000;
-// routine 工具按 id 修改、删除时，工具调用里只有 id，看不出是哪一条、做了什么。
-const ROUTINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const authorKey = (a: Author) =>
   a.kind === "member" ? `member:${a.id}` : `bot:${a.kind === "bot" ? a.id : a.botId}`;
 
@@ -106,16 +105,16 @@ const MessageBody = memo(function MessageBody({
           {part.text}
         </Bubble>,
       );
-    // 只有带着名称成功保存的才写成事件行；查看列表（没有名称）、只带 id 的修改和删除、还在执行、失败的
-    // 照常显示成一行工具调用，不然删除也会显示成「例行任务「<id>」已保存」。
-    else if (
-      part.tool === "routine" &&
-      part.state === "ok" &&
-      part.target &&
-      !ROUTINE_ID.test(part.target)
-    )
-      out.push(<EventLine key={p}>例行任务「{part.target}」已保存</EventLine>);
-    else out.push(<ToolCall key={part.id} part={part} />);
+    else {
+      const event = routineEventText(part);
+      out.push(
+        event ? (
+          <EventLine key={part.id}>{event}</EventLine>
+        ) : (
+          <ToolCall key={part.id} part={part} />
+        ),
+      );
+    }
   });
   const run = message.run;
   if (run && message.author.kind === "bot") {

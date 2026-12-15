@@ -97,6 +97,12 @@ export type Part =
       output?: string;
       /** 输出超过 4 KB 被截断了（PRD C-3）。 */
       truncated?: boolean;
+      /**
+       * 只有 `routine` 工具成功创建、修改、删除了一条例行任务时才有，由 server 在工具调用结束时填上：
+       * 做了什么，和这条例行任务操作之后的名称（删除的是删除前的名称）。查看列表、失败、还在执行的没有；
+       * 加这个字段之前存下的消息也没有，这时只能看 `target`。
+       */
+      routine?: { action: "create" | "update" | "delete"; name: string };
     }
   /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
   | { kind: "notice"; text: string };

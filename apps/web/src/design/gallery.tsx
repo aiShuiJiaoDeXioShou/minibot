@@ -387,6 +387,9 @@ export function Gallery() {
               run={{ id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 }}
             />
             <EventLine icon="clock">file-server 的例行任务「每日巡检」· 今天 09:00</EventLine>
+            <EventLine>已创建例行任务「每日巡检」</EventLine>
+            <EventLine>已修改例行任务「每日巡检」</EventLine>
+            <EventLine>已删除例行任务「每日巡检」</EventLine>
           </Card>
         </Section>
 

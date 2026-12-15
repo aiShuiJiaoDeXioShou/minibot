@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Chat } from "@minibot/protocol/api";
-import { routineTarget, routineTargetText } from "./routines.ts";
+import type { Chat, Part } from "@minibot/protocol/api";
+import { routineEventText, routineTarget, routineTargetText } from "./routines.ts";
 
 const bot = { chatId: "c-own" };
 const chats: Chat[] = [
@@ -26,4 +26,40 @@ test("routineTargetText：三种目标的文字", () => {
   assert.equal(routineTargetText({ kind: "own" }), "自己的对话");
   assert.equal(routineTargetText({ kind: "group", chatId: "c-g", name: "巡检" }), "群聊 # 巡检");
   assert.equal(routineTargetText({ kind: "gone" }), "已删除的对话");
+});
+
+type ToolPart = Extract<Part, { kind: "tool" }>;
+const call = (over: Partial<ToolPart>): ToolPart => ({
+  kind: "tool",
+  id: "t1",
+  tool: "routine",
+  target: "每日巡检",
+  state: "ok",
+  ...over,
+});
+
+test("routineEventText：成功的创建、修改、删除写成事件行；查看、失败、执行中和只有 id 的旧消息不写", () => {
+  const name = "每日巡检";
+  assert.equal(
+    routineEventText(call({ routine: { action: "create", name } })),
+    "已创建例行任务「每日巡检」",
+  );
+  assert.equal(
+    routineEventText(call({ target: "3f0c…", routine: { action: "update", name } })),
+    "已修改例行任务「每日巡检」",
+  );
+  assert.equal(
+    routineEventText(call({ routine: { action: "delete", name } })),
+    "已删除例行任务「每日巡检」",
+  );
+  // 旧消息：target 是名称时兜底，是 id 或空（查看列表）时照常显示工具调用
+  assert.equal(routineEventText(call({})), "例行任务「每日巡检」已保存");
+  assert.equal(
+    routineEventText(call({ target: "0b6a3c52-6f0e-4d0e-9c43-1f1b2a3c4d5e" })),
+    undefined,
+  );
+  assert.equal(routineEventText(call({ target: "" })), undefined);
+  assert.equal(routineEventText(call({ state: "error" })), undefined);
+  assert.equal(routineEventText(call({ state: "running" })), undefined);
+  assert.equal(routineEventText(call({ tool: "bash", target: "ls" })), undefined);
 });
