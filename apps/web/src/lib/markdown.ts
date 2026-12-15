@@ -1,15 +1,22 @@
 /**
  * 把 Bot 回复、台账、团队记忆里的 Markdown 拆成块和行内片段，由 `components/markdown.tsx` 显示。
- * shortcut: 只认标题、段落、列表、代码块、表格、加粗、行内代码和 @提及；Bot 开始输出链接、引用、嵌套列表时换成 react-markdown。
+ * shortcut: 只认标题、段落、列表、代码块、表格、加粗、行内代码和 @提及；Bot 开始输出链接、引用、多层嵌套列表时换成 react-markdown。
+ *
+ * 列表：列表项下面缩进的行是这一项的续行（中间隔着空行的也算，作为这一项的第二段）；缩进的列表项是这一项下面的一层子列表，
+ * 更深的层级都并进这一层，内容不丢，只是不再分层。列表项之间隔着空行时仍是同一个列表，有序列表从第一项的编号开始数。
+ * 不缩进的普通文字结束列表（不认 CommonMark 的「懒续行」）。
  */
 
 /** 一个块。对话里每个块显示成一个气泡。 */
 export type Block =
   | { kind: "heading"; text: string }
   | { kind: "paragraph"; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; start?: number; items: ListItem[] }
   | { kind: "code"; text: string }
   | { kind: "table"; head: string[]; rows: string[][] };
+
+/** 列表的一项。`text` 里续行之间用换行分隔；`sub` 是它下面的一层子列表。 */
+export type ListItem = { text: string; sub?: { ordered: boolean; items: string[] } };
 
 /** 一个行内片段。`mention` 不含 `@`。 */
 export type Inline =
@@ -26,6 +33,60 @@ const cells = (line: string) =>
     .replace(/^\||\|$/g, "")
     .split("|")
     .map((cell) => cell.trim());
+
+// 行首的缩进宽度，制表符算 4 个空格。
+const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].replaceAll("\t", "    ").length;
+
+// 把一行续行接在最近的一项后面：有子列表时是子列表的最后一项。`gap` 是中间隔着空行（新的一段）。
+function append(item: ListItem, text: string, gap: boolean) {
+  const sep = gap ? "\n\n" : "\n";
+  const sub = item.sub?.items;
+  if (sub) sub[sub.length - 1] += sep + text;
+  else item.text += sep + text;
+}
+
+// 从第 `start` 行（一个列表项）开始读一个列表，返回这个块和它之后的第一行。
+function parseList(lines: string[], start: number): { block: Block; next: number } {
+  const first = LIST_ITEM.exec(lines[start]!)!;
+  const ordered = Boolean(first[1]);
+  const base = indentOf(lines[start]!);
+  const items: ListItem[] = [];
+  // 比第一项多缩进 2 个以上才算下一层，少于这个的缩进差别当作写得不齐。
+  const deeper = (line: string) => indentOf(line) >= base + 2;
+  let i = start;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    const last = items.at(-1);
+    if (!line.trim()) {
+      let j = i;
+      while (j < lines.length && !lines[j]!.trim()) j++;
+      const after = lines[j];
+      const m = after === undefined ? null : LIST_ITEM.exec(after);
+      // 空行之后接着同一层、同一种的列表项，或者缩进的内容，列表还没完；否则到这里结束。
+      if (after !== undefined && m && !deeper(after) && Boolean(m[1]) === ordered) i = j;
+      else if (after !== undefined && last && deeper(after) && !m) {
+        append(last, after.trim(), true);
+        i = j + 1;
+      } else if (after !== undefined && last && deeper(after)) i = j;
+      else break;
+      continue;
+    }
+    const m = LIST_ITEM.exec(line);
+    if (m && !deeper(line)) {
+      // 从「- 」换成「1. 」时开始新的列表。
+      if (Boolean(m[1]) !== ordered) break;
+      items.push({ text: m[2]! });
+    } else if (m && last) {
+      last.sub ??= { ordered: Boolean(m[1]), items: [] };
+      last.sub.items.push(m[2]!);
+    } else if (last && deeper(line)) append(last, line.trim(), false);
+    else break;
+    i++;
+  }
+  const number = Number(first[1]);
+  const numbering = ordered && number !== 1 ? { start: number } : {};
+  return { block: { kind: "list", ordered, ...numbering, items }, next: i };
+}
 
 /** 按行拆成块。空行分隔段落；代码块里的内容原样保留，不再解析。 */
 export function parseBlocks(source: string): Block[] {
@@ -51,16 +112,9 @@ export function parseBlocks(source: string): Block[] {
         rows.push(cells(lines[i]!));
       blocks.push({ kind: "table", head, rows });
     } else if (LIST_ITEM.test(line)) {
-      const ordered = Boolean(LIST_ITEM.exec(line)![1]);
-      const items: string[] = [];
-      // 从「- 」换成「1. 」时开始新的列表。
-      for (
-        let m;
-        i < lines.length && (m = LIST_ITEM.exec(lines[i]!)) && Boolean(m[1]) === ordered;
-        i++
-      )
-        items.push(m[2]!);
-      blocks.push({ kind: "list", ordered, items });
+      const { block, next } = parseList(lines, i);
+      blocks.push(block);
+      i = next;
     } else {
       const body: string[] = [];
       for (

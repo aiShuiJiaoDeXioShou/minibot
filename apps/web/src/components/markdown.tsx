@@ -3,7 +3,7 @@
  * 解析在 `lib/markdown.ts`。`@名称` 只有是已知的 Bot 或成员时才高亮。
  */
 import { Fragment } from "react";
-import { type Block, parseBlocks, parseInline } from "@/lib/markdown.ts";
+import { type Block, type ListItem, parseBlocks, parseInline } from "@/lib/markdown.ts";
 import { cn } from "@/lib/utils.ts";
 
 /** 一行文字里的加粗、行内代码和 @提及。`onPrimary` 表示放在墨色气泡里，提及换成浅一点的蓝。 */
@@ -44,6 +44,28 @@ export function InlineText({
   });
 }
 
+// 列表项下面的一层子列表。
+function SubList({
+  sub,
+  mentions,
+  onPrimary,
+}: {
+  sub: NonNullable<ListItem["sub"]>;
+  mentions?: ReadonlySet<string>;
+  onPrimary?: boolean;
+}) {
+  const Tag = sub.ordered ? "ol" : "ul";
+  return (
+    <Tag className={cn("mt-0.5 space-y-0.5 pl-5", sub.ordered ? "list-decimal" : "list-disc")}>
+      {sub.items.map((text, i) => (
+        <li key={i} className="whitespace-pre-wrap">
+          <InlineText text={text} mentions={mentions} onPrimary={onPrimary} />
+        </li>
+      ))}
+    </Tag>
+  );
+}
+
 /** 显示一个块。 */
 export function MarkdownBlock({
   block,
@@ -65,9 +87,15 @@ export function MarkdownBlock({
     case "list": {
       const List = block.ordered ? "ol" : "ul";
       return (
-        <List className={cn("space-y-0.5 pl-5", block.ordered ? "list-decimal" : "list-disc")}>
+        <List
+          start={block.ordered ? block.start : undefined}
+          className={cn("space-y-0.5 pl-5", block.ordered ? "list-decimal" : "list-disc")}
+        >
           {block.items.map((item, i) => (
-            <li key={i}>{inline(item)}</li>
+            <li key={i}>
+              <span className="whitespace-pre-wrap">{inline(item.text)}</span>
+              {item.sub && <SubList sub={item.sub} mentions={mentions} onPrimary={onPrimary} />}
+            </li>
           ))}
         </List>
       );

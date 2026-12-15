@@ -25,8 +25,8 @@ test("列表、标题、代码块、表格", () => {
   ].join("\n");
   assert.deepEqual(parseBlocks(source), [
     { kind: "heading", text: "台账" },
-    { kind: "list", ordered: false, items: ["nginx 1.24", "备份脚本"] },
-    { kind: "list", ordered: true, items: ["清理日志"] },
+    { kind: "list", ordered: false, items: [{ text: "nginx 1.24" }, { text: "备份脚本" }] },
+    { kind: "list", ordered: true, items: [{ text: "清理日志" }] },
     { kind: "code", text: "df -h\n| 不是表格" },
     { kind: "table", head: ["分区", "用量"], rows: [["/", "61%"]] },
   ]);
@@ -61,5 +61,75 @@ test("加粗里可以有单个的 *，紧挨空白的 ** 不算加粗", () => {
 test("邮箱里的 @ 不算提及", () => {
   assert.deepEqual(parseInline("发给 ops@example.com"), [
     { kind: "text", text: "发给 ops@example.com" },
+  ]);
+});
+
+test("列表项缩进的续行并进这一项，隔着空行的是这一项的第二段；不缩进的文字结束列表", () => {
+  const source = [
+    "- 磁盘：/ 用了 61%",
+    "  主要是 /var/log 占的",
+    "- 内存正常",
+    "",
+    "  swap 没有用到",
+    "总结在这里",
+  ].join("\n");
+  assert.deepEqual(parseBlocks(source), [
+    {
+      kind: "list",
+      ordered: false,
+      items: [
+        { text: "磁盘：/ 用了 61%\n主要是 /var/log 占的" },
+        { text: "内存正常\n\nswap 没有用到" },
+      ],
+    },
+    { kind: "paragraph", text: "总结在这里" },
+  ]);
+});
+
+test("有序列表：项之间隔着空行仍是一个列表，编号从第一项开始，续行不打断编号", () => {
+  const source = [
+    "1. 停服务",
+    "   systemctl stop nginx",
+    "",
+    "2. 清日志",
+    "",
+    "说明",
+    "",
+    "3. 重启",
+  ].join("\n");
+  assert.deepEqual(parseBlocks(source), [
+    {
+      kind: "list",
+      ordered: true,
+      items: [{ text: "停服务\nsystemctl stop nginx" }, { text: "清日志" }],
+    },
+    { kind: "paragraph", text: "说明" },
+    { kind: "list", ordered: true, start: 3, items: [{ text: "重启" }] },
+  ]);
+});
+
+test("嵌套一层的列表挂在上一项下面，更深的并进这一层，内容不丢", () => {
+  const source = [
+    "1. 检查磁盘",
+    "   - /：61%",
+    "     日志占了大头",
+    "   - /data：85%",
+    "       - 更深的一层",
+    "2. 检查内存",
+    "- 不同种类的列表另起一个",
+  ].join("\n");
+  assert.deepEqual(parseBlocks(source), [
+    {
+      kind: "list",
+      ordered: true,
+      items: [
+        {
+          text: "检查磁盘",
+          sub: { ordered: false, items: ["/：61%\n日志占了大头", "/data：85%", "更深的一层"] },
+        },
+        { text: "检查内存" },
+      ],
+    },
+    { kind: "list", ordered: false, items: [{ text: "不同种类的列表另起一个" }] },
   ]);
 });

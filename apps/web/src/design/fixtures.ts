@@ -454,7 +454,9 @@ export function seed(): DesignState {
           "12G\t/data/tmp\n96G\t/data/pg_wal\n710G\t/data/pg",
         ),
         tool("d3", "bash", "find /data/tmp -mtime +7 -delete", ""),
-        text("`/data` 用了 85%。主要是数据库本身（710G）在长，这个不能清。"),
+        text(
+          "`/data` 用了 85%，占用最多的三项：\n\n1. `/data/pg` 710G\n   数据库本身在长，这个不能清。\n2. `/data/pg_wal` 96G\n   - 归档正常，WAL 会自己回收\n3. `/data/tmp` 12G",
+        ),
         text(
           "`/data/tmp` 里 7 天前的导出文件清掉了 12G，现在 84%。按最近一周的增长，大约 20 天后写满，需要人决定扩容还是归档。",
         ),
