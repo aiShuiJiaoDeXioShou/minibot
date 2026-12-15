@@ -7,7 +7,7 @@
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
  * Bot 调 `routine` 工具由 hub 转给 `routines.ts`；hub 要先建好（`runs`、`routines` 都用到它），所以经一个函数转过去。
  *
- * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
+ * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
  * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
  */
 import { spawn } from "node:child_process";
@@ -67,6 +67,14 @@ const hub = createHub(joinKey, {
 });
 const runs = createRuns({ db, hub, models, events });
 const port = Number(process.env.PORT ?? 3000);
+// 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
+const host = process.env.HOST?.trim() || undefined;
+const localAddress =
+  !host || host === "0.0.0.0" || host === "::"
+    ? "127.0.0.1"
+    : host.includes(":")
+      ? `[${host}]`
+      : host;
 const routines = createRoutines({
   db,
   runs,
@@ -93,9 +101,16 @@ if (existsSync(webRoot)) {
   app.get("*", serveStatic({ root: webRoot, path: "index.html" }));
 }
 
-const server = serve({ fetch: app.fetch, port }, () => {
-  console.log(`server: http://localhost:${port}，加入密钥 ${joinKey}`);
+// 加入密钥不打印：日志（装成服务后是 journal）比网页的设置页有更多人看得到。
+const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
+  console.log(`server: http://${host ?? "localhost"}:${port}（加入密钥在网页的「设置」里查看）`);
   spawnHostRunner();
+});
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE")
+    configError(`端口 ${port} 已经被别的进程占用。结束那个进程，或者用环境变量 PORT 换一个端口。`);
+  if (error.code === "EADDRNOTAVAIL") configError(`HOST 写的地址 ${host} 不是这台机器上的地址。`);
+  throw error;
 });
 
 mountSockets(server, { db, hub, events });
@@ -111,14 +126,13 @@ function spawnHostRunner() {
     process.argv[1],
     "runner",
     "--server",
-    `http://127.0.0.1:${port}`,
-    "--key",
-    joinKey,
+    `http://${localAddress}:${port}`,
     "--name",
     "主机",
     "--host",
   ];
-  const env = hostRunnerEnv(process.env, credentialEnv);
+  // 加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
+  const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_JOIN_KEY: joinKey };
   hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
   hostRunner.on("exit", () => {
     if (!stopping) setTimeout(spawnHostRunner, 1000);
