@@ -54,8 +54,9 @@ function AddMachineDialog({
         <DialogHeader>
           <DialogTitle>加一台机器</DialogTitle>
           <DialogDescription>
-            先下载对应平台的 runner 可执行文件 minibot-runner（单个文件，机器上不用装
-            Node），再在要加入的机器上执行下面的命令。
+            在要加入的机器上执行下面的命令：下载这台机器对应的 runner
+            可执行文件（单个文件，机器上不用装 Node），并把它注册成系统服务。只支持用 systemd 的
+            Linux。
           </DialogDescription>
         </DialogHeader>
         <CopyField value={commands.binary} multiline />

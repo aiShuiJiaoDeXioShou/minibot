@@ -23,8 +23,6 @@ minibot reset-password <邮箱>
 
 ## 最短的启动方式
 
-> 这个包还没有发布到 npm，下面的 `npm install -g` 现在装不到。发布之前请按[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)从源码安装。
-
 ```sh
 npm install -g @linghe/minibot
 DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server

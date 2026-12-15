@@ -1,4 +1,13 @@
-/** 加机器的命令（PRD D-5）。 */
+/**
+ * 加机器的命令（PRD D-5）。runner 的可执行文件放在 GitHub 的发布页上，每个平台一个文件，
+ * 文件名是 `minibot-runner-<系统>-<架构>`（`linux-x64`、`linux-arm64`、`darwin-arm64`）。
+ */
+
+// 最新版本的可执行文件的下载地址前缀。GitHub 会把 `latest/download` 转到最新的一次发布。
+const RELEASES = "https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download";
+
+// 在目标机器上算出它自己的平台名：`uname` 报的 `x86_64`、`aarch64` 换成文件名里用的 `x64`、`arm64`。
+const PLATFORM = "$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')";
 
 /** 加机器的两种命令，都已经带上 server 地址和加入密钥。 */
 export type AddCommands = {
@@ -16,7 +25,8 @@ export type AddCommands = {
 export function addMachineCommands(serverUrl: string, joinKey: string): AddCommands {
   const args = `  --server ${serverUrl} \\\n  --key ${joinKey} \\\n  --install-service`;
   return {
-    binary: `minibot-runner \\\n${args}`,
+    // 注册成系统服务要 root 权限；服务以执行 sudo 的那个用户的身份运行，不是 root。
+    binary: `curl -fL -o minibot-runner ${RELEASES}/minibot-runner-${PLATFORM}\nchmod +x minibot-runner\nsudo ./minibot-runner \\\n${args}`,
     npm: `npm i -g @linghe/minibot\nminibot runner \\\n${args}`,
   };
 }
