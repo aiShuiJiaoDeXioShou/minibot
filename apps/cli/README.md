@@ -1,4 +1,4 @@
-# @linghe/minibot
+# @linghe28322/minibot
 
 给微小企业用的机器运维 Bot 平台。每台机器上跑一个 runner，团队在网页上和 Bot 对话，让它们在各自的机器上排障、巡检、改配置。
 
@@ -24,7 +24,7 @@ minibot reset-password <邮箱>
 ## 最短的启动方式
 
 ```sh
-npm install -g @linghe/minibot
+npm install -g @linghe28322/minibot
 DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 ```
 

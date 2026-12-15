@@ -25,7 +25,7 @@
 
 ## 代码在哪
 
-- `apps/cli`：发布的包 `@linghe/minibot`，只有入口 `minibot server | runner | auth`。版本号要和 `apps/runner` 的一起改，有测试拦着。
+- `apps/cli`：发布的包 `@linghe28322/minibot`，只有入口 `minibot server | runner | auth`。版本号要和 `apps/runner` 的一起改，有测试拦着。
 - `apps/server`：HTTP、WebSocket、数据库。只有它连数据库。
 - `apps/runner`：每台机器上的常驻进程。
 - `apps/web`：React 页面，构建结果由 server 托管。

@@ -110,7 +110,7 @@
       <div class="dec"><b>例行任务只能由 Bot 建</b><span>定时和 webhook 是它的两种触发方式；网页上只能看、停用、删除、立即触发</span></div>
       <div class="dec"><b>模型只在 server 配</b><span>直接用 pi 的登录和模型目录；机器的请求经 server 转发；Bot 只选用哪个模型</span></div>
       <div class="dec"><b>不做护栏</b><span>不审批、不隔离、不排队、不分权限；靠操作日志和台账让 Bot 自己回滚</span></div>
-      <div class="dec"><b>官方支持 npm 安装</b><span>一个包 <code>@linghe/minibot</code>，全部 Node；也可以从源码运行，或自己打包成 Docker 镜像</span></div>
+      <div class="dec"><b>官方支持 npm 安装</b><span>一个包 <code>@linghe28322/minibot</code>，全部 Node；也可以从源码运行，或自己打包成 Docker 镜像</span></div>
       <div class="dec"><b>数据分两处</b><span>server 存对话、团队记忆、台账副本；机器本地存操作日志和工作日志</span></div>
       <div class="dec"><b>网络不设限</b><span>server 可在办公室或云主机；只提供 HTTP，HTTPS 由用户自己加反向代理</span></div>
     </div>
@@ -127,7 +127,7 @@
           <li class="done">单包仓库骨架：<code>cli.ts</code>、<code>server/main.ts</code>、<code>runner/main.ts</code>、web 最小页面</li>
         </ul></div>
         <div><ul class="todo">
-          <li class="done">依赖与版本确定，类型检查通过；包名 <code>@linghe/minibot</code></li>
+          <li class="done">依赖与版本确定，类型检查通过；包名 <code>@linghe28322/minibot</code></li>
         </ul></div>
       </div>
     </div>
@@ -223,7 +223,7 @@
             <li><code>minibot auth login / logout</code>：转给 pi，作为网页登录的备用</li>
             <li><code>--install-service</code>：server 与 runner 注册为 systemd 服务</li>
             <li>部署文档：安装 PostgreSQL 16 并建库、加机器、反向代理加 HTTPS 的示例</li>
-            <li>构建并发布 <code>@linghe/minibot</code></li>
+            <li>构建并发布 <code>@linghe28322/minibot</code></li>
           </ul>
         </div>
       </div>

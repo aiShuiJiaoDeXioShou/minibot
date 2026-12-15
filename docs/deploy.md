@@ -4,7 +4,7 @@
 
 ## 先看现状
 
-- **npm 包还没有发布**：`npm i -g @linghe/minibot` 现在装不到。现在能用的方式是从源码构建（[第 2 节](#2-安装和启动-server)），本文的主线都按这种方式写。标着「发布之后」的步骤现在还不能用。
+- **npm 包还没有发布**：`npm i -g @linghe28322/minibot` 现在装不到。现在能用的方式是从源码构建（[第 2 节](#2-安装和启动-server)），本文的主线都按这种方式写。标着「发布之后」的步骤现在还不能用。
 - **runner 的可执行文件没有提供下载**：要自己用 `pnpm build:runner` 编译，需要装 [Bun](https://bun.sh)。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
@@ -186,8 +186,8 @@ node apps/cli/dist/cli.mjs server
 
 ```sh
 cd apps/cli
-pnpm pack                                   # 生成 linghe-minibot-0.0.0.tgz
-npm install -g ./linghe-minibot-0.0.0.tgz
+pnpm pack                                   # 生成 linghe28322-minibot-0.0.0.tgz
+npm install -g ./linghe28322-minibot-0.0.0.tgz
 minibot                                     # 打印用法
 ```
 
@@ -198,7 +198,7 @@ npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做�
 npm 包发布之后：
 
 ```sh
-npm install -g @linghe/minibot
+npm install -g @linghe28322/minibot
 ```
 
 现在执行会找不到这个包。
@@ -345,11 +345,11 @@ runner 连 server 时要带加入密钥，全团队共用一把。在网页的�
 
 server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上不能更换（设置页显示一行说明）；要换就改 server 的环境变量后重启 server。
 
-那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
+那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe28322/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
 
 ### 4.2 方式一：用 Node 运行（机器上要有 Node 22.19+）
 
-在要加入的机器上按 [2.1](#21-从源码安装现在能用的方式) 从源码构建（或者把在别处 `pnpm pack` 出来的 `linghe-minibot-0.0.0.tgz` 拷过来 `npm install -g`），然后：
+在要加入的机器上按 [2.1](#21-从源码安装现在能用的方式) 从源码构建（或者把在别处 `pnpm pack` 出来的 `linghe28322-minibot-0.0.0.tgz` 拷过来 `npm install -g`），然后：
 
 ```sh
 node apps/cli/dist/cli.mjs runner --server http://192.168.1.10:3000 --key <加入密钥>
@@ -732,7 +732,7 @@ sudo systemctl restart minibot-server      # 没装成服务的，结束旧进�
 
 数据库迁移在 server 启动时自动执行。
 
-用 `pnpm pack` 装成全局命令的，在新的源码上重新 `pnpm pack`、`npm install -g ./linghe-minibot-<版本>.tgz`，再重启。npm 包发布之后：`npm install -g @linghe/minibot@latest`，再重启。
+用 `pnpm pack` 装成全局命令的，在新的源码上重新 `pnpm pack`、`npm install -g ./linghe28322-minibot-<版本>.tgz`，再重启。npm 包发布之后：`npm install -g @linghe28322/minibot@latest`，再重启。
 
 runner：
 
@@ -777,7 +777,7 @@ sudo systemctl daemon-reload
 rm -rf ~/.minibot          # 运行 server 的用户的数据目录：模型凭证和主机 runner 的数据
 sudo -u postgres dropdb minibot
 sudo -u postgres dropuser minibot
-npm uninstall -g @linghe/minibot   # 装过全局命令的
+npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 ```
 
 最后删掉源码目录。

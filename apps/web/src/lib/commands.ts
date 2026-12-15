@@ -27,6 +27,6 @@ export function addMachineCommands(serverUrl: string, joinKey: string): AddComma
   return {
     // 注册成系统服务要 root 权限；服务以执行 sudo 的那个用户的身份运行，不是 root。
     binary: `curl -fL -o minibot-runner ${RELEASES}/minibot-runner-${PLATFORM}\nchmod +x minibot-runner\nsudo ./minibot-runner \\\n${args}`,
-    npm: `npm i -g @linghe/minibot\nminibot runner \\\n${args}`,
+    npm: `npm i -g @linghe28322/minibot\nminibot runner \\\n${args}`,
   };
 }

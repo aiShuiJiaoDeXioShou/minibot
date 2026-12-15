@@ -3,7 +3,11 @@ import { test } from "node:test";
 import { serverServiceSpec } from "./service.ts";
 
 test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数据库先启动", () => {
-  const command = ["/usr/bin/node", "/usr/lib/node_modules/@linghe/minibot/dist/cli.mjs", "server"];
+  const command = [
+    "/usr/bin/node",
+    "/usr/lib/node_modules/@linghe28322/minibot/dist/cli.mjs",
+    "server",
+  ];
   const env = {
     DATABASE_URL: "postgres://db/minibot",
     PORT: "8080",

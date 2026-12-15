@@ -88,7 +88,7 @@ flowchart LR
 - **runner**（`apps/runner`）：每台机器上一个常驻进程，主动连 server（出站连接，机器不需要公网地址）。收到任务就在本进程里执行，多个任务并发，不排队。工具是 `bash`、`read`、`write`、`edit` 和管理例行任务的 `routine`。会话、操作日志、Bot 记忆、台账都存在机器本地的数据目录里。
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
-- **发布物**：一个 npm 包 `@linghe/minibot`（命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。
+- **发布物**：一个 npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。
 
 需求和设计细节见 [PRD](docs/prd/v1-prd.md)，界面规范见 [DESIGN.md](DESIGN.md)。
 
@@ -98,8 +98,8 @@ v1 的功能代码已经写完：账号和邀请、修改密码和找回密码�
 
 还没有做到或没有验证的：
 
-- **npm 包没有发布**（`apps/cli/package.json` 还是 `private: true`），`npm i -g @linghe/minibot` 现在装不到。
-- **runner 的可执行文件没有提供下载**，要自己用 `pnpm build:runner` 编译（需要 [Bun](https://bun.sh)）。网页上「加一台机器」弹窗里给出的 `minibot-runner …` 和 `npm i -g @linghe/minibot` 两条命令，都要等发布之后才能直接用。
+- **npm 包没有发布**（`apps/cli/package.json` 还是 `private: true`），`npm i -g @linghe28322/minibot` 现在装不到。
+- **runner 的可执行文件没有提供下载**，要自己用 `pnpm build:runner` 编译（需要 [Bun](https://bun.sh)）。网页上「加一台机器」弹窗里给出的 `minibot-runner …` 和 `npm i -g @linghe28322/minibot` 两条命令，都要等发布之后才能直接用。
 - **没有在 Linux 上实际运行过**。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步，授权之后拿回令牌、令牌刷新、用它调用模型都没有验证。用 API key 接入是完整验证过的。
 - 网页上的例行任务页，以及机器、设置、团队记忆、接入模型几页的完整流程，还没有对着真实 server 在浏览器里走过。

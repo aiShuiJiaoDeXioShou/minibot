@@ -6,7 +6,7 @@ const base = {
   serverUrl: "http://10.0.0.2:3000",
   key: "k1",
   user: "deploy",
-  command: ["/usr/bin/node", "/usr/lib/node_modules/@linghe/minibot/dist/cli.mjs", "runner"],
+  command: ["/usr/bin/node", "/usr/lib/node_modules/@linghe28322/minibot/dist/cli.mjs", "runner"],
   rerun: [],
 };
 
