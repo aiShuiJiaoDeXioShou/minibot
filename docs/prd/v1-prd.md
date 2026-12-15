@@ -46,6 +46,7 @@
 | 2026-12-15 | server 实现模型接入：列出 pi 的 provider 和各自是否已接入，把 pi 的登录过程经 `/ws` 转到发起接入的那个登录会话的网页上，退出；默认模型和 Bot 的模型只能选已接入的 provider 的模型；主机 runner 不再继承数据库地址、模型凭证和 `--env-file`。API key 的接入用真实的 key 走通，账号登录只验证到去浏览器授权那一步 |
 | 2026-12-15 | server 实现消息和任务：成员发消息唤醒 Bot、解析 @、插话、离线和没有模型时的提示、下发任务、回复流式推给网页并落库、停止、失联、server 重启后的收拾（`runs.ts`、`prompt.ts`、`api/messages.ts`）。用真实模型经 HTTP 接口和 `/ws` 走通了 Bot 的对话、追问、插话、停止、群聊里 @ 两个 Bot 并互相读到对方的回复、离线提示、重启。删掉 M0 临时的开发接口 `/dev/*` |
 | 2026-12-15 | server 实现例行任务（`routines.ts`、`api/routines.ts`）：`routine` 工具的四个动作、定时（croner）、webhook 入口 `/hook/:token`、三种触发走同一段代码、每次触发用新会话并带上一次的结果、四个接口。用真实模型走通了：Bot 自己建每分钟的例行任务并连续触发、webhook 被 curl 调用、改名后定时和 webhook 都还在、群聊里叫上另一个 Bot、机器离线时触发、重启 server 后定时接着走。网页联调时发现的一批问题也修了（Bot 名称校验、provider 列表筛选等）。runner 被结束时先停掉执行中的任务 |
+| 2026-12-15 | 网页接上对话、群聊和例行任务页：消息分页、发送和停止，`/ws` 的消息、流式增量和任务状态改进缓存（增量按帧合并）；Bot 页的例行任务可以启用停用、删除、立即触发并跳到目标对话。对话和群聊在浏览器里用真实模型走通 |
 
 ## 1. 定位与目标
 
@@ -298,6 +299,8 @@ apps/
       lib/api.ts          唯一发 HTTP 请求的地方，接口用 protocol 里 Api 的键指定
       lib/keys.ts  lib/queries/   查询键；每类资源的查询和修改
       lib/socket.ts  events.ts  live.ts   /ws：会重连的连接、事件怎么改缓存、接到请求缓存上
+      lib/messages.ts     一个对话的消息缓存：分页、插入新消息、按段追加和替换
+      lib/use-conversation.ts  对话页和群聊页共用的取数据：消息、发送、停止、往上翻
 packages/
   protocol/               @minibot/protocol
     src/index.ts          runner ↔ server 的消息类型与校验（6.3 节）
@@ -308,7 +311,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（只管执行中的任务，结束后交给 `runs.ts` 落库并从内存里清掉；`routine` 的 `call` 交给 `routines.ts` 处理）和拉起主机 runner（M0 临时的开发接口 `dev.ts` 已经删掉）；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，取消息和发消息、停止任务也已经实现（`runs.ts`、`api/messages.ts`），用真实模型经 HTTP 接口和 `/ws` 走通过；例行任务也已经实现（`routines.ts`、`api/routines.ts`），server 上 v1 的接口全部做完；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息还是占位。账号流程在浏览器里对着真实 server 走通过，其余页面还没有对着真实 server 看过。其余文件在对应里程碑里添加。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/chat.e2e.test.ts` 是对话的端到端测试（建账号、发消息、流式事件、落库、同一对话续接）；`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（只管执行中的任务，结束后交给 `runs.ts` 落库并从内存里清掉；`routine` 的 `call` 交给 `routines.ts` 处理）和拉起主机 runner（M0 临时的开发接口 `dev.ts` 已经删掉）；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，取消息和发消息、停止任务也已经实现（`runs.ts`、`api/messages.ts`），用真实模型经 HTTP 接口和 `/ws` 走通过；例行任务也已经实现（`routines.ts`、`api/routines.ts`），server 上 v1 的接口全部做完；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息也已经接上，网页没有占位了。在浏览器里对着真实 server 走通过的：账号流程；Bot 的对话和群聊（真实模型：流式回复、工具调用、追问、插话、停止、执行中刷新、往上翻、@ 两个 Bot、离线和失联、两个浏览器会话互相实时可见、窄屏）。还没有对着真实 server 看过的：例行任务页，以及机器、设置、团队记忆、接入模型这几页的完整流程。其余文件在对应里程碑里添加。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/chat.e2e.test.ts` 是对话的端到端测试（建账号、发消息、流式事件、落库、同一对话续接）；`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
