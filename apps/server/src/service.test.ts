@@ -4,7 +4,12 @@ import { serverServiceSpec } from "./service.ts";
 
 test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数据库先启动", () => {
   const command = ["/usr/bin/node", "/usr/lib/node_modules/@linghe/minibot/dist/cli.mjs", "server"];
-  const env = { DATABASE_URL: "postgres://db/minibot", PORT: "8080", OPENCODE_API_KEY: "sk-1" };
+  const env = {
+    DATABASE_URL: "postgres://db/minibot",
+    PORT: "8080",
+    MINIBOT_URL: "https://bot.example.com",
+    OPENCODE_API_KEY: "sk-1",
+  };
   const spec = serverServiceSpec(command, "deploy", env, []);
   assert.equal(spec.name, "minibot-server");
   assert.deepEqual(spec.exec, command);
@@ -13,6 +18,9 @@ test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数
     PORT: "8080",
     MINIBOT_HOME: undefined,
     MINIBOT_JOIN_KEY: undefined,
+    // 不带过去的话，装成服务后加机器的命令和 webhook 链接会变成按请求推断的地址。
+    MINIBOT_URL: "https://bot.example.com",
+    HOST: undefined,
   });
   assert.deepEqual(Object.keys(spec.required), ["DATABASE_URL"]);
   assert.deepEqual(spec.after, ["postgresql.service"]);
