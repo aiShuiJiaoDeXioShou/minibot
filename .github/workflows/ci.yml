@@ -1,0 +1,88 @@
+# 每次推送到 main、每个 PR 上运行：格式、lint、类型检查、测试、构建，
+# 并在 Linux 上把编译出的 runner 可执行文件连到一个真实起来的 server 上。
+# release.yml 发版前也调用它（workflow_call），所以发布出去的一定是通过了这些检查的代码。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # 需要数据库的测试各自建临时库（minibot_test_…），所以这个账号要能建库。
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: minibot
+          POSTGRES_PASSWORD: minibot
+          POSTGRES_DB: minibot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U minibot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://minibot:minibot@127.0.0.1:5432/minibot
+    steps:
+      - uses: actions/checkout@v7
+      # pnpm 的版本取自根 package.json 的 packageManager。
+      - uses: pnpm/action-setup@v6
+      # 用 PRD 要求的最低大版本，保证代码没有用到更新的 Node 才有的东西。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # 和本地编译 0.1.0 时用的是同一个版本。
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm build:runner linux-x64
+
+      - name: 在 Linux 上运行编译出的 runner，并连到 server
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/cli/package.json').version")
+          runner=apps/runner/dist/minibot-runner-linux-x64
+          test "$("$runner" --version)" = "$version"
+
+          # server 用构建产物起（和发布出去的包是同一份），库是上面那个空库，启动时自己迁移。
+          PORT=3917 MINIBOT_JOIN_KEY=ci-join-key MINIBOT_HOME="$RUNNER_TEMP/server-home" \
+            node apps/cli/dist/cli.mjs server > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3917/api/health > /dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3917/api/health
+
+          # 机器列表要登录才能看，先建第一个账号。
+          curl -fsS -c "$RUNNER_TEMP/cookies" -H 'content-type: application/json' \
+            -d '{"name":"ci","email":"ci@example.com","password":"ci-password-123"}' \
+            http://127.0.0.1:3917/api/setup > /dev/null
+
+          MINIBOT_JOIN_KEY=ci-join-key MINIBOT_HOME="$RUNNER_TEMP/runner-home" \
+            "$runner" --server http://127.0.0.1:3917 --name ci-binary > "$RUNNER_TEMP/runner.log" 2>&1 &
+
+          online() {
+            curl -fsS -b "$RUNNER_TEMP/cookies" http://127.0.0.1:3917/api/machines |
+              node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).find(x=>x.name==="ci-binary");process.exit(m&&m.online&&m.runnerVersion===process.argv[1]&&m.ledger?0:1)})' "$version"
+          }
+          for _ in $(seq 1 30); do
+            online && break
+            sleep 1
+          done
+          online || { echo "可执行文件 runner 没有连上"; cat "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/runner.log"; exit 1; }
+          echo "可执行文件 runner 已连上，版本 $version，已生成台账"

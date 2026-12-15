@@ -1,0 +1,83 @@
+# 发版：推一个 v<版本号> 的标签就运行。先跑 ci.yml 的全部检查，通过后把 npm 包发布到 npm，
+# 把三个平台的 runner 可执行文件放到 GitHub 的发布页上。
+#
+# 发布 npm 包不用令牌：用的是 npm 的可信发布（trusted publishing），npm 那边登记了「这个仓库的 release.yml 可以发布这个包」，
+# 所以这个文件不能改名；改了名要到 npm 上重新登记（npm trust）。
+#
+# 手动运行（workflow_dispatch）是演练：除了真正发布到 npm 和建 GitHub 发布以外的步骤都会跑。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # 建 GitHub 发布、上传可执行文件。
+      contents: write
+      # npm 的可信发布靠 GitHub 签发的 OIDC 身份。
+      id-token: write
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      # 可信发布需要较新的 npm（11.5.1 以上），Node 22 自带的不一定够。
+      - run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+
+      - name: 标签要和 package.json 里的版本号一致
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p "require('./apps/cli/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "标签是 $GITHUB_REF_NAME，apps/cli/package.json 里的版本是 $version。先改版本号再打标签。"
+            exit 1
+          fi
+
+      - run: pnpm build
+      - run: pnpm build:runner
+
+      # 用 pnpm 打包：它会把 package.json 里的 catalog: 和 workspace: 换成真实的版本号，npm publish 不会。
+      - name: 打包
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          cd apps/cli
+          pnpm pack --pack-destination "$RUNNER_TEMP/pack"
+          ls -l "$RUNNER_TEMP/pack"
+
+      - name: 发布到 npm
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --dry-run
+          else
+            npm publish "$RUNNER_TEMP"/pack/*.tgz --access public
+          fi
+
+      - name: 建 GitHub 发布并上传 runner 可执行文件
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "minibot ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" apps/runner/dist/minibot-runner-* --clobber
