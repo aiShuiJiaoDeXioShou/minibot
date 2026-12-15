@@ -45,7 +45,7 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 
 ## 快速开始
 
-npm 包和 runner 的可执行文件**都还没有发布**，现在只能从源码运行。需要 Node 22.19 或更高版本、pnpm、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
+runner 的可执行文件可以从 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)下载。npm 包**还没有发布**，所以 server 现在要从源码运行。需要 Node 22.19 或更高版本、pnpm、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
 
 ```sh
 git clone https://github.com/aiShuiJiaoDeXioShou/minibot.git
@@ -99,7 +99,7 @@ v1 的功能代码已经写完：账号和邀请、修改密码和找回密码�
 还没有做到或没有验证的：
 
 - **npm 包没有发布**（`apps/cli/package.json` 还是 `private: true`），`npm i -g @linghe28322/minibot` 现在装不到。
-- **runner 的可执行文件没有提供下载**，要自己用 `pnpm build:runner` 编译（需要 [Bun](https://bun.sh)）。网页上「加一台机器」弹窗里给出的 `minibot-runner …` 和 `npm i -g @linghe28322/minibot` 两条命令，都要等发布之后才能直接用。
+- 网页上「加一台机器」弹窗里的两条命令：下载可执行文件的那一条可以直接用；`npm i -g @linghe28322/minibot` 那一条要等 npm 包发布之后。
 - **没有在 Linux 上实际运行过**。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步，授权之后拿回令牌、令牌刷新、用它调用模型都没有验证。用 API key 接入是完整验证过的。
 - 网页上的例行任务页，以及机器、设置、团队记忆、接入模型几页的完整流程，还没有对着真实 server 在浏览器里走过。

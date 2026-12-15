@@ -5,7 +5,7 @@
 ## 先看现状
 
 - **npm 包还没有发布**：`npm i -g @linghe28322/minibot` 现在装不到。现在能用的方式是从源码构建（[第 2 节](#2-安装和启动-server)），本文的主线都按这种方式写。标着「发布之后」的步骤现在还不能用。
-- **runner 的可执行文件没有提供下载**：要自己用 `pnpm build:runner` 编译，需要装 [Bun](https://bun.sh)。
+- **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-用可执行文件不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
 - **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
@@ -345,7 +345,7 @@ runner 连 server 时要带加入密钥，全团队共用一把。在网页的�
 
 server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上不能更换（设置页显示一行说明）；要换就改 server 的环境变量后重启 server。
 
-那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe28322/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
+那个弹窗里有两条命令。下载可执行文件的那一条（`curl … minibot-runner`）可以直接用；`npm i -g @linghe28322/minibot` 之后 `minibot runner …` 的那一条要等 npm 包发布之后才能原样使用，现在用 Node 运行要按 4.2 从源码来。
 
 ### 4.2 方式一：用 Node 运行（机器上要有 Node 22.19+）
 
@@ -379,7 +379,15 @@ chmod +x minibot-runner-linux-x64
 
 可执行文件和 `minibot runner` 跑的是同一份代码，用法一样，只是没有 `runner` 这个子命令。
 
-发布之后可以直接下载对应平台的文件（下载地址还没有定）。
+不想自己编译的，直接下载发布好的文件。在目标机器上执行（会按这台机器的系统和架构选文件）：
+
+```sh
+curl -fL -o minibot-runner https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot-runner-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
+chmod +x minibot-runner
+./minibot-runner --server http://192.168.1.10:3000 --key <加入密钥>
+```
+
+发布页上有三个文件：`minibot-runner-linux-x64`、`minibot-runner-linux-arm64`、`minibot-runner-darwin-arm64`。Linux 的两个需要 glibc（Alpine 这类用 musl 的系统跑不了）。
 
 ### 4.4 参数
 

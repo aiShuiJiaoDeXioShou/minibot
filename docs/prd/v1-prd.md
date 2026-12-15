@@ -107,7 +107,7 @@
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe28322/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件还没有提供下载**，要自己用 `pnpm build:runner` 编译；网页上「加一台机器」弹窗里的两条命令要等发布之后才能原样使用。加入密钥可以在设置页更换：已经连着的机器不受影响，但它们下次重新连接时必须用新密钥，否则被拒绝且不再自动重连，所以更换后要到每台机器上换上新的（主机不用管）；用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥时不能在网页上更换 | P0 |
+| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe28322/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件放在 GitHub 的发布页上**（`https://github.com/aiShuiJiaoDeXioShou/minibot/releases`，Linux x64、Linux arm64、macOS arm64 各一个），网页上「加一台机器」弹窗里的第一条命令会按机器的系统和架构下载对应的文件；第二条命令（npm）要等 npm 包发布之后才能用。加入密钥可以在设置页更换：已经连着的机器不受影响，但它们下次重新连接时必须用新密钥，否则被拒绝且不再自动重连，所以更换后要到每台机器上换上新的（主机不用管）；用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥时不能在网页上更换 | P0 |
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -233,7 +233,7 @@
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | 两样：npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
+| 发布物 | 两样：npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`；**还没有发布到 npm**）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
@@ -470,4 +470,4 @@ running → succeeded | failed | cancelled
    - 改设计：设备上只放一个很小的原生代理，负责执行命令；模型循环放在 server 或别的机器上。
 2. 例行任务在 Bot 页里允许成员停用、删除、立即触发（当前设计），还是连这些也只能通过 Bot？
 3. 同一种 Bot（比如备份助手）想在多台机器上都有时怎么办？当前设计是在每台机器上各建一个，“一键复制到其他机器”（N-7）排在 P1。另一种做法是建一次、挂到多台机器上，但那样每次找它都得说明是哪一台。v1 按当前设计做，这一条不需要现在决定。
-4. runner 的可执行文件从哪里下载？两种做法：放在公开的发布页上（机器要能访问外网），或者由 server 提供下载（server 那台机器要先存一份各平台的文件，每个约 104 MB）。
+4. ~~runner 的可执行文件从哪里下载？~~ 已定（2026-12-15）：放在 GitHub 的发布页上，机器要能访问 GitHub。不能访问外网的机器，先在别处下载好再拷过去。
