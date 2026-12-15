@@ -213,14 +213,14 @@ DATABASE_URL=postgres://minibot:换成你的密码@127.0.0.1:5432/minibot \
 正常启动时打印：
 
 ```text
-server: http://localhost:3000，加入密钥 0123456789abcdef0123456789abcdef
+server: http://localhost:3000（加入密钥在网页的「设置」里查看）
 runner 已连接：主机（<机器 id>）
 runner: 已连接 http://127.0.0.1:3000
 ```
 
 第一行之后，server 会在本机拉起一个 runner 子进程（主机 runner），后两行是它连上的日志。它以 server 的系统用户运行，用同一个数据目录。server 退出时它也会退出；它意外退出时 server 在 1 秒后重新拉起它。
 
-注意：第一行把加入密钥打印到了日志里，注册成服务后它会出现在 `journalctl` 里。
+加入密钥不会打印到日志里，在网页的「设置」→「团队」里查看。端口已经被别的进程占用时，server 打印 `端口 … 已经被别的进程占用。结束那个进程，或者用环境变量 PORT 换一个端口。` 并退出。
 
 检查是否正常：
 
@@ -228,7 +228,7 @@ runner: 已连接 http://127.0.0.1:3000
 curl http://localhost:3000/api/health     # {"ok":true}
 ```
 
-server 监听本机的全部网络接口（没有只监听 `127.0.0.1` 的选项）。放在反向代理后面时，用防火墙挡住这个端口，只让代理访问。
+server 默认监听本机的全部网络接口。放在反向代理后面时，设环境变量 `HOST=127.0.0.1` 让它只接受本机的连接（这时别的机器上的 runner 也要经代理的地址连进来）；或者用防火墙挡住这个端口，只让代理访问。
 
 ### 2.4 环境变量
 
@@ -238,6 +238,7 @@ server（`minibot server`）读的：
 | --- | --- | --- | --- |
 | `DATABASE_URL` | PostgreSQL 的连接地址（[1.4](#14-写出-database_url)） | 无 | 必须设 |
 | `PORT` | HTTP 端口，网页、接口、两个 WebSocket 入口、webhook 都在这一个端口上 | `3000` | 3000 被占用时 |
+| `HOST` | 监听哪个地址。放在同一台机器的反向代理后面时设成 `127.0.0.1` | 不设，监听全部网络接口 | 一般不设 |
 | `MINIBOT_URL` | server 对外的地址，例如 `https://bot.example.com`。加机器的命令、Bot 给出的 webhook 链接都用它拼。必须以 `http://` 或 `https://` 开头，结尾的 `/` 会被去掉 | 不设，按请求推断（见下） | 浏览器访问 server 用的地址，和其他机器、外部系统访问它用的地址不一样时 |
 | `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
 | `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后所有 runner 都要用这个值 | 不设，用数据库里的（第一次启动时随机生成） | 一般不设 |
@@ -317,7 +318,7 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 
 ### 4.1 加入密钥
 
-runner 连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看，server 启动时的第一行日志里也有。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。
+runner 连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看（不会出现在 server 的日志里）。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。
 
 那个弹窗里的两条命令（`minibot-runner …` 和 `npm i -g @linghe/minibot` 之后 `minibot runner …`）都要等发布之后才能原样使用。现在按下面两种方式之一运行，参数是一样的。
 
@@ -443,13 +444,12 @@ node /opt/minibot/apps/cli/dist/cli.mjs server --install-service
 
 （`/opt/minibot` 换成你的仓库目录。全局装了 `minibot` 命令的，用 `minibot server --install-service`。）
 
-写进环境变量文件的只有 `DATABASE_URL`、`PORT`、`MINIBOT_HOME`、`MINIBOT_JOIN_KEY` 四个（当前环境里有值的才写）。缺 `DATABASE_URL` 时安装失败，提示 `缺少 DATABASE_URL。sudo 默认不带环境变量，请写在 sudo 后面：…`。
+写进环境变量文件的是 `DATABASE_URL`、`PORT`、`HOST`、`MINIBOT_HOME`、`MINIBOT_JOIN_KEY`、`MINIBOT_URL` 这六个（当前环境里有值的才写）。要让 `MINIBOT_URL` 被带进去，安装时它得在环境里：用 sudo 时和 `DATABASE_URL` 一样写在 sudo 后面。缺 `DATABASE_URL` 时安装失败，提示 `缺少 DATABASE_URL。sudo 默认不带环境变量，请写在 sudo 后面：…`。
 
-**`MINIBOT_URL` 和模型的 API key 不会自动写进去**，要用的话手动加，然后重启：
+**模型的 API key 不会自动写进去**，要用环境变量接入模型的话手动加，然后重启（安装时没带上 `MINIBOT_URL` 的也可以这样补）：
 
 ```sh
-sudo sh -c 'echo "MINIBOT_URL=https://bot.example.com" >> /etc/minibot/minibot-server.env'
-sudoedit /etc/minibot/minibot-server.env      # 或者直接编辑，加 OPENCODE_API_KEY=… 之类
+sudoedit /etc/minibot/minibot-server.env      # 加 OPENCODE_API_KEY=… 或 MINIBOT_URL=https://bot.example.com 之类
 sudo systemctl restart minibot-server
 ```
 
@@ -568,7 +568,7 @@ server 只提供 HTTP。放到公网时必须在前面加一个做 HTTPS 的反�
 | 路径 | 是什么 | 代理要做的 |
 | --- | --- | --- |
 | `/ws` | 网页的 WebSocket（用登录的 cookie 鉴权）。server 每 30 秒发一次 ping | 转发 WebSocket 升级 |
-| `/ws/runner` | runner 的 WebSocket，长时间连着。**server 不给它发 ping**，空闲时可能几分钟没有数据 | 转发 WebSocket 升级，读超时设长（如 1 天），否则空闲的 runner 会被代理断开、不停重连 |
+| `/ws/runner` | runner 的 WebSocket，长时间连着。server 每 30 秒发一次 ping，所以连接不会长时间没有数据 | 转发 WebSocket 升级；读超时要大于 30 秒（Nginx 默认 60 秒够用，示例里设得更长是为了保险） |
 | `/api/stream` | runner 的模型请求，`POST`，响应是长时间的流式响应（`text/event-stream`），请求体是整段对话上下文，可能有几 MB | 不缓冲响应，不过早超时，放宽请求体大小限制 |
 | `/hook/<随机串>` | webhook，`GET` 或 `POST`，正文最多 256 KB | 普通转发 |
 | 其余 | 网页和 `/api/*` | 普通转发 |
@@ -651,7 +651,7 @@ server 不在标准端口（443）上对外时，把两处 `$host` 换成 `$http
 
 证书可以用 certbot 申请：`sudo certbot --nginx -d bot.example.com`。
 
-最后，用防火墙挡住 server 自己的端口（如 3000），只让代理从本机访问，例如 `sudo ufw deny 3000/tcp`。
+最后，让 server 只接受代理从本机来的连接：给 server 设 `HOST=127.0.0.1`（见 [2 节的环境变量表](#2-安装和启动-server)），或者用防火墙挡住它自己的端口，例如 `sudo ufw deny 3000/tcp`。
 
 ## 7. webhook
 

@@ -47,6 +47,7 @@
 | 2026-12-15 | server 实现消息和任务：成员发消息唤醒 Bot、解析 @、插话、离线和没有模型时的提示、下发任务、回复流式推给网页并落库、停止、失联、server 重启后的收拾（`runs.ts`、`prompt.ts`、`api/messages.ts`）。用真实模型经 HTTP 接口和 `/ws` 走通了 Bot 的对话、追问、插话、停止、群聊里 @ 两个 Bot 并互相读到对方的回复、离线提示、重启。删掉 M0 临时的开发接口 `/dev/*` |
 | 2026-12-15 | server 实现例行任务（`routines.ts`、`api/routines.ts`）：`routine` 工具的四个动作、定时（croner）、webhook 入口 `/hook/:token`、三种触发走同一段代码、每次触发用新会话并带上一次的结果、四个接口。用真实模型走通了：Bot 自己建每分钟的例行任务并连续触发、webhook 被 curl 调用、改名后定时和 webhook 都还在、群聊里叫上另一个 Bot、机器离线时触发、重启 server 后定时接着走。网页联调时发现的一批问题也修了（Bot 名称校验、provider 列表筛选等）。runner 被结束时先停掉执行中的任务 |
 | 2026-12-15 | 网页接上对话、群聊和例行任务页：消息分页、发送和停止，`/ws` 的消息、流式增量和任务状态改进缓存（增量按帧合并）；Bot 页的例行任务可以启用停用、删除、立即触发并跳到目标对话。对话和群聊在浏览器里用真实模型走通 |
+| 2026-12-15 | 新增 `README.md`、`docs/deploy.md`（照着它从一个全新克隆走通过）和 `apps/cli/README.md`。写文档时查出并修掉的问题：`--install-service` 不带 `MINIBOT_URL`；`/ws/runner` 没有心跳，经反向代理时空闲的 runner 会被反复断开；加入密钥出现在 server 的启动日志和主机 runner 的进程参数里；server 不能只监听本机（新环境变量 `HOST`）；端口被占用时没有明确的提示；命令行的用法提示不全。另外修了读模型接入状态时偶尔读到旧状态的问题（pi 的后台刷新会顶掉我们的刷新） |
 
 ## 1. 定位与目标
 
@@ -98,11 +99,11 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`） | P0 |
+| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g @linghe/minibot && DATABASE_URL=postgres://… minibot server`；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`）。环境变量 `HOST` 可以让 server 只监听一个地址（放在反向代理后面时设成 `127.0.0.1`）。**现状：npm 包还没有发布**（`apps/cli/package.json` 仍是 `private`），现在只能从源码构建后运行，步骤见 `docs/deploy.md` | P0 |
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env` | P0 |
+| D-5 | 加机器：下载对应平台的 runner 可执行文件 `minibot-runner`（单个文件，机器上不用装 Node），执行 `minibot-runner --server URL --key 加入密钥 --install-service`。加入密钥全团队共用一把，在 Web 上查看。已经装了 Node 的机器也可以用 `npm i -g @linghe/minibot && minibot runner …`，两种方式跑的是同一份代码。加入密钥也可以用环境变量 `MINIBOT_JOIN_KEY` 给，不出现在命令行里。`--install-service` 装成 systemd 的系统级服务，要 root 权限；服务以执行 `sudo` 的那个用户运行（`--service-user` 可以改），环境变量写在只有 root 能读的 `/etc/minibot/<服务名>.env`。**现状：runner 的可执行文件还没有提供下载**，要自己用 `pnpm build:runner` 编译；网页上「加一台机器」弹窗里的两条命令要等发布之后才能原样使用 | P0 |
 | D-6 | 运行要求：server 需要 Node 22.19+；runner 可执行文件自带运行时，不需要 Node，v1 提供 Linux x64 和 arm64 两个版本，支持注册为 systemd 服务 | P0 |
 | D-7 | runner 的 macOS、Windows 可执行文件和服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -239,6 +240,8 @@ pnpm-workspace.yaml
 tsconfig.base.json
 .oxlintrc.json  .oxfmtrc.json
 .agents/skills/           给 AI 的技能：minibot-icons（图标的绘制规范）
+README.md                 仓库首页：是什么、安全取舍、快速开始、架构、当前状态
+docs/deploy.md            部署文档：数据库、安装、环境变量、加机器、系统服务、反向代理、webhook、升级和备份
 apps/
   cli/                    发布的包 @linghe/minibot（命令 minibot）
     src/cli.ts            入口：server | runner | auth（auth 直接转给 pi 的 `auth` 命令）
@@ -263,7 +266,6 @@ apps/
       llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
       runs.ts             消息和任务：存消息、找出要唤醒的 Bot、插话还是新任务、下发、回复落库与流式推送、失联、重启后的收拾
       prompt.ts           唤醒 Bot 时用到的文字：解析 @、拼提示词、插话的写法、机器离线和没有模型时替 Bot 说的话
-      runs.ts             解析 @、创建任务、派发
       routines.ts         例行任务：routine 工具的处理函数、定时（croner）、webhook、触发和交接、上次结果
     drizzle.config.ts     只用来生成迁移 SQL
     drizzle/              生成的迁移 SQL，随包发布
@@ -452,7 +454,7 @@ running → succeeded | failed | cancelled
 
 ## 9. 待决问题
 
-1. 目标机器具体是哪些？runner 现在是不依赖 Node 的单个可执行文件，空闲时实测约 15 MB 内存，但它仍然需要完整的操作系统来执行命令和读写文件，所以单片机（ESP32、STM32 这一类）跑不了，树莓派这类能跑 Linux 的小板子可以。要支持单片机就得换一种做法（见下），需要先确定目标设备。Windows 机器多的话，Windows 的可执行文件、服务注册和 PowerShell 工具也要提到 P0。
+1. 目标机器具体是哪些？runner 现在是不依赖 Node 的单个可执行文件，空闲时实测约 28 MB 内存，但它仍然需要完整的操作系统来执行命令和读写文件，所以单片机（ESP32、STM32 这一类）跑不了，树莓派这类能跑 Linux 的小板子可以。要支持单片机就得换一种做法（见下），需要先确定目标设备。Windows 机器多的话，Windows 的可执行文件、服务注册和 PowerShell 工具也要提到 P0。
    - 不改设计：Bot 住在旁边一台普通机器上，通过串口或网络去管单片机。
    - 改设计：设备上只放一个很小的原生代理，负责执行命令；模型循环放在 server 或别的机器上。
 2. 例行任务在 Bot 页里允许成员停用、删除、立即触发（当前设计），还是连这些也只能通过 Bot？

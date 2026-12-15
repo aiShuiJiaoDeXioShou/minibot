@@ -1,6 +1,6 @@
 # minibot
 
-微小企业的机器运维 Bot 平台。需求见 [docs/prd/v1-prd.md](docs/prd/v1-prd.md)（仓库结构在 6.1 节），界面规范见 [DESIGN.md](DESIGN.md)。
+微小企业的机器运维 Bot 平台。需求见 [docs/prd/v1-prd.md](docs/prd/v1-prd.md)（仓库结构在 6.1 节），界面规范见 [DESIGN.md](DESIGN.md)，怎么安装和部署见 [docs/deploy.md](docs/deploy.md)。
 
 改 `apps/web` 之前先读 [apps/web/AGENTS.md](apps/web/AGENTS.md)。
 
@@ -78,7 +78,7 @@
 - **新建的包缺 `version` 字段。** workspace 里的每个包都要有 `version`，否则 `pnpm pack` 失败。
 - **验证时起的进程没有结束，或者动了别人的进程。** 不要用 `pnpm dev:*` 做验证，它带 `--watch`，不会退出。直接跑 `PORT=3917 node apps/cli/src/cli.ts server &`，记下 PID，验证完按 PID 结束。不占用 3000 端口，不用 `pkill -f` 按名字结束进程。要看网页时，Vite 用 `MINIBOT_SERVER=http://localhost:3917` 指向验证用的 server；验证用的数据库单独建一个，不用开发库。
 - **整篇重写文档。** PRD 和 DESIGN.md 会被多个会话同时修改：改之前重新读一遍，只替换要改的那几处。
-- **代码变了，文档没跟上。** 仓库结构、依赖、命令有变化时，同步改 PRD 6.1 节，并在 PRD 的变更记录里加一行。
+- **代码变了，文档没跟上。** 仓库结构、依赖、命令有变化时，同步改 PRD 6.1 节，并在 PRD 的变更记录里加一行。环境变量、命令行参数、启动时打印的文字、报错的原文有变化时，同步改 `docs/deploy.md` 和 `README.md`：它们是用户照着做的，里面引用的都是原文。
 
 ## 改这份文件
 

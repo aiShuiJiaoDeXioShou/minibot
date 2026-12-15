@@ -57,7 +57,7 @@ DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot \
   node apps/cli/dist/cli.mjs server
 ```
 
-看到 `server: http://localhost:3000，加入密钥 …` 和 `runner 已连接：主机（…）` 后，用浏览器打开 `http://localhost:3000`：
+看到 `server: http://localhost:3000…` 和 `runner 已连接：主机（…）` 后，用浏览器打开 `http://localhost:3000`：
 
 1. 创建第一个账号（名字、邮箱、至少 8 位的密码）。
 2. 接入一个模型：选一个 provider，填 API key 或者用账号登录。
