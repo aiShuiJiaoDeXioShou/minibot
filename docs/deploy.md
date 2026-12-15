@@ -5,7 +5,7 @@
 ## 先看现状
 
 - **npm 包还没有发布**：`npm i -g @linghe28322/minibot` 现在装不到。现在能用的方式是从源码构建（[第 2 节](#2-安装和启动-server)），本文的主线都按这种方式写。标着「发布之后」的步骤现在还不能用。
-- **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-用可执行文件不用装-node)）。
+- **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
 - **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
@@ -361,7 +361,7 @@ minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
 
 ### 4.3 方式二：可执行文件（机器上不用装 Node）
 
-现在要自己编译。在装了 Bun 的开发机上，从源码目录执行：
+可以直接下载发布好的文件（见本节末尾的命令），也可以自己编译。自己编译：在装了 Bun 的开发机上，从源码目录执行：
 
 ```sh
 pnpm build:runner                # 编译全部平台
