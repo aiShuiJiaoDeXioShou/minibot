@@ -1,19 +1,32 @@
 /**
- * 对话的接口（PRD C-1）：`GET /chats` 列出每个 Bot 自己的对话和全部群聊，`POST /chats` 建一个群聊。
- * Bot 自己的对话不在这里建，随 Bot 新建和删除（`bots.ts`）。取消息、发消息的接口在 `messages.ts`。
+ * 对话的接口（PRD C-1）：`GET /chats` 列出每个 Bot 自己的对话和全部群聊，`POST /chats` 建一个群聊，
+ * `GET /chats/:id/impact` 和 `DELETE /chats/:id` 是删除群聊前的确认和删除。
+ * Bot 自己的对话不在这里建，也不能在这里删，随 Bot 新建和删除（`bots.ts`）。取消息、发消息的接口在 `messages.ts`。
  *
  * 群聊的名称 1～40 个字符，可以重名：群聊用 id 区分，没有哪里按名称找它。
  */
-import type { Chat, CreateChatBody } from "@minibot/protocol/api";
-import { asc, eq, max } from "drizzle-orm";
+import type { Chat, ChatImpact, CreateChatBody, Ok } from "@minibot/protocol/api";
+import { and, asc, count, eq, max } from "drizzle-orm";
 import { Hono } from "hono";
-import { channels, messages } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, currentMember, jsonBody, text } from "./http.ts";
+import type { Db } from "../db.ts";
+import { channels, messages, routines as routinesTable, runs as runsTable } from "../schema.ts";
+import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
 
 const NAME_MAX = 40;
 
-/** 对话的两个接口，挂在 `/api` 下。 */
-export function chatsApi({ db, events }: ApiDeps) {
+// 找一个群聊：不存在时 404，是 Bot 自己的对话时 409。
+async function groupChat(db: Db, id: string): Promise<void> {
+  const [chat] = await db
+    .select({ botId: channels.botId })
+    .from(channels)
+    .where(eq(channels.id, id));
+  if (!chat) throw new HttpError(404, "没有这个群聊");
+  if (chat.botId !== null)
+    throw new HttpError(409, "Bot 自己的对话不能删除，它跟着 Bot 走。要删掉它，就删除这个 Bot");
+}
+
+/** 对话的四个接口，挂在 `/api` 下。 */
+export function chatsApi({ db, events, hub, runs, routines }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.get("/chats", async (c) => {
@@ -48,6 +61,42 @@ export function chatsApi({ db, events }: ApiDeps) {
       .returning({ id: channels.id });
     events.publish({ type: "changed", resource: "chats" });
     return c.json({ id: row!.id, kind: "group", name: body.name } satisfies Chat);
+  });
+
+  api.get("/chats/:id/impact", async (c) => {
+    const id = c.req.param("id");
+    await groupChat(db, id);
+    const [counted] = await db
+      .select({ n: count() })
+      .from(messages)
+      .where(eq(messages.channelId, id));
+    const targeted = await db
+      .select({ id: routinesTable.id, name: routinesTable.name, botId: routinesTable.botId })
+      .from(routinesTable)
+      .where(eq(routinesTable.channelId, id))
+      .orderBy(asc(routinesTable.createdAt), asc(routinesTable.id));
+    return c.json({ messages: counted?.n ?? 0, routines: targeted } satisfies ChatImpact);
+  });
+
+  // 先停掉在这里执行的任务并等它们写完库（和删除 Bot 一样），再删例行任务和群聊。
+  // 例行任务经 `routines.remove` 删：外键的级联也会删掉它们，但那样定时器还排着，要等到点才发现。
+  api.delete("/chats/:id", async (c) => {
+    const id = c.req.param("id");
+    await groupChat(db, id);
+    const running = await db
+      .select({ id: runsTable.id })
+      .from(runsTable)
+      .where(and(eq(runsTable.channelId, id), eq(runsTable.status, "running")));
+    hub.stopJobs(running.map((run) => run.id));
+    await runs.settled();
+    const targeted = await db
+      .select({ id: routinesTable.id })
+      .from(routinesTable)
+      .where(eq(routinesTable.channelId, id));
+    for (const routine of targeted) await routines.remove(routine.id);
+    await db.delete(channels).where(eq(channels.id, id));
+    events.publish({ type: "changed", resource: "chats" });
+    return c.json({ ok: true } satisfies Ok);
   });
 
   return api;

@@ -23,6 +23,7 @@ import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
 import { messagesApi } from "./messages.ts";
+import { passwordApi } from "./password.ts";
 import { memoryApi } from "./memory.ts";
 import { providersApi } from "./providers.ts";
 import { hooksApi, routinesApi } from "./routines.ts";
@@ -38,6 +39,8 @@ const PUBLIC: [method: string, path: RegExp][] = [
   ["POST", /^\/api\/(setup|login|logout)$/],
   ["GET", /^\/api\/invites\/[^/]+$/],
   ["POST", /^\/api\/invites\/[^/]+\/accept$/],
+  ["GET", /^\/api\/resets\/[^/]+$/],
+  ["POST", /^\/api\/resets\/[^/]+\/accept$/],
 ];
 
 /**
@@ -75,6 +78,7 @@ export function createApi(deps: ApiDeps) {
     sessionApi,
     invitesApi,
     membersApi,
+    passwordApi,
     machinesApi,
     botsApi,
     chatsApi,

@@ -24,6 +24,7 @@ import type { ApiDeps } from "./api/http.ts";
 import { type Database, type Db, openDatabase } from "./db.ts";
 import { createEvents } from "./events.ts";
 import { createHub, type Hub } from "./hub.ts";
+import { createJoinKey } from "./join-key.ts";
 import { createModels, type Models } from "./llm.ts";
 import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
@@ -156,7 +157,8 @@ export function loginableProvider(options: {
  * 例行任务的 `routine` 调用经 hub 交给 `routines.handle`，和 `main.ts` 一样；`routines.start` 不会自动调用。
  * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份，
  *   换 `serverUrl` 时 `routines` 用的也是它。`clock` 是例行任务用的时钟，不写就是系统时钟
- * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`；
+ * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`（换了 `joinKey` 时 hub 也用换过的；
+ *   更换加入密钥会改数据库里的那一行，但这里起始的值不从数据库读）；
  *   Bot 拿到的 webhook 链接在没有网页请求过时是 `http://localhost:3000`
  */
 export async function testDeps(
@@ -164,9 +166,10 @@ export async function testDeps(
   { clock, ...over }: Partial<ApiDeps> & { clock?: Clock } = {},
 ): Promise<ApiDeps> {
   await loadSettings(db);
+  const joinKey = over.joinKey ?? createJoinKey(db, { stored: TEST_JOIN_KEY });
   const events = createEvents();
   const persist = createPersist(db, events);
-  const hub = createHub(TEST_JOIN_KEY, {
+  const hub = createHub(joinKey.current, {
     onConnect: persist.connected,
     onDisconnect: persist.disconnected,
     onLedger: persist.ledger,
@@ -191,7 +194,7 @@ export async function testDeps(
     persist,
     runs,
     routines,
-    joinKey: TEST_JOIN_KEY,
+    joinKey,
     serverUrl: undefined,
     ...over,
   };

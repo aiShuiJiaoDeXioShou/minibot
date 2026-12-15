@@ -64,6 +64,27 @@ export const invites = pgTable("invites", {
 });
 
 /**
+ * 重置密码的链接（找回密码）。随机串只存 SHA-256；`user_id` 是给谁重置，成员被删时一起删。
+ * `created_by` 是生成它的成员，为空表示是在 server 上用命令 `minibot reset-password` 生成的。
+ * `used_at` 有值表示已经用过；`revoked_at` 有值表示作废了（又给同一个人生成了一条、他自己改了密码、或生成它的成员被移除）。
+ */
+export const passwordResets = pgTable(
+  "password_resets",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    expiresAt: time("expires_at").notNull(),
+    usedAt: time("used_at"),
+    revokedAt: time("revoked_at"),
+  },
+  (t) => [index("password_resets_user_idx").on(t.userId)],
+);
+
+/**
  * 机器。`id` 是 runner 在 `hello` 里报的 `machineId`。`ledger` 是台账副本，`ledger_synced_at` 是它最近一次同步的时间；
  * `last_seen_at` 在连上和断开时更新。
  */
@@ -240,7 +261,7 @@ export const routines = pgTable(
 );
 
 /**
- * 全团队的设置，只有 `id = 1` 这一行，第一次启动时插入。`join_key` 生成后不再变；`default_model` 为空表示还没选；
+ * 全团队的设置，只有 `id = 1` 这一行，第一次启动时插入。`join_key` 第一次启动时生成，成员在网页上更换时换成新的；`default_model` 为空表示还没选；
  * `host_bot_created` 记录「主机」Bot 是否已经自动建过，建过之后即使被删也不再建（PRD D-8）。
  */
 export const settings = pgTable(

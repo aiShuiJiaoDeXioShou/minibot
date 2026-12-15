@@ -8,7 +8,7 @@
  * - 请求体和响应体都是 JSON。时间一律是毫秒时间戳。可选字段没有值时不出现在 JSON 里，不写 `null`；
  *   只有修改类的请求体用 `null` 表示「清空」（如把 Bot 的模型改回默认）。
  * - 出错时状态码不是 2xx，响应体是 `ApiError`，`error` 是一句可以直接显示给用户的中文。常用的状态码：
- *   400 请求体不对；401 没登录；404 没有这个资源；409 和现有数据冲突（重名、机器离线等）；410 邀请已失效。
+ *   400 请求体不对；401 没登录；404 没有这个资源；409 和现有数据冲突（重名、机器离线等）；410 邀请或重置链接已失效。
  * - 登录态是 HttpOnly 的 cookie，网页不用自己带；除 `Api` 里注明「不用登录」的接口外，没登录一律 401。
  * - 列表接口返回全量，不分页；只有对话里的消息分页。
  */
@@ -202,6 +202,10 @@ export type Settings = {
   timezone: string;
   joinKey: string;
   serverUrl: string;
+  /**
+   * 加入密钥来自环境变量 `MINIBOT_JOIN_KEY`（盖过了数据库里的那一把）时为 `true`，这时网页上不能更换；不是时没有这个字段。
+   */
+  joinKeyFromEnv?: true;
 };
 
 // ---- 账号 ----
@@ -233,6 +237,26 @@ export type Invite = { token: string; expiresAt: number };
 /** 一条邀请是否还能用。不能用时 `reason` 是可以直接显示的原因（不存在、已经用过、过期）。 */
 export type InviteStatus = { valid: true; expiresAt: number } | { valid: false; reason: string };
 
+/** `POST /api/password` 的请求体：现在的密码和新密码。新密码的规则和注册时一样，8～200 个字符。 */
+export type ChangePasswordBody = { current: string; password: string };
+
+/**
+ * 新生成的重置链接（找回密码）。链接是 `<网页地址>/reset/<token>`，由网页自己拼。`token` 只在这一次返回，server 不存原文；
+ * 一条只能用一次，到 `expiresAt`（生成后 24 小时）之后失效；给同一个成员再生成一条时，之前没用过的作废。
+ */
+export type PasswordReset = { token: string; expiresAt: number };
+
+/**
+ * 一条重置链接是否还能用。能用时带上是给哪个成员重置的；不能用时 `reason` 是可以直接显示的原因
+ * （不存在、已经用过、过期、被新生成的作废了）。
+ */
+export type ResetStatus =
+  | { valid: true; expiresAt: number; member: Member }
+  | { valid: false; reason: string };
+
+/** `POST /api/resets/:token/accept` 的请求体：新密码，8～200 个字符。 */
+export type ResetPasswordBody = { password: string };
+
 // ---- 机器、Bot ----
 
 /** `PATCH /api/machines/:id` 的请求体。 */
@@ -254,6 +278,15 @@ export type CreateChatBody = { name: string };
  * `limit` 默认 50，最大 200。
  */
 export type MessagesQuery = { before?: string; limit?: number };
+
+/**
+ * `GET /api/chats/:id/impact` 的响应：删除这个群聊会一起删掉什么。`messages` 是里面的消息条数；
+ * `routines` 是把结果发到这个群聊的例行任务（它们属于各自的 Bot，随群聊一起删掉）。
+ */
+export type ChatImpact = {
+  messages: number;
+  routines: { id: string; name: string; botId: string }[];
+};
 
 /** 一页消息，按时间从早到晚排。`hasMore` 为真表示更早的还有。 */
 export type MessagePage = { messages: Message[]; hasMore: boolean };
@@ -348,6 +381,25 @@ export type Api = {
   "GET /api/invites/:token": { response: InviteStatus };
   /** 不用登录。用邀请注册并登录。邀请不能用时 410；邮箱已经注册过时 409，这时邀请还能再用。 */
   "POST /api/invites/:token/accept": { body: AccountBody; response: SignedIn };
+  /**
+   * 改自己的密码。现在的密码不对时 400（原因里写明）。成功后这个成员别的登录会话全部失效（它们的 `/ws` 也断开），
+   * 当前这个保留；别人给他生成的、还没用过的重置链接一并作废。
+   */
+  "POST /api/password": { body: ChangePasswordBody; response: Ok };
+  /**
+   * 移除一个成员（PRD A-2：任何成员都可以）：账号删除，他的登录会话立即失效、`/ws` 断开；他生成的、还没用过的邀请和重置链接作废。
+   * 他在对话里说过的话留着。不能移除自己，409；没有这个成员时 404。成功后发 `changed: members`。
+   */
+  "DELETE /api/members/:id": { response: Ok };
+  /** 给别的成员生成一条重置链接（找回密码）。给自己生成时 409（改自己的密码用 `POST /api/password`）；没有这个成员时 404。 */
+  "POST /api/members/:id/reset": { response: PasswordReset };
+  /** 不用登录。重置页打开时调它；链接不存在、用过、过期、被作废都是 200 加 `valid: false`。 */
+  "GET /api/resets/:token": { response: ResetStatus };
+  /**
+   * 不用登录。用重置链接设新密码并登录。链接不能用时 410。成功后这个成员原有的登录会话全部失效（`/ws` 断开），
+   * 只剩这次新开的。两个请求同时用同一条链接时只有一个成功。
+   */
+  "POST /api/resets/:token/accept": { body: ResetPasswordBody; response: SignedIn };
 
   /** 机器列表，主机排第一，其余按加入的先后排。 */
   "GET /api/machines": { response: Machine[] };
@@ -369,6 +421,13 @@ export type Api = {
   "GET /api/chats": { response: Chat[] };
   /** 建一个群聊。 */
   "POST /api/chats": { body: CreateChatBody; response: Chat };
+  /** 删除群聊会一起删掉什么，确认弹窗用。没有这个对话时 404；是 Bot 自己的对话时 409。 */
+  "GET /api/chats/:id/impact": { response: ChatImpact };
+  /**
+   * 删除一个群聊，连同里面的全部消息和把结果发到这里的例行任务；在这里执行中的任务先停止。任何成员都可以。
+   * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
+   */
+  "DELETE /api/chats/:id": { response: Ok };
   /** 分页取一个对话里的消息。 */
   "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
   /**
@@ -398,6 +457,12 @@ export type Api = {
   "GET /api/settings": { response: Settings };
   /** 改默认模型或默认时区。模型不在可用的模型里、时区不是合法的 IANA 时区名时 400。 */
   "PATCH /api/settings": { body: UpdateSettingsBody; response: Settings };
+  /**
+   * 更换加入密钥：生成一把新的存进数据库，立刻生效，返回新的设置。已经连着的机器不受影响，它们下次重新连接时
+   * 必须用新密钥；主机 runner 下次被 server 拉起时自动用新的。加入密钥来自环境变量 `MINIBOT_JOIN_KEY` 时 409。
+   * 成功后发 `changed: settings`。
+   */
+  "POST /api/settings/join-key": { response: Settings };
 
   /** pi 支持的全部 provider 和各自是否已接入。 */
   "GET /api/providers": { response: Provider[] };

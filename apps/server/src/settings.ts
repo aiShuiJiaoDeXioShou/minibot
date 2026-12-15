@@ -1,10 +1,10 @@
 /**
  * 全团队的设置（`settings` 表里唯一的一行）：加入密钥、团队记忆、默认模型、默认时区。
- * 这一行在第一次启动时插入：加入密钥随机生成，之后不再变；默认时区取 server 这台机器的系统时区。
+ * 这一行在第一次启动时插入：加入密钥随机生成，之后只在成员更换时变（`join-key.ts`）；默认时区取 server 这台机器的系统时区。
  * 时区名的校验（`parseTimezone`）也在这里，设置接口和例行任务共用。
  */
-import { randomBytes } from "node:crypto";
 import type { Db } from "./db.ts";
+import { newJoinKey } from "./join-key.ts";
 import { settings } from "./schema.ts";
 
 /** `settings` 表的那一行。 */
@@ -18,7 +18,7 @@ export async function loadSettings(db: Db): Promise<SettingsRow> {
   await db
     .insert(settings)
     .values({
-      joinKey: randomBytes(16).toString("hex"),
+      joinKey: newJoinKey(),
       defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
     .onConflictDoNothing();

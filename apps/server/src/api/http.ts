@@ -19,6 +19,7 @@ import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
 import type { Db } from "../db.ts";
 import type { Events } from "../events.ts";
 import type { Hub } from "../hub.ts";
+import type { JoinKey } from "../join-key.ts";
 import { type Models, modelProblem } from "../llm.ts";
 import type { Persist } from "../persist.ts";
 import type { Routines } from "../routines.ts";
@@ -40,8 +41,8 @@ export type ApiDeps = {
   runs: Runs;
   /** 例行任务：给接口用的列出、启用停用、删除、触发，webhook 的入口，团队默认时区改了之后重排定时。 */
   routines: Routines;
-  /** 实际生效的加入密钥：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，这里是环境变量的值。 */
-  joinKey: string;
+  /** 实际生效的加入密钥和更换它：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，生效的是环境变量的值，不能更换。 */
+  joinKey: JoinKey;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
   serverUrl: string | undefined;
 };

@@ -151,9 +151,11 @@ export type Hub = ReturnType<typeof createHub>;
 
 /**
  * 创建 hub。
- * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝
+ * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝。传函数时每收到一个 `hello` 调用一次，
+ *   所以更换加入密钥后新的连接立刻按新的校验；已经连着的不受影响
  */
-export function createHub(joinKey: string, options: HubOptions = {}) {
+export function createHub(joinKey: string | (() => string), options: HubOptions = {}) {
+  const currentKey = typeof joinKey === "function" ? joinKey : () => joinKey;
   const { onRoutine } = options;
   const listeners: HubListener[] = [options];
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
@@ -256,7 +258,7 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
         REJECT_CODE,
         `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}`,
       );
-    if (hello.key !== joinKey) return ws.close(REJECT_CODE, "加入密钥不对");
+    if (hello.key !== currentKey()) return ws.close(REJECT_CODE, "加入密钥不对");
     // 先登记新连接再关旧的：旧连接的 close 回调看到自己已经被接替，就不会当成这台机器断开了。
     const previous = runners.get(hello.machineId);
     runners.set(hello.machineId, { ws, hello });
@@ -373,6 +375,20 @@ export function createHub(joinKey: string, options: HubOptions = {}) {
     stopBot(botId: string): void {
       for (const job of jobs.values()) {
         if (job.botId !== botId) continue;
+        const runner = runners.get(job.machineId);
+        if (runner) send(runner.ws, { type: "abort", jobId: job.id });
+        finish(job, "cancelled");
+      }
+    },
+
+    /**
+     * 停掉指定的几个任务，删除群聊之前调用。和 `stopBot` 一样：机器在线的发 `abort`，任务立即标成已停止、收回令牌，
+     * 不等 runner 的 `done`。已经结束或不认识的 id 跳过。
+     */
+    stopJobs(jobIds: readonly string[]): void {
+      for (const id of jobIds) {
+        const job = jobs.get(id);
+        if (!job) continue;
         const runner = runners.get(job.machineId);
         if (runner) send(runner.ws, { type: "abort", jobId: job.id });
         finish(job, "cancelled");

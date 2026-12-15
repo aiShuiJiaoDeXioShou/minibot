@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { channels, messages, settings, users } from "../schema.ts";
+import { createJoinKey } from "../join-key.ts";
 import { parseTimezone } from "../settings.ts";
 import {
   connectRunner,
@@ -164,7 +165,11 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
 
     // 设了 MINIBOT_URL、环境变量盖过了加入密钥时，返回的是实际生效的值。
     const configured = testClient(
-      createApi({ ...deps, serverUrl: "https://bot.example.com", joinKey: "from-env" }),
+      createApi({
+        ...deps,
+        serverUrl: "https://bot.example.com",
+        joinKey: createJoinKey(t.db, { stored: TEST_JOIN_KEY, env: "from-env" }),
+      }),
     );
     await configured.post("/api/login", boss);
     const fixed = (await configured.get<Settings>("/api/settings")).body;

@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { AccountBody, Member } from "@minibot/protocol/api";
-import { eq, lt } from "drizzle-orm";
+import { and, eq, lt, ne } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { sessions, users } from "./schema.ts";
 
@@ -52,8 +52,8 @@ export const newToken = (): string => randomBytes(32).toString("base64url");
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 
-// 邮箱统一成去掉首尾空白的小写，存和查都用它，这样登录时不区分大小写。
-const normalizeEmail = (email: string): string => email.trim().toLowerCase();
+/** 邮箱统一成去掉首尾空白的小写，存和查都用它，这样登录时不区分大小写。 */
+export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
 /**
  * 建一个账号。
@@ -155,4 +155,18 @@ export async function findSession(
 export async function deleteSession(db: Db, cookieHeader: string | undefined): Promise<void> {
   const token = tokenFrom(cookieHeader);
   if (token) await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
+}
+
+/**
+ * 让一个成员的登录会话全部失效（改密码、重置密码、被移除时）。只删数据库里的行，已经连着的 `/ws` 要调用方
+ * 用返回的标识逐个 `events.closeSession`。
+ * @param keep 留下的那一个会话的标识（`Session.id`），改自己的密码时是当前这个；不传就全部删掉
+ * @returns 被删掉的会话的标识
+ */
+export async function endSessions(db: Db, userId: string, keep?: string): Promise<string[]> {
+  const rows = await db
+    .delete(sessions)
+    .where(and(eq(sessions.userId, userId), keep ? ne(sessions.tokenHash, keep) : undefined))
+    .returning({ id: sessions.tokenHash });
+  return rows.map((row) => row.id);
 }

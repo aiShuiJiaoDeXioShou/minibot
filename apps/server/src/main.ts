@@ -22,6 +22,7 @@ import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { createEvents } from "./events.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
+import { createJoinKey } from "./join-key.ts";
 import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
 import { createPersist } from "./persist.ts";
 import { createRoutines } from "./routines.ts";
@@ -49,16 +50,16 @@ const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknow
   console.error(error instanceof DatabaseSetupError ? error.message : error);
   process.exit(1);
 });
-// 加入密钥存在数据库里，第一次启动时生成。环境变量可以盖过它（不改数据库里的值），测试和开发时用。
+// 加入密钥存在数据库里，第一次启动时生成，可以在网页上更换。环境变量可以盖过它（不改数据库里的值），这时不能在网页上更换。
 const settings = await loadSettings(db);
-const joinKey = process.env.MINIBOT_JOIN_KEY ?? settings.joinKey;
+const joinKey = createJoinKey(db, { stored: settings.joinKey, env: process.env.MINIBOT_JOIN_KEY });
 const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
 // 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。
 const credentialEnv = await credentialEnvNames(models);
 const events = createEvents();
 const persist = createPersist(db, events);
-const hub = createHub(joinKey, {
+const hub = createHub(joinKey.current, {
   onConnect: persist.connected,
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
@@ -132,7 +133,11 @@ function spawnHostRunner() {
     "--host",
   ];
   // 加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
-  const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_JOIN_KEY: joinKey };
+  // 每次拉起时取现在生效的那一把：网页上更换之后，主机 runner 重连被拒绝、退出，再被拉起时就用新的。
+  const env = {
+    ...hostRunnerEnv(process.env, credentialEnv),
+    MINIBOT_JOIN_KEY: joinKey.current(),
+  };
   hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
   hostRunner.on("exit", () => {
     if (!stopping) setTimeout(spawnHostRunner, 1000);

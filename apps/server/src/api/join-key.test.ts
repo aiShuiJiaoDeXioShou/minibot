@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { REJECT_CODE } from "@minibot/protocol";
+import type { ServerEvent, Settings } from "@minibot/protocol/api";
+import { createJoinKey } from "../join-key.ts";
+import { settings } from "../schema.ts";
+import {
+  connectRunner,
+  FakeSocket,
+  skipWithoutDatabase,
+  TEST_JOIN_KEY,
+  testClient,
+  testDeps,
+  useTestDatabase,
+} from "../testing.ts";
+import type { ApiDeps } from "./http.ts";
+import { createApi } from "./index.ts";
+
+const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
+
+describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  let deps: ApiDeps;
+  let web: ReturnType<typeof testClient>;
+  const events: ServerEvent[] = [];
+
+  test("没登录 401；更换后新密钥立刻生效、存进数据库，已经连着的机器不受影响，发 changed", async () => {
+    deps = await testDeps(t.db);
+    web = testClient(createApi(deps));
+    const anonymous = await web.post("/api/settings/join-key");
+    assert.deepEqual([anonymous.status, anonymous.body], [401, { error: "请先登录" }]);
+    const host = connectRunner(deps.hub);
+    const second = connectRunner(deps.hub, { machineId: "m2", name: "db-01", host: false });
+    await deps.persist.settled();
+    await web.post("/api/setup", boss);
+    const page = new FakeSocket();
+    deps.events.attach(page.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
+    page.send = (text) => void events.push(JSON.parse(text));
+
+    const res = await web.post<Settings>("/api/settings/join-key");
+    assert.equal(res.status, 200);
+    const key = res.body.joinKey;
+    assert.match(key, /^[0-9a-f]{32}$/);
+    assert.notEqual(key, TEST_JOIN_KEY);
+    assert.equal(res.body.joinKeyFromEnv, undefined);
+    assert.deepEqual(events, [{ type: "changed", resource: "settings" }]);
+    assert.equal((await web.get<Settings>("/api/settings")).body.joinKey, key);
+    const [row] = await t.db.select().from(settings);
+    assert.equal(row!.joinKey, key);
+
+    // 已经连着的两台不受影响。
+    assert.equal(host.closed, undefined);
+    assert.equal(second.closed, undefined);
+    assert.ok(deps.hub.isOnline("m2"));
+
+    // 用旧密钥重新连接被拒绝（runner 收到 REJECT_CODE 后退出，不重连）；用新密钥可以。
+    const stale = connectRunner(deps.hub, { machineId: "m3", name: "web-01", host: false });
+    assert.deepEqual(stale.closed, { code: REJECT_CODE, reason: "加入密钥不对" });
+    assert.ok(!deps.hub.isOnline("m3"));
+    const fresh = connectRunner(deps.hub, { machineId: "m3", name: "web-01", host: false, key });
+    assert.equal(fresh.closed, undefined);
+    assert.equal(fresh.sent[0]?.type, "welcome");
+    assert.ok(deps.hub.isOnline("m3"));
+
+    // 再换一次，上一把也不能用了。
+    const again = (await web.post<Settings>("/api/settings/join-key")).body.joinKey;
+    assert.notEqual(again, key);
+    const old = connectRunner(deps.hub, { machineId: "m4", name: "x", host: false, key });
+    assert.equal(old.closed?.code, REJECT_CODE);
+  });
+
+  test("加入密钥来自环境变量时不能更换（409），设置里带 joinKeyFromEnv", async () => {
+    const [before] = await t.db.select().from(settings);
+    const fixed = createJoinKey(t.db, { stored: before!.joinKey, env: "from-env" });
+    const envDeps = await testDeps(t.db, { joinKey: fixed });
+    const client = testClient(createApi(envDeps));
+    await client.post("/api/login", boss);
+    const current = await client.get<Settings>("/api/settings");
+    assert.deepEqual([current.body.joinKey, current.body.joinKeyFromEnv], ["from-env", true]);
+    const res = await client.post("/api/settings/join-key");
+    assert.equal(res.status, 409);
+    assert.match((res.body as { error: string }).error, /MINIBOT_JOIN_KEY/);
+    const [after] = await t.db.select().from(settings);
+    assert.equal(after!.joinKey, before!.joinKey);
+    await assert.rejects(fixed.rotate(), /MINIBOT_JOIN_KEY/);
+    // hub 也按环境变量的那一把校验。
+    assert.equal(connectRunner(envDeps.hub, { key: "from-env" }).closed, undefined);
+    assert.equal(
+      connectRunner(envDeps.hub, { machineId: "m9", key: before!.joinKey }).closed?.code,
+      REJECT_CODE,
+    );
+  });
+
+  test("同时更换几次，最后生效的就是数据库里的那一把", async () => {
+    const results = await Promise.all([1, 2, 3].map(() => deps.joinKey.rotate()));
+    const [row] = await t.db.select().from(settings);
+    assert.equal(deps.joinKey.current(), row!.joinKey);
+    assert.equal(results.at(-1), row!.joinKey);
+  });
+});
