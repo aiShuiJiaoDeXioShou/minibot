@@ -3,10 +3,15 @@
  * 在这里发消息要 @ 一个或几个 Bot 才会有 Bot 来做；Bot 正在这个群聊里执行时再 @ 它，等于插话（PRD C-4）。
  */
 import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { ChatPane } from "@/components/chat/chat-pane.tsx";
+import { ChatPane, type OlderMessages } from "@/components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "@/components/chat/composer.tsx";
-import { Conversation, type ConversationDirectory } from "@/components/chat/conversation.tsx";
+import {
+  Conversation,
+  type ConversationDirectory,
+  lastOwnId,
+} from "@/components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
+import { useAction } from "@/lib/use-action.ts";
 
 type GroupChat = Extract<Chat, { kind: "group" }>;
 
@@ -51,13 +56,15 @@ export function GroupChatHeader({
 }
 
 /**
- * @param props.messages 这个群聊的全部消息，按时间从早到晚
- * @param props.onSend 发一条消息；里面 @ 到的 Bot 由调用方唤醒
- * @param props.onStop 停止一次任务
+ * @param props.messages 已经取到的消息，按时间从早到晚。顶栏的 Bot 头像从这些消息里算，只取了最新一页时可能不全
+ * @param props.older 还有更早的消息时怎么取；不给时不分页
+ * @param props.onSend 发一条消息；里面 @ 到的 Bot 由调用方唤醒。返回 Promise 时等它的结果，失败的原因显示在输入框上面
+ * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
  */
 export function GroupChatView({
   chat,
   messages,
+  older,
   dir,
   now,
   candidates,
@@ -66,12 +73,14 @@ export function GroupChatView({
 }: {
   chat: GroupChat;
   messages: readonly Message[];
+  older?: OlderMessages;
   dir: ConversationDirectory;
   now: number;
   candidates: readonly MentionCandidate[];
-  onSend: (text: string) => void;
-  onStop: (runId: string) => void;
+  onSend: (text: string) => Promise<unknown> | void;
+  onStop: (runId: string) => Promise<unknown> | void;
 }) {
+  const send = useAction(onSend);
   const botIds = [
     ...new Set(
       messages.flatMap((m) =>
@@ -90,8 +99,17 @@ export function GroupChatView({
         }))}
       />
       <ChatPane
+        older={older}
+        firstId={messages[0]?.id}
+        ownId={lastOwnId(messages, dir.meId)}
         footer={
-          <Composer placeholder="@ 一个 Bot 让它来做" candidates={candidates} onSend={onSend} />
+          <Composer
+            placeholder="@ 一个 Bot 让它来做"
+            candidates={candidates}
+            pending={send.pending}
+            error={send.error}
+            onSend={send.run}
+          />
         }
       >
         {messages.length === 0 ? (

@@ -1,6 +1,7 @@
 /**
  * 对话底部的输入框（DESIGN.md「输入框」一条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 弹出 Bot 列表。
  * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `lib/mention.ts`。
+ * 发送成功后才清空；失败时原因显示在输入框上面，写的内容留着，可以直接再发。
  */
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
@@ -13,18 +14,24 @@ import { cn } from "@/lib/utils.ts";
 export type MentionCandidate = { name: string; botId: string; detail: string; online: boolean };
 
 /**
- * 输入框。发送后清空。
+ * 输入框。
  * @param props.candidates 可以 @ 的对象；不给时输入 `@` 不弹列表（Bot 自己的对话里不用 @）
- * @param props.onSend 发送的文字，已去掉首尾空白，不会是空串
+ * @param props.onSend 发送的文字，已去掉首尾空白，不会是空串。返回 Promise 时等它的结果：`false` 表示没发出去，不清空
+ * @param props.pending 正在发送，这时不能再发
+ * @param props.error 上一次没发出去的原因
  */
 export function Composer({
   placeholder,
   candidates = [],
+  pending = false,
+  error,
   onSend,
 }: {
   placeholder: string;
   candidates?: readonly MentionCandidate[];
-  onSend: (text: string) => void;
+  pending?: boolean;
+  error?: string;
+  onSend: (text: string) => Promise<boolean> | void;
 }) {
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
@@ -51,11 +58,12 @@ export function Composer({
     // 受控的 textarea 要等 React 写入新值后再移动光标。
     requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
   };
-  const send = () => {
+  const send = async () => {
     const text = value.trim();
-    if (!text) return;
-    onSend(text);
-    setValue("");
+    if (!text || pending) return;
+    if ((await onSend(text)) === false) return;
+    // 发送期间又改了内容的，留着改过的。
+    setValue((typed) => (typed.trim() === text ? "" : typed));
     setCaret(0);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -71,12 +79,17 @@ export function Composer({
       setDismissedAt(mention!.start);
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      send();
+      void send();
     }
   };
 
   return (
     <div className="relative">
+      {error && !open && (
+        <p role="alert" className="px-5 pb-2 text-label-sm text-destructive">
+          没发出去：{error}
+        </p>
+      )}
       {open && (
         <ul
           id={listId}
@@ -131,7 +144,12 @@ export function Composer({
           onKeyDown={onKeyDown}
           className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-body-lg outline-none placeholder:text-faint-foreground"
         />
-        <Button size="icon" aria-label="发送" disabled={!value.trim()} onClick={send}>
+        <Button
+          size="icon"
+          aria-label="发送"
+          disabled={!value.trim() || pending}
+          onClick={() => void send()}
+        >
           <Icon name="send" />
         </Button>
       </div>

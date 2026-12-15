@@ -3,25 +3,33 @@
  * 在这里发的消息都是给这个 Bot 的，不用 @。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
-import { ChatPane } from "@/components/chat/chat-pane.tsx";
+import { ChatPane, type OlderMessages } from "@/components/chat/chat-pane.tsx";
 import { Composer } from "@/components/chat/composer.tsx";
-import { Conversation, type ConversationDirectory } from "@/components/chat/conversation.tsx";
+import {
+  Conversation,
+  type ConversationDirectory,
+  lastOwnId,
+} from "@/components/chat/conversation.tsx";
 import { EmptyState } from "@/components/layout.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
+import { useAction } from "@/lib/use-action.ts";
 
 const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
 
 /**
- * @param props.running 这个 Bot 此刻有没有任务在执行，决定输入框的提示
- * @param props.onSend 发一条消息
- * @param props.onStop 停止一次任务
+ * @param props.running 这个 Bot 此刻在这个对话里有没有任务在执行（在别的对话里执行不算），决定输入框的提示
+ * @param props.messages 已经取到的消息，按时间从早到晚
+ * @param props.older 还有更早的消息时怎么取；不给时不分页
+ * @param props.onSend 发一条消息。返回 Promise 时等它的结果，失败的原因显示在输入框上面，写的内容不清空
+ * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
  */
 export function BotChatView({
   bot,
   machine,
   running,
   messages,
+  older,
   dir,
   now,
   onSend,
@@ -31,11 +39,13 @@ export function BotChatView({
   machine: Machine;
   running: boolean;
   messages: readonly Message[];
+  older?: OlderMessages;
   dir: ConversationDirectory;
   now: number;
-  onSend: (text: string) => void;
-  onStop: (runId: string) => void;
+  onSend: (text: string) => Promise<unknown> | void;
+  onStop: (runId: string) => Promise<unknown> | void;
 }) {
+  const send = useAction(onSend);
   const footer = (
     <div className="flex flex-col gap-2">
       {!machine.online && (
@@ -45,12 +55,19 @@ export function BotChatView({
       )}
       <Composer
         placeholder={running ? "再发一条等于插话" : "直接说要它做什么，不用 @"}
-        onSend={onSend}
+        pending={send.pending}
+        error={send.error}
+        onSend={send.run}
       />
     </div>
   );
   return (
-    <ChatPane footer={footer}>
+    <ChatPane
+      footer={footer}
+      older={older}
+      firstId={messages[0]?.id}
+      ownId={lastOwnId(messages, dir.meId)}
+    >
       {messages.length === 0 ? (
         <EmptyState
           botId={bot.id}
@@ -60,7 +77,13 @@ export function BotChatView({
           它住在 {machine.name} 上，能直接在这台机器上执行命令、看日志、改配置。
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {SUGGESTIONS.map((text) => (
-              <Button key={text} variant="outline" size="sm" onClick={() => onSend(text)}>
+              <Button
+                key={text}
+                variant="outline"
+                size="sm"
+                disabled={send.pending}
+                onClick={() => void send.run(text)}
+              >
                 {text}
               </Button>
             ))}

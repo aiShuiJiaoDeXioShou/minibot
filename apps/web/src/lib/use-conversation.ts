@@ -1,0 +1,78 @@
+/**
+ * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字、发送和停止。
+ * 消息缓存由 `/ws` 的事件保持最新（`lib/events.ts`），这里只把它摊平成一串交给 view。
+ */
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import type { OlderMessages } from "@/components/chat/chat-pane.tsx";
+import type { MentionCandidate } from "@/components/chat/composer.tsx";
+import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
+import { errorText } from "@/lib/api.ts";
+import { flattenMessages } from "@/lib/messages.ts";
+import { membersQuery, sessionQuery } from "@/lib/queries/account.ts";
+import { botsQuery } from "@/lib/queries/bots.ts";
+import { messagesQuery, useSendMessage, useStopRun } from "@/lib/queries/chats.ts";
+import { machinesQuery } from "@/lib/queries/machines.ts";
+
+/**
+ * 一个对话要显示的全部东西。
+ * @returns `messages` 是已经取到的消息，从早到晚；`loading`、`error` 是第一页和成员列表的状态，两样都有了才能排对话
+ *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onStop` 是稳定的函数，失败时抛 `ApiFailure`
+ */
+export function useConversation(chatId: string) {
+  const query = useInfiniteQuery(messagesQuery(chatId));
+  const members = useQuery(membersQuery);
+  const bots = useQuery(botsQuery);
+  const machines = useQuery(machinesQuery);
+  const session = useQuery(sessionQuery);
+  const send = useSendMessage(chatId);
+  const stop = useStopRun();
+
+  const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
+  const dir = useMemo<ConversationDirectory>(() => {
+    const online = new Set(machines.data?.filter((m) => m.online).map((m) => m.id));
+    return {
+      meId,
+      bots: new Map(bots.data?.map((b) => [b.id, b])),
+      members: new Map(members.data?.map((m) => [m.id, m])),
+      offline: new Set(bots.data?.filter((b) => !online.has(b.machineId)).map((b) => b.id)),
+    };
+  }, [meId, bots.data, members.data, machines.data]);
+
+  const candidates = useMemo<MentionCandidate[]>(
+    () =>
+      (bots.data ?? []).map((b) => {
+        const machine = machines.data?.find((m) => m.id === b.machineId);
+        return {
+          name: b.name,
+          botId: b.id,
+          detail: machine?.name ?? "",
+          online: Boolean(machine?.online),
+        };
+      }),
+    [bots.data, machines.data],
+  );
+
+  const messages = useMemo(() => flattenMessages(query.data), [query.data]);
+  const older: OlderMessages = {
+    hasMore: query.hasNextPage,
+    loading: query.isFetchingNextPage,
+    error: query.isFetchNextPageError ? errorText(query.error) : undefined,
+    onLoad: () => void query.fetchNextPage({ cancelRefetch: false }),
+  };
+  const failed = [query, members].find((q) => q.isError && !q.data);
+  return {
+    loading: !query.data || !members.data,
+    error: failed ? errorText(failed.error) : undefined,
+    retry: () => {
+      if (query.isError) void query.refetch();
+      if (members.isError) void members.refetch();
+    },
+    messages,
+    older,
+    dir,
+    candidates,
+    onSend: send.mutateAsync,
+    onStop: stop.mutateAsync,
+  };
+}

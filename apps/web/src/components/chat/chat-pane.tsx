@@ -1,28 +1,92 @@
 /**
  * 对话页面的主体：上面是可以滚动的消息，下面是固定的输入框。
- * 新消息出现时，只有用户本来就在底部才自动滚到底（DESIGN.md「Motion」一节），往上翻着看时不打扰。
+ * 新消息出现时，只有用户本来就在底部才自动滚到底（DESIGN.md「Motion」一节），往上翻着看时不打扰；
+ * 例外是自己刚发了一条：这时总是回到底部，看得到自己的话和接下来的回复。
+ * 翻到顶上时取更早的一页；更早的消息加在上面后，保持用户眼前的内容不动。
  */
-import { type ReactNode, type UIEvent, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { EventLine } from "@/components/chat/parts.tsx";
+import { Button } from "@/components/ui/button.tsx";
+
+/** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
+export type OlderMessages = {
+  hasMore: boolean;
+  loading: boolean;
+  error?: string;
+  onLoad: () => void;
+};
+
+/** 离顶部多近时开始取更早的一页，像素。 */
+const LOAD_AT = 240;
 
 /**
  * @param props.footer 输入框以及它上面的提示，固定在底部
+ * @param props.older 有分页时给：翻到顶上时调 `onLoad`
+ * @param props.firstId 当前最早一条消息的 id。它变了说明上面加了更早的消息，这时保持滚动位置
+ * @param props.ownId 当前成员自己最近一条消息的 id。它变了说明自己刚发了一条，这时回到底部
  */
-export function ChatPane({ children, footer }: { children: ReactNode; footer: ReactNode }) {
+export function ChatPane({
+  children,
+  footer,
+  older,
+  firstId,
+  ownId,
+}: {
+  children: ReactNode;
+  footer: ReactNode;
+  older?: OlderMessages;
+  firstId?: string;
+  ownId?: string;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  // 每次渲染后（新消息、流式输出追加文字）把滚动位置和「是否在底部」同步一次。
+  // 上一次渲染后内容底部离可见区域顶部的距离，和那时最早一条消息的 id。
+  const fromBottom = useRef(0);
+  const lastFirstId = useRef(firstId);
+  const lastOwnId = useRef(ownId);
+  // 每次渲染后（新消息、流式输出追加文字、加了更早的消息）把滚动位置和「是否在底部」同步一次。
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (ownId !== lastOwnId.current) atBottom.current = true;
+    lastOwnId.current = ownId;
+    if (atBottom.current) el.scrollTop = el.scrollHeight;
+    else if (firstId !== lastFirstId.current) el.scrollTop = el.scrollHeight - fromBottom.current;
+    lastFirstId.current = firstId;
+    fromBottom.current = el.scrollHeight - el.scrollTop;
   });
-  const onScroll = (e: UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    fromBottom.current = el.scrollHeight - el.scrollTop;
+    if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-content px-4 pt-6 pb-4 md:px-6">{children}</div>
+        <div className="mx-auto max-w-content px-4 pt-6 pb-4 md:px-6">
+          {older?.hasMore && (
+            <div className="flex flex-col items-center gap-2 pb-5">
+              {older.error && <EventLine>更早的消息没取到：{older.error}</EventLine>}
+              {/* 按钮和「正在读取」放在同样高的一行里，换来换去时下面的内容不动。 */}
+              <div className="flex h-8 items-center">
+                {older.loading ? (
+                  <EventLine>正在读取更早的消息</EventLine>
+                ) : (
+                  <Button
+                    variant={older.error ? "outline" : "ghost"}
+                    size="sm"
+                    onClick={older.onLoad}
+                  >
+                    {older.error ? "重试" : "读取更早的消息"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
       <div className="mx-auto w-full max-w-content px-4 pb-4 md:px-6">{footer}</div>
     </div>

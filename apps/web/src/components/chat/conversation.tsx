@@ -5,8 +5,11 @@
  * - 相隔超过 15 分钟时插一行居中的时间；同一次例行任务触发的消息之间不插。
  * - 例行任务触发的消息前插一行「xx 的例行任务「名称」」，指令算作这个 Bot 说的话。
  * - 当前成员自己的话靠右、墨色；其他人和 Bot 靠左、灰色。Bot 自己的对话里，Bot 的话不带头像和名字。
+ *
+ * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
+ * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop` 要是稳定的函数，否则 `memo` 不起作用。
  */
-import type { ReactNode } from "react";
+import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
 import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
@@ -47,7 +50,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
         kind: "event",
         key: `e-${m.id}`,
         icon: "clock",
-        text: `${bot?.name ?? "Bot"} 的例行任务「${m.author.name}」${via} · ${formatTime(m.createdAt, now)}`,
+        text: `${bot?.name ?? "已删除的 Bot"} 的例行任务「${m.author.name}」${via} · ${formatTime(m.createdAt, now)}`,
       });
     } else if (
       !prev ||
@@ -70,7 +73,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
   return items;
 }
 
-function MessageBody({
+const MessageBody = memo(function MessageBody({
   message,
   self,
   mentions,
@@ -79,7 +82,7 @@ function MessageBody({
   message: Message;
   self: boolean;
   mentions: ReadonlySet<string>;
-  onStop: (runId: string) => void;
+  onStop: (runId: string) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = [];
   message.parts.forEach((part, p) => {
@@ -101,7 +104,8 @@ function MessageBody({
           {part.text}
         </Bubble>,
       );
-    else if (part.tool === "routine")
+    // 只有成功保存的才写成事件行；查看列表（没有名称）、还在执行、失败的照常显示成一行工具调用。
+    else if (part.tool === "routine" && part.state === "ok" && part.target)
       out.push(<EventLine key={p}>例行任务「{part.target}」已保存</EventLine>);
     else out.push(<ToolCall key={part.id} part={part} />);
   });
@@ -111,11 +115,16 @@ function MessageBody({
     out.push(<RunLine key="run" botId={botId} run={run} onStop={() => onStop(run.id)} />);
   }
   return out;
+});
+
+/** 当前成员自己最近一条消息的 id，给 `ChatPane` 的 `ownId`。 */
+export function lastOwnId(messages: readonly Message[], meId: string): string | undefined {
+  return messages.findLast((m) => m.author.kind === "member" && m.author.id === meId)?.id;
 }
 
 /**
  * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊。
- * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）
+ * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）。返回 Promise 时，等待期间按钮不可点，失败的原因写在旁边
  */
 export function Conversation({
   messages,
@@ -128,12 +137,16 @@ export function Conversation({
   variant: "bot" | "group";
   dir: ConversationDirectory;
   now: number;
-  onStop: (runId: string) => void;
+  onStop: (runId: string) => Promise<unknown> | void;
 }) {
-  const mentions = new Set([
-    ...[...dir.bots.values()].map((b) => b.name),
-    ...[...dir.members.values()].map((m) => m.name),
-  ]);
+  const mentions = useMemo(
+    () =>
+      new Set([
+        ...[...dir.bots.values()].map((b) => b.name),
+        ...[...dir.members.values()].map((m) => m.name),
+      ]),
+    [dir.bots, dir.members],
+  );
   return (
     <div role="log" aria-label="消息" className="flex flex-col gap-5">
       {arrange(messages, dir, now).map((item) => {

@@ -9,6 +9,7 @@ import { RUN_STATUS_TEXT, WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { formatDuration } from "@/lib/format.ts";
 import type { Part, Run } from "@minibot/protocol/api";
+import { useAction } from "@/lib/use-action.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -53,7 +54,7 @@ export function EventLine({ icon, children }: { icon?: "clock"; children: ReactN
 
 /**
  * 一次工具调用。收起时是一行灰色等宽小字，点了展开成带描边的块，显示完整输出。
- * `routine` 工具不用这个，显示成事件行。
+ * `routine` 工具成功保存时不用这个，显示成事件行（见 `conversation.tsx`）。
  */
 export function ToolCall({ part }: { part: Extract<Part, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
@@ -70,7 +71,10 @@ export function ToolCall({ part }: { part: Extract<Part, { kind: "tool" }> }) {
           : "px-4 py-0.5 text-muted-foreground hover:text-foreground",
       )}
     >
-      <Icon name={part.tool === "bash" ? "terminal" : "file"} className="shrink-0" />
+      <Icon
+        name={part.tool === "bash" ? "terminal" : part.tool === "routine" ? "clock" : "file"}
+        className="shrink-0"
+      />
       <span className="min-w-0 truncate">{label}</span>
       {part.state === "error" && (
         <span className="shrink-0 font-sans text-label-sm text-destructive">失败</span>
@@ -99,19 +103,38 @@ export function ToolCall({ part }: { part: Extract<Part, { kind: "tool" }> }) {
 
 /**
  * 一次任务的最后一行。执行中时是动着的小头像、计时和「停止」；结束后换成「完成 · 48 秒」这样一行。
+ * 「停止」返回 Promise 时，等待期间按钮不可点，没停下来的原因写在旁边；停下来后的状态从 `/ws` 来。
  */
-export function RunLine({ botId, run, onStop }: { botId: string; run: Run; onStop?: () => void }) {
-  const now = useNow(run.status === "running");
+export function RunLine({
+  botId,
+  run,
+  onStop,
+}: {
+  botId: string;
+  run: Run;
+  onStop?: () => Promise<unknown> | void;
+}) {
+  // 失联的任务还没有结束时间，耗时接着走。
+  const now = useNow(run.status === "running" || run.status === "lost");
+  const stop = useAction(() => onStop?.());
   const took = formatDuration((run.endedAt ?? now) - run.startedAt);
   if (run.status === "running")
     return (
-      <div className="flex items-center gap-2 px-1 text-label-md text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 px-1 text-label-md text-muted-foreground">
         <BotAvatar id={botId} size={22} mood="working" />
         <span>执行中 · {took}</span>
         {onStop && (
-          <Button variant="outline" size="sm" onClick={onStop}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={stop.pending}
+            onClick={() => void stop.run()}
+          >
             停止
           </Button>
+        )}
+        {stop.error && (
+          <span className="text-label-sm text-destructive">没停下来：{stop.error}</span>
         )}
       </div>
     );
