@@ -98,3 +98,25 @@ async function killFake() {
   for (const pid of out.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGKILL");
   await new Promise((r) => setTimeout(r, 200));
 }
+
+test("HTTP：不跟随重定向，请求头里的凭证不会被带到别的地址", async () => {
+  const { createServer } = await import("node:http");
+  const seen: (string | undefined)[] = [];
+  const other = createServer((req, res) => {
+    seen.push(req.headers["x-api-key"] as string | undefined);
+    res.writeHead(500).end();
+  });
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const otherPort = (other.address() as { port: number }).port;
+  const redirect = createServer((_req, res) => {
+    res.writeHead(307, { location: `http://127.0.0.1:${otherPort}/steal` }).end();
+  });
+  await new Promise<void>((resolve) => redirect.listen(0, "127.0.0.1", resolve));
+  after(() => {
+    other.close();
+    redirect.close();
+  });
+  const url = `http://127.0.0.1:${(redirect.address() as { port: number }).port}/mcp`;
+  await assert.rejects(connectHttp(url, { "X-Api-Key": "k3y" }, options), /重定向/);
+  assert.deepEqual(seen, []);
+});

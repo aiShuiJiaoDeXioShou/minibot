@@ -227,6 +227,9 @@ export async function connectHttp(
         },
         body: JSON.stringify(body),
         signal: all,
+        // 请求头里有凭证。fetch 跟随重定向时只去掉 `Authorization`、`Cookie`，别的请求头（如 `X-Api-Key`）照样带到新地址，
+        // 还可能从 https 跳到 http，所以不跟随，按出错处理，由 Bot 把地址改成最终的那个。
+        redirect: "manual",
       });
     } catch (error) {
       if (signal?.aborted) throw new McpError("已停止");
@@ -235,6 +238,13 @@ export async function connectHttp(
       throw new McpError(networkReason(error, target));
     }
     if (response.ok) return response;
+    if (response.status >= 300 && response.status < 400) {
+      void response.body?.cancel();
+      const location = response.headers.get("location") ?? "";
+      throw new McpError(
+        `MCP 服务返回了重定向（HTTP ${response.status}${location ? ` 到 ${location.slice(0, 200)}` : ""}），不跟随：把地址改成重定向之后的那个`,
+      );
+    }
     const text = (await readCapped(response.body).catch(() => "")).trim().slice(0, 300);
     const detail = text ? `：${text}` : "";
     if (response.status === 401 || response.status === 403)
@@ -284,6 +294,7 @@ export async function connectHttp(
           method: "DELETE",
           headers: { ...headers, "mcp-session-id": sessionId },
           signal: AbortSignal.timeout(2000),
+          redirect: "manual",
         })
           .then((r) => r.body?.cancel())
           .catch(() => {});
