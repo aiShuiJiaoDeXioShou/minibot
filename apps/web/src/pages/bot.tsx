@@ -1,5 +1,6 @@
 /**
- * Bot 页，全站的主界面：对话、例行任务、设置三个标签，各有自己的地址（PRD P-2）。
+ * Bot 页，全站的主界面：对话、例行任务、成果（D2）、设置四个标签，各有自己的地址（PRD P-2）。
+ * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
  * 例行任务的列表在三个标签里都取：顶栏的「例行任务 N」和删除 Bot 时的确认都要它的数量。
  */
 import type { Bot, Machine } from "@minibot/protocol/api";
@@ -26,10 +27,11 @@ import { providersQuery, settingsQuery } from "@/lib/queries/settings.ts";
 import { useConversation } from "@/lib/use-conversation.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { BotChatView } from "@/views/bot-chat.tsx";
+import { BotDeliverablesView } from "@/views/bot-deliverables.tsx";
 import { BotRoutinesView } from "@/views/bot-routines.tsx";
 import { BotSettingsView } from "@/views/bot-settings.tsx";
 
-function ChatTab({ bot, machine }: { bot: Bot; machine: Machine }) {
+function ChatTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
   const now = useNow(false);
   const c = useConversation(bot.chatId);
   if (c.loading)
@@ -110,7 +112,7 @@ function SettingsTab({
   routineCount,
 }: {
   bot: Bot;
-  machine: Machine;
+  machine: Machine | undefined;
   routineCount: number | undefined;
 }) {
   const paths = usePaths();
@@ -156,7 +158,7 @@ function SettingsTab({
  * Bot 页。
  * @param props.tab 当前是哪个标签，由路由表按地址给
  */
-export function BotPage({ tab }: { tab: "chat" | "routines" | "settings" }) {
+export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
   const { botId } = useParams();
   const bots = useQuery(botsQuery);
   const machines = useQuery(machinesQuery);
@@ -176,13 +178,14 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "settings" }) {
     );
   }
   const bot = bots.data.find((b) => b.id === botId);
-  const machine = machines.data.find((m) => m.id === bot?.machineId);
-  if (!bot || !machine) return <NotFound what=" Bot" />;
+  if (!bot) return <NotFound what=" Bot" />;
+  const machine = machines.data.find((m) => m.id === bot.machineId);
   const routineCount = routines.data?.length;
   return (
     <BotFrame bot={bot} machine={machine} routineCount={routineCount}>
       {tab === "chat" && <ChatTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab key={bot.id} bot={bot} />}
+      {tab === "deliverables" && <BotDeliverablesView key={bot.id} bot={bot} />}
       {tab === "settings" && (
         <SettingsTab bot={bot} machine={machine} routineCount={routineCount} />
       )}

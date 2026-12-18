@@ -4,7 +4,7 @@
  */
 import { type ReactNode, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
+import { Icon, type IconName } from "@/components/icon.tsx";
 import { RUN_STATUS_TEXT, WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { formatDuration } from "@/lib/format.ts";
@@ -52,13 +52,31 @@ export function EventLine({ icon, children }: { icon?: "clock"; children: ReactN
   );
 }
 
+// shortcut: 新图标合进来后，skill 用 `skill`，mcp 和连接工具用 `plug`，team_memory 用 `memory`。
+const TOOL_ICONS: Partial<Record<string, IconName>> = {
+  bash: "terminal",
+  routine: "clock",
+  skill: "file",
+  mcp: "link",
+  team_memory: "memory",
+};
+
+function toolIcon(tool: string): IconName {
+  return TOOL_ICONS[tool] ?? (tool.startsWith("mcp__") ? "link" : "file");
+}
+
 /**
  * 一次工具调用。收起时是一行灰色等宽小字，点了展开成带描边的块，显示完整输出。
  * `routine` 工具成功保存时不用这个，显示成事件行（见 `conversation.tsx`）。
  */
 export function ToolCall({ part }: { part: Extract<Part, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
-  const label = part.tool === "bash" ? part.target : `${part.tool} ${part.target}`;
+  // 连接工具写明是哪条连接的哪个工具（D5）；别的工具是工具名加 `target`。
+  const label = part.mcp
+    ? `${part.mcp.connection} · ${part.mcp.tool}`
+    : part.tool === "bash"
+      ? part.target
+      : `${part.tool} ${part.target}`.trim();
   const row = (
     <button
       type="button"
@@ -71,10 +89,7 @@ export function ToolCall({ part }: { part: Extract<Part, { kind: "tool" }> }) {
           : "px-4 py-0.5 text-muted-foreground hover:text-foreground",
       )}
     >
-      <Icon
-        name={part.tool === "bash" ? "terminal" : part.tool === "routine" ? "clock" : "file"}
-        className="shrink-0"
-      />
+      <Icon name={toolIcon(part.tool)} className="shrink-0" />
       <span className="min-w-0 truncate">{label}</span>
       {part.state === "error" && (
         <span className="shrink-0 font-sans text-label-sm text-destructive">失败</span>

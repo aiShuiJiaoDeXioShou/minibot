@@ -13,9 +13,20 @@ export const keys = {
   memory: ["memory"],
   settings: ["settings"],
   providers: ["providers"],
+  /** 成果（D2）：全团队的列表；每个 Bot 的列表在它下面，`changed: deliverables` 一次作废两种。 */
+  deliverables: ["deliverables"],
+  /** 技能（D4）：列表；一条的详情、一个文件的内容在它下面。 */
+  skills: ["skills"],
+  /** 连接（D5）。 */
+  connections: ["connections"],
+  /** 看板「概况」（D6）。 */
+  overview: ["overview"],
   invite: (token: string) => ["invite", token],
   reset: (token: string) => ["reset", token],
   chatImpact: (chatId: string) => ["chatImpact", chatId],
   routines: (botId: string) => ["routines", botId],
   messages: (chatId: string) => ["messages", chatId],
+  botDeliverables: (botId: string) => ["deliverables", "bot", botId],
+  skill: (id: string) => ["skills", id],
+  skillFile: (id: string, path: string) => ["skills", id, "file", path],
 } as const;

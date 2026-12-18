@@ -9,6 +9,9 @@ const PathBase = createContext("");
 /** 设定它下面的页面用的地址前缀，例如 `/design`。不设时是空串，即正式地址。 */
 export const PathBaseProvider = PathBase.Provider;
 
+/** 看板的五个标签（D6）：概况、记忆、技能、连接、成果。 */
+export type BoardTab = "overview" | "memory" | "skills" | "connections" | "deliverables";
+
 /** 按前缀拼出全站的地址。 */
 export function paths(base: string) {
   return {
@@ -19,10 +22,13 @@ export function paths(base: string) {
     reset: (token: string) => `${base}/reset/${token}`,
     bot: (botId: string) => `${base}/bots/${botId}`,
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
+    botDeliverables: (botId: string) => `${base}/bots/${botId}/deliverables`,
     botSettings: (botId: string) => `${base}/bots/${botId}/settings`,
     chat: (chatId: string) => `${base}/chats/${chatId}`,
     machines: `${base}/machines`,
-    memory: `${base}/memory`,
+    /** 看板的某个标签；「概况」是 `/board` 本身。 */
+    board: (tab: BoardTab = "overview") =>
+      tab === "overview" ? `${base}/board` : `${base}/board/${tab}`,
     settings: `${base}/settings`,
   };
 }

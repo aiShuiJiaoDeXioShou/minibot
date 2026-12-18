@@ -35,7 +35,10 @@ export function useConversation(chatId: string) {
       meId,
       bots: new Map(bots.data?.map((b) => [b.id, b])),
       members: new Map(members.data?.map((m) => [m.id, m])),
-      offline: new Set(bots.data?.filter((b) => !online.has(b.machineId)).map((b) => b.id)),
+      // 没有机器的 Bot 也按离线显示（D1）。
+      offline: new Set(
+        bots.data?.filter((b) => !b.machineId || !online.has(b.machineId)).map((b) => b.id),
+      ),
     };
   }, [meId, bots.data, members.data, machines.data]);
 

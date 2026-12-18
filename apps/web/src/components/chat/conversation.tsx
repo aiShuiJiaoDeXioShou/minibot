@@ -11,11 +11,10 @@
  */
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
-import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.tsx";
-import { MarkdownBlock } from "@/components/markdown.tsx";
+import { MessageAttachments } from "@/components/chat/attachments.tsx";
+import { renderPart } from "@/components/chat/part-kinds.tsx";
+import { EventLine, RunLine } from "@/components/chat/parts.tsx";
 import { formatTime } from "@/lib/format.ts";
-import { parseBlocks } from "@/lib/markdown.ts";
-import { routineEventText } from "@/lib/routines.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
 import { zh } from "@/lib/spacing.ts";
 
@@ -86,37 +85,11 @@ const MessageBody = memo(function MessageBody({
   mentions: ReadonlySet<string>;
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
-  const out: ReactNode[] = [];
-  message.parts.forEach((part, p) => {
-    if (part.kind === "text")
-      parseBlocks(part.text).forEach((block, b) =>
-        out.push(
-          <Bubble
-            key={`${p}-${b}`}
-            self={self}
-            wide={block.kind === "code" || block.kind === "table"}
-          >
-            <MarkdownBlock block={block} mentions={mentions} onPrimary={self} />
-          </Bubble>,
-        ),
-      );
-    else if (part.kind === "notice")
-      out.push(
-        <Bubble key={p} muted>
-          {part.text}
-        </Bubble>,
-      );
-    else {
-      const event = routineEventText(part);
-      out.push(
-        event ? (
-          <EventLine key={part.id}>{event}</EventLine>
-        ) : (
-          <ToolCall key={part.id} part={part} />
-        ),
-      );
-    }
-  });
+  const out: ReactNode[] = message.parts.flatMap((part, index) =>
+    renderPart(part, index, { self, mentions }),
+  );
+  if (message.attachments?.length)
+    out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
   const run = message.run;
   if (run && message.author.kind === "bot") {
     const botId = message.author.id;

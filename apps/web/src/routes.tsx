@@ -2,13 +2,13 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { NotFound } from "@/components/layout.tsx";
+import { BoardPage } from "@/pages/board.tsx";
 import { BotPage } from "@/pages/bot.tsx";
 import { ChatPage } from "@/pages/chat.tsx";
 import { Gate } from "@/pages/gate.tsx";
 import { HomePage } from "@/pages/home.tsx";
 import { InvitePage } from "@/pages/invite.tsx";
 import { MachinesPage } from "@/pages/machines.tsx";
-import { MemoryPage } from "@/pages/memory.tsx";
 import { ResetPage } from "@/pages/reset.tsx";
 import { SettingsPage } from "@/pages/settings.tsx";
 import { SetupPage } from "@/pages/setup.tsx";
@@ -30,10 +30,15 @@ export const router = createBrowserRouter([
       { path: "login", element: <Navigate to="/" replace /> },
       { path: "bots/:botId", element: <BotPage tab="chat" /> },
       { path: "bots/:botId/routines", element: <BotPage tab="routines" /> },
+      { path: "bots/:botId/deliverables", element: <BotPage tab="deliverables" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "machines", element: <MachinesPage /> },
-      { path: "memory", element: <MemoryPage /> },
+      { path: "board", element: <BoardPage tab="overview" /> },
+      { path: "board/memory", element: <BoardPage tab="memory" /> },
+      { path: "board/skills", element: <BoardPage tab="skills" /> },
+      { path: "board/connections", element: <BoardPage tab="connections" /> },
+      { path: "board/deliverables", element: <BoardPage tab="deliverables" /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound what="页面" /> },
     ],

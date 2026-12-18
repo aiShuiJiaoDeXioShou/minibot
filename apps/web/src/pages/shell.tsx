@@ -45,10 +45,10 @@ export function AppShell({ me }: { me: Member }) {
     <Sidebar
       bots={
         ready
-          ? bots.data.flatMap((bot) => {
+          ? bots.data.map((bot) => {
               const machine = machines.data.find((m) => m.id === bot.machineId);
               const lastAt = chats.data.find((c) => c.id === bot.chatId)?.lastMessageAt;
-              return machine ? [{ bot, machine, lastAt }] : [];
+              return { bot, machine, lastAt };
             })
           : undefined
       }

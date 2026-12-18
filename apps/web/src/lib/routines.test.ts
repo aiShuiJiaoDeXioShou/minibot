@@ -5,8 +5,8 @@ import { routineEventText, routineTarget, routineTargetText } from "./routines.t
 
 const bot = { chatId: "c-own" };
 const chats: Chat[] = [
-  { id: "c-own", kind: "bot", botId: "b1" },
-  { id: "c-g", kind: "group", name: "巡检" },
+  { id: "c-own", kind: "bot", botId: "b1", unread: false },
+  { id: "c-g", kind: "group", name: "巡检", unread: false },
 ];
 
 test("routineTarget：自己的对话、群聊、找不到的对话", () => {

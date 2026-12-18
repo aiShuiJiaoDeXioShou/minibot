@@ -244,7 +244,7 @@ export function seed(): DesignState {
       ...bot("bot-host-35", "主机", "host", ""),
       memory:
         "- minibot 的数据库是本机的 PostgreSQL 16，库名 minibot。\n- 这台机器只跑 minibot，不装别的服务。",
-      memorySyncedAt: yesterday(17, 40),
+      memoryUpdatedAt: yesterday(17, 40),
     },
     bot("bot-fs-26", "file-server", "fs", ""),
     {
@@ -256,16 +256,16 @@ export function seed(): DesignState {
         "deepseek/deepseek-v4-flash",
       ),
       memory: BOT_MEMORY,
-      memorySyncedAt: today(7, 31),
+      memoryUpdatedAt: today(7, 31),
     },
     bot("bot-db-4", "db-01", "db", ""),
     bot("bot-web-10", "web-01", "web", ""),
     bot("bot-fin-30", "财务电脑", "fin", "这台机器给财务用，白天尽量不要重启，有改动先问小李。"),
   ];
   const chats: Chat[] = [
-    ...bots.map((b): Chat => ({ id: b.chatId, kind: "bot", botId: b.id })),
-    { id: "g-patrol", kind: "group", name: "巡检" },
-    { id: "g-ops", kind: "group", name: "运维" },
+    ...bots.map((b): Chat => ({ id: b.chatId, kind: "bot", botId: b.id, unread: false })),
+    { id: "g-patrol", kind: "group", name: "巡检", unread: false },
+    { id: "g-ops", kind: "group", name: "运维", unread: false },
   ];
 
   const routines: Routine[] = [

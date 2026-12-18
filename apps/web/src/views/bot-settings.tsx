@@ -1,6 +1,7 @@
 /**
- * Bot 页的「设置」标签（PRD P-2、N-3、N-4、K-3）：名称、职责说明、选用的模型；所在机器只显示、不能改；
- * Bot 记忆是 server 上的副本，只读。表单的草稿是本地状态，点「保存」才交出去；保存和删除的结果在按钮旁原地显示。
+ * Bot 页的「设置」标签（PRD P-2、N-3、N-4、K-3）：名称、职责说明、选用的模型；所在机器只显示（D1 接上换机器）；
+ * Bot 记忆只读；它自己的技能（D4）和连接（D5）只读，各在自己的文件里。表单的草稿是本地状态，点「保存」才交出去；
+ * 保存和删除的结果在按钮旁原地显示。
  */
 import { type SubmitEvent, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
@@ -23,12 +24,15 @@ import { nameProblem } from "@/lib/bot-form.ts";
 import { modelAvailable } from "@/lib/providers.ts";
 import { useAction } from "@/lib/use-action.ts";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";
+import { BotConnectionsSection } from "@/views/bot-connections.tsx";
+import { BotSkillsSection } from "@/views/bot-skills.tsx";
 
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
 export type BotDraft = { name: string; prompt: string; model: string | undefined };
 
 /**
  * 表单草稿只在第一次渲染时从 `bot` 取值：切换到另一个 Bot 时，外层要给 `key={bot.id}` 让它重新开始。
+ * @param props.machine 它所在的机器；没有机器（D1）时不传
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.takenNames 其他 Bot 已经用掉的名称（名称全团队唯一）
  * @param props.routineCount 删除确认里说明会一起删掉几条例行任务；还不知道有几条时不传
@@ -48,7 +52,7 @@ export function BotSettingsView({
   onDelete,
 }: {
   bot: Bot;
-  machine: Machine;
+  machine?: Machine;
   providers: readonly Provider[];
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
@@ -85,7 +89,7 @@ export function BotSettingsView({
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-5">
             <div className="flex items-center gap-4">
-              <BotAvatar id={bot.id} size={56} mood={machine.online ? "idle" : "offline"} />
+              <BotAvatar id={bot.id} size={56} mood={machine?.online ? "idle" : "offline"} />
               <p className="text-body-sm text-muted-foreground">
                 头像由 Bot 自动生成，改名后不变。
               </p>
@@ -102,8 +106,9 @@ export function BotSettingsView({
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-label-md text-muted-foreground">所在机器</span>
+              {/* shortcut: D1 在这里换成选机器（含「先不安排」），执行中不能换。 */}
               <span className="text-body-sm">
-                {machine.name} · {machine.os}
+                {machine ? `${machine.name} · ${machine.os}` : "没有机器"}
               </span>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -149,7 +154,9 @@ export function BotSettingsView({
           <CardHeader>
             <CardTitle>Bot 记忆</CardTitle>
             <span className="ml-auto text-label-sm text-muted-foreground">
-              {bot.memorySyncedAt ? `同步于 ${formatTime(bot.memorySyncedAt, now)}` : "还没有同步"}
+              {bot.memoryUpdatedAt
+                ? `更新于 ${formatTime(bot.memoryUpdatedAt, now)}`
+                : "还没有记过"}
             </span>
           </CardHeader>
           <p className="text-label-sm text-muted-foreground">
@@ -162,6 +169,8 @@ export function BotSettingsView({
             <p className="text-body-sm text-muted-foreground">它还没有记下任何东西。</p>
           )}
         </Card>
+        <BotSkillsSection bot={bot} />
+        <BotConnectionsSection bot={bot} />
         <Card className="flex-row flex-wrap items-center justify-between">
           <div className="space-y-1">
             <CardTitle>删除这个 Bot</CardTitle>

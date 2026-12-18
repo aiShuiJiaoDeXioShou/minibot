@@ -1,5 +1,6 @@
 /**
- * 侧栏（PRD P-1，DESIGN.md「侧栏的行」一条）：最上面是 Bot 列表，其下是群聊，底部是机器、团队记忆、设置和当前成员。
+ * 侧栏（PRD P-1，DESIGN.md「侧栏的行」一条）：最上面是 Bot 列表，其下是群聊，底部是机器、看板、设置和当前成员。
+ * D3 的未读标记加在 Bot 和群聊的行上（数据是 `Chat` 的 `unread`）。
  * 只负责显示和跳转，数据由外层给。当前页面对应的那一行由 react-router 的 NavLink 标成 aria-current。
  */
 import type { ReactNode } from "react";
@@ -15,8 +16,11 @@ import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
 import { useAction } from "@/lib/use-action.ts";
 
-/** 侧栏里的一个 Bot 和它所在的机器。`lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有。 */
-export type SidebarBot = { bot: Bot; machine: Machine; lastAt?: number };
+/**
+ * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1），按离线显示；
+ * `lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有。
+ */
+export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number };
 
 const row =
   "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
@@ -87,7 +91,8 @@ export function Sidebar({
   const logout = useAction(onLogout);
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
-    { to: paths.memory, label: "团队记忆", icon: "memory" },
+    // shortcut: 新图标合进来后换成 `board`。
+    { to: paths.board(), label: "看板", icon: "memory" },
     { to: paths.settings, label: "设置", icon: "settings" },
   ];
   return (
@@ -109,31 +114,36 @@ export function Sidebar({
         </div>
       )}
       {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 在一台机器上新建一个。</Hint>}
-      {bots?.map(({ bot, machine, lastAt }) => (
-        <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
-          <BotAvatar
-            id={bot.id}
-            mood={!machine.online ? "offline" : bot.running ? "working" : "idle"}
-            presence={machine.online ? "online" : "offline"}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-2">
-              <span className="min-w-0 flex-1 truncate text-title">{bot.name}</span>
-              {lastAt && (
-                <span className="shrink-0 text-label-sm text-muted-foreground">
-                  {formatTime(lastAt, now)}
+      {bots?.map(({ bot, machine, lastAt }) => {
+        const online = machine?.online ?? false;
+        return (
+          <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
+            <BotAvatar
+              id={bot.id}
+              mood={!online ? "offline" : bot.running ? "working" : "idle"}
+              presence={online ? "online" : "offline"}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate text-title">{bot.name}</span>
+                {lastAt && (
+                  <span className="shrink-0 text-label-sm text-muted-foreground">
+                    {formatTime(lastAt, now)}
+                  </span>
+                )}
+              </span>
+              <span className="flex items-center gap-1.5 text-label-md text-muted-foreground">
+                {online && bot.running && <WorkingDots className={botTextColor(bot.id)} />}
+                <span className="truncate">
+                  {machine
+                    ? `${machine.name} · ${!online ? "离线" : bot.running ? "执行中" : "在线"}`
+                    : "没有机器"}
                 </span>
-              )}
-            </span>
-            <span className="flex items-center gap-1.5 text-label-md text-muted-foreground">
-              {machine.online && bot.running && <WorkingDots className={botTextColor(bot.id)} />}
-              <span className="truncate">
-                {machine.name} · {!machine.online ? "离线" : bot.running ? "执行中" : "在线"}
               </span>
             </span>
-          </span>
-        </NavLink>
-      ))}
+          </NavLink>
+        );
+      })}
       <GroupTitle title="群聊" action="新建群聊" onAction={onNewChat} />
       {chats?.length === 0 && (
         <Hint>还没有群聊。点上面的 + 新建一个，在里面 @ 几个 Bot 一起做事。</Hint>

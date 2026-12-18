@@ -6,4 +6,19 @@
     // pi 不打进 bundle，是发布包的运行时依赖：cli 自己不 import 它，所以一直留在这里。
     "apps/cli": { "ignoreDependencies": ["@earendil-works/pi-coding-agent"] },
   },
+  // 0.2 的 D1 ～ D7 预先建好、还没有人引用的入口（PRD 6.1 节的分工表）。哪条功能接上了，就把它的那几行删掉。
+  "ignoreIssues": {
+    // D2 成果、D7 附件：下载和预览的地址
+    "apps/web/src/lib/files.ts": ["files"],
+    "apps/web/src/lib/queries/deliverables.ts": ["files"],
+    "apps/web/src/lib/queries/reads.ts": ["files"],
+    "apps/web/src/lib/queries/skills.ts": ["files"],
+    "apps/web/src/lib/queries/connections.ts": ["files"],
+    "apps/web/src/lib/queries/overview.ts": ["files"],
+    "apps/web/src/lib/queries/uploads.ts": ["files"],
+    // D4 物化技能、D7 下载附件的目录
+    "apps/runner/src/home.ts": ["exports"],
+    // D2、D4、D7 的任务令牌接口认任务用
+    "apps/server/src/api/http.ts": ["exports"],
+  },
 }

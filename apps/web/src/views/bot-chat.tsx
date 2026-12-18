@@ -37,7 +37,7 @@ export function BotChatView({
   onStop,
 }: {
   bot: Bot;
-  machine: Machine;
+  machine?: Machine;
   running: boolean;
   messages: readonly Message[];
   older?: OlderMessages;
@@ -49,7 +49,12 @@ export function BotChatView({
   const send = useAction(onSend);
   const footer = (
     <div className="flex flex-col gap-2">
-      {!machine.online && (
+      {!machine && (
+        <p className="text-center text-label-sm text-muted-foreground">
+          它还没有安排机器，发的消息它会直接回复「还没有安排机器」。
+        </p>
+      )}
+      {machine && !machine.online && (
         <p className="text-center text-label-sm text-muted-foreground">
           {zh`${machine.name}离线`}，发的消息它暂时收不到，会直接回复「机器离线」。
         </p>
@@ -72,10 +77,13 @@ export function BotChatView({
       {messages.length === 0 ? (
         <EmptyState
           botId={bot.id}
-          mood={machine.online ? "idle" : "offline"}
+          mood={machine?.online ? "idle" : "offline"}
           title={zh`跟${bot.name}说点什么`}
         >
-          {zh`它住在${machine.name}上`}，能直接在这台机器上执行命令、看日志、改配置。
+          {/* shortcut: D1 换成「告诉它负责什么、要注意什么，它会自己记住。」 */}
+          {machine
+            ? zh`它住在${machine.name}上，能直接在这台机器上执行命令、看日志、改配置。`
+            : "它还没有安排机器，到「设置」里给它选一台。"}
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {SUGGESTIONS.map((text) => (
               <Button

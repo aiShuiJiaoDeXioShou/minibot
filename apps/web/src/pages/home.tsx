@@ -28,7 +28,8 @@ export function HomePage() {
     );
   }
   const hosts = new Set(machines.data.filter((m) => m.isHost).map((m) => m.id));
-  const target = bots.data.find((b) => hosts.has(b.machineId)) ?? bots.data[0];
+  const target =
+    bots.data.find((b) => b.machineId !== undefined && hosts.has(b.machineId)) ?? bots.data[0];
   if (target) return <Navigate to={paths.bot(target.id)} replace />;
   return (
     <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有 Bot">

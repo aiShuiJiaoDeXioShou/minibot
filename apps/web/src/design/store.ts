@@ -366,7 +366,7 @@ export const actions = {
     const chatId = `c-${id}`;
     set((s) => ({
       bots: [...s.bots, { id, chatId, memory: "", running: false, ...draft }],
-      chats: [...s.chats, { id: chatId, kind: "bot", botId: id }],
+      chats: [...s.chats, { id: chatId, kind: "bot", botId: id, unread: false }],
     }));
     return id;
   },
@@ -383,18 +383,20 @@ export const actions = {
   renameMachine(machineId: string, name: string) {
     set((s) => ({ machines: s.machines.map((m) => (m.id === machineId ? { ...m, name } : m)) }));
   },
+  // 移除机器时上面的 Bot 留着，变成没有机器（D1）。
   removeMachine(machineId: string) {
-    const gone = new Set(state.bots.filter((b) => b.machineId === machineId).map((b) => b.id));
     set((s) => ({
       machines: s.machines.filter((m) => m.id !== machineId),
-      bots: s.bots.filter((b) => !gone.has(b.id)),
-      chats: s.chats.filter((c) => !(c.kind === "bot" && gone.has(c.botId))),
-      routines: s.routines.filter((r) => !gone.has(r.botId)),
+      bots: s.bots.map((b) => {
+        if (b.machineId !== machineId) return b;
+        const { machineId: _gone, ...rest } = b;
+        return rest;
+      }),
     }));
   },
   createChat(name: string) {
     const id = newId("g");
-    set((s) => ({ chats: [...s.chats, { id, kind: "group", name }] }));
+    set((s) => ({ chats: [...s.chats, { id, kind: "group", name, unread: false }] }));
     return id;
   },
   setRoutineEnabled(routineId: string, enabled: boolean) {
@@ -436,9 +438,6 @@ export const actions = {
     };
     for (const botId of ids)
       wake(botId, r.chatId, r.instruction, { id: fireId, fresh: botId === r.botId }, done);
-  },
-  saveMemory(memory: string) {
-    set(() => ({ memory }));
   },
   setDefaultModel(defaultModel: string) {
     set(() => ({ defaultModel }));

@@ -16,14 +16,20 @@ import { Sidebar } from "@/components/sidebar.tsx";
 import { Gallery } from "@/design/gallery.tsx";
 import { actions, useDesign } from "@/design/store.ts";
 import { addMachineCommands } from "@/lib/commands.ts";
-import { PathBaseProvider, paths } from "@/lib/paths.ts";
+import { type BoardTab, PathBaseProvider, paths } from "@/lib/paths.ts";
 import { useNow } from "@/lib/use-now.ts";
+import { BoardFrame } from "@/views/board/frame.tsx";
+import { BoardConnectionsView } from "@/views/board/connections.tsx";
+import { BoardDeliverablesView } from "@/views/board/deliverables.tsx";
+import { BoardMemoryView } from "@/views/board/memory.tsx";
+import { BoardOverviewView } from "@/views/board/overview.tsx";
+import { BoardSkillsView } from "@/views/board/skills.tsx";
 import { BotChatView } from "@/views/bot-chat.tsx";
+import { BotDeliverablesView } from "@/views/bot-deliverables.tsx";
 import { BotRoutinesView } from "@/views/bot-routines.tsx";
 import { BotSettingsView } from "@/views/bot-settings.tsx";
 import { GroupChatView } from "@/views/group-chat.tsx";
 import { MachinesView } from "@/views/machines.tsx";
-import { MemoryView } from "@/views/memory.tsx";
 import type { ChatImpact } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "@/views/onboarding.tsx";
 import { ResetPasswordView } from "@/views/reset-password.tsx";
@@ -79,10 +85,10 @@ function DesignShell({ children }: { children: ReactNode }) {
   const [newChat, setNewChat] = useState(false);
   const sidebar = (
     <Sidebar
-      bots={s.bots.flatMap((bot) => {
+      bots={s.bots.map((bot) => {
         const machine = s.machines.find((m) => m.id === bot.machineId);
         const lastAt = s.chats.find((c) => c.id === bot.chatId)?.lastMessageAt;
-        return machine ? [{ bot, machine, lastAt }] : [];
+        return { bot, machine, lastAt };
       })}
       chats={s.chats.filter((c) => c.kind === "group")}
       me={s.members.find((m) => m.id === s.meId)!}
@@ -113,15 +119,15 @@ function DesignShell({ children }: { children: ReactNode }) {
   );
 }
 
-function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
+function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
   const s = useDesign();
   const dir = useDir();
   const now = useNow(false);
   const navigate = useNavigate();
   const { botId } = useParams();
   const bot = s.bots.find((b) => b.id === botId);
-  const machine = s.machines.find((m) => m.id === bot?.machineId);
-  if (!bot || !machine) return <NotFound what=" Bot" />;
+  if (!bot) return <NotFound what=" Bot" />;
+  const machine = s.machines.find((m) => m.id === bot.machineId);
   const routines = s.routines.filter((r) => r.botId === bot.id);
   const messages = s.messages.filter((m) => m.chatId === bot.chatId);
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
@@ -159,6 +165,7 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "settings" }) {
           onDelete={actions.deleteRoutine}
         />
       )}
+      {tab === "deliverables" && <BotDeliverablesView bot={bot} />}
       {tab === "settings" && (
         <BotSettingsView
           key={bot.id}
@@ -246,9 +253,19 @@ function DesignMachines() {
   );
 }
 
-function DesignMemory() {
+// shortcut: 设计稿的看板只有记忆是真内容，其余标签等 D2、D4、D5、D6 接上后跟着换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
+function DesignBoard({ tab }: { tab: BoardTab }) {
   const { memory } = useDesign();
-  return <MemoryView text={memory} onSave={actions.saveMemory} />;
+  const size = new TextEncoder().encode(memory).length;
+  return (
+    <BoardFrame>
+      {tab === "overview" && <BoardOverviewView />}
+      {tab === "memory" && <BoardMemoryView memory={{ text: memory, size }} />}
+      {tab === "skills" && <BoardSkillsView />}
+      {tab === "connections" && <BoardConnectionsView />}
+      {tab === "deliverables" && <BoardDeliverablesView />}
+    </BoardFrame>
+  );
 }
 
 function LoginDialog() {
@@ -397,10 +414,15 @@ export default function DesignApp() {
         <Route index element={page(<Gallery />)} />
         <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
+        <Route path="bots/:botId/deliverables" element={page(<DesignBot tab="deliverables" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="machines" element={page(<DesignMachines />)} />
-        <Route path="memory" element={page(<DesignMemory />)} />
+        <Route path="board" element={page(<DesignBoard tab="overview" />)} />
+        <Route path="board/memory" element={page(<DesignBoard tab="memory" />)} />
+        <Route path="board/skills" element={page(<DesignBoard tab="skills" />)} />
+        <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />
+        <Route path="board/deliverables" element={page(<DesignBoard tab="deliverables" />)} />
         <Route path="settings" element={page(<DesignSettings />)} />
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>

@@ -1,6 +1,6 @@
 /**
- * Bot 页顶栏（PRD P-2）：头像、名字、住在哪台机器，右边是「对话 / 例行任务 / 设置」的分段控件。
- * 三个标签是三个地址，用 NavLink 而不是 Tabs：可以收藏、可以用浏览器的后退。
+ * Bot 页顶栏（PRD P-2）：头像、名字、在哪台机器上，右边是「对话 / 例行任务 / 成果 / 设置」的分段控件。
+ * 四个标签是四个地址，用 NavLink 而不是 Tabs：可以收藏、可以用浏览器的后退。
  */
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
@@ -26,7 +26,8 @@ export function BotFrame({
 }
 
 /**
- * 顶栏。头像的神态跟着机器是否在线和 `bot.running`。
+ * 顶栏。头像的神态跟着机器是否在线和 `bot.running`；没有机器（D1）时和离线一样。
+ * @param props.machine 它所在的机器；没有机器时不传
  * @param props.routineCount 写在「例行任务」后面的数量；还不知道有几条时不传，就不写数量
  */
 export function BotHeader({
@@ -35,21 +36,28 @@ export function BotHeader({
   routineCount = 0,
 }: {
   bot: Bot;
-  machine: Machine;
+  machine?: Machine;
   routineCount?: number;
 }) {
   const paths = usePaths();
+  const online = machine?.online ?? false;
   return (
     <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 md:px-5">
       <BotAvatar
         id={bot.id}
         size={28}
-        mood={!machine.online ? "offline" : bot.running ? "working" : "idle"}
+        mood={!online ? "offline" : bot.running ? "working" : "idle"}
       />
       <div className="min-w-0">
         <h1 className="truncate text-title">{bot.name}</h1>
         <p className="truncate text-label-sm text-muted-foreground">
-          {zh`住在${machine.name}`} · {machine.online ? machine.os : "离线"}
+          {machine ? (
+            <>
+              {zh`住在${machine.name}`} · {online ? machine.os : "离线"}
+            </>
+          ) : (
+            "没有机器"
+          )}
         </p>
       </div>
       <nav aria-label="Bot 页" className="ml-auto flex gap-0.5 rounded-full bg-muted p-0.75">
@@ -58,6 +66,9 @@ export function BotHeader({
         </NavLink>
         <NavLink to={paths.botRoutines(bot.id)} className={tab}>
           例行任务{routineCount > 0 && ` ${routineCount}`}
+        </NavLink>
+        <NavLink to={paths.botDeliverables(bot.id)} className={tab}>
+          成果
         </NavLink>
         <NavLink to={paths.botSettings(bot.id)} className={tab}>
           设置

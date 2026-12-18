@@ -1,5 +1,5 @@
 /**
- * 设置页：模型（PRD M-3、M-5）、团队的默认时区和加入密钥（R-3、D-5）、成员与邀请（A-1）、修改密码、外观。
+ * 设置页：模型（PRD M-3、M-5）、团队的默认时区和加入密钥（R-3、D-5）、成员与邀请（A-1）、修改密码、浏览器通知（D3，在 `notification-settings.tsx`）、外观。
  * 改密码、重置链接、移除成员、更换加入密钥这几块的界面在 `account-settings.tsx`。
  * 接入模型的弹窗由外层控制（它要和 server 来回传 pi 的提问），这里只交出「要接入哪个 provider」。
  * 其余的修改（默认模型、时区、退出 provider、生成邀请）交给外层去请求，结果在各自的控件旁原地显示。
@@ -18,6 +18,7 @@ import {
   PasswordCard,
   type ResetLink,
 } from "@/views/account-settings.tsx";
+import { NotificationSettings } from "@/views/notification-settings.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -511,6 +512,8 @@ export function SettingsView({
       </Section>
 
       <PasswordCard onChange={onChangePassword} />
+
+      <NotificationSettings />
 
       <Card className="gap-4">
         <div className="space-y-1">
