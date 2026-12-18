@@ -173,7 +173,7 @@ const prompt = (botId: string) => `## 交付文件（deliver）
 
 - 成员要一份文件、报告、导出的数据，或者结果比较长（超过二三十行、是表格或清单、以后还要翻看）时，先用 write 写成文件（报告用 Markdown），再用 deliver 交付。回复里只写结论和要紧的几点，不要把文件的内容再贴一遍，也不要把大段内容直接贴在回复里。
 - 要交付的文件写在 ${join(botDir(botId), "outputs")}/ 下（没有就先建），文件名写清楚是什么、哪天的，如 disk-report-2026-12-18.md。
-- 目录要先打包成一个文件再交付；单个文件最多 ${formatSize(FILE_MAX_BYTES)}，太大的先压缩或拆开。`;
+- 目录要先打包成一个文件再交付；单个文件最多 ${formatSize(FILE_MAX_BYTES)}，太大的先压缩或拆开。这些规则每次任务都会写在这里，不用记进你的记忆。`;
 
 /** 成果这条功能：每个任务一个 `deliver` 工具，加上系统提示词里的说明。 */
 export const deliverFeature: Feature = {
