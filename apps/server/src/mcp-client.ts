@@ -24,6 +24,9 @@ const STDERR_TAIL = 600;
 /** 连接、调用失败。`message` 是给人和模型看的一句中文。 */
 export class McpError extends Error {}
 
+/** 再连也是同样结果的错误（如服务返回了重定向）：要等连接的设置改了才有用，调用方不用按退避重试。 */
+export class McpSettingsError extends McpError {}
+
 /** MCP 服务提供的一个工具。`inputSchema` 是参数的 JSON Schema，已经确认是一个对象。 */
 export type McpToolInfo = {
   name: string;
@@ -241,7 +244,7 @@ export async function connectHttp(
     if (response.status >= 300 && response.status < 400) {
       void response.body?.cancel();
       const location = response.headers.get("location") ?? "";
-      throw new McpError(
+      throw new McpSettingsError(
         `MCP 服务返回了重定向（HTTP ${response.status}${location ? ` 到 ${location.slice(0, 200)}` : ""}），不跟随：把地址改成重定向之后的那个`,
       );
     }

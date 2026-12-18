@@ -127,7 +127,7 @@ function RenameDialog({
 }
 
 // 移除确认里的说明（PRD N-1、DESIGN.md「移除机器的确认」）：上面的 Bot 会变成没有机器、什么会保留；
-// 在线的机器会被断开、runner 退出，执行中的任务记为失败；之后重新启动 runner 是一台新机器。
+// 在线的机器会被断开、runner 退出，执行中的任务记为失败；它的机器凭证作废，删掉 machine.json 再用加入密钥启动才能重新加入。
 function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] }) {
   return (
     <AlertDialogDescription>
@@ -136,8 +136,9 @@ function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] 
         : "它上面没有 Bot。"}
       {machine.online &&
         "它现在在线：server 会断开它，那台机器上的 runner 随即退出，正在执行的任务记为失败。"}
-      机器本地的台账、操作日志和工作日志不受影响。之后在那台机器上重新启动 runner，它会作为一台没有
-      Bot 的新机器加入。
+      机器本地的台账、操作日志和工作日志不受影响。它的机器凭证随即作废；要让那台机器重新加入，在那台机器上删掉数据目录里的{" "}
+      <code className="font-mono">machine.json</code>，再用加入密钥启动 runner，它会作为一台没有 Bot
+      的新机器加入。
     </AlertDialogDescription>
   );
 }

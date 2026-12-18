@@ -223,7 +223,7 @@ export function JoinKeyRotate({
         </Button>
         {rotate.done && !confirming && (
           <span className="text-label-sm text-muted-foreground">
-            已更换。记得到每台机器上换成新的。
+            已更换。已经加入的机器不受影响，新机器加入时用新的。
           </span>
         )}
       </div>
@@ -240,17 +240,14 @@ export function JoinKeyRotate({
             <DialogDescription>会生成一把新的，旧的立刻不能再用来加入。</DialogDescription>
           </DialogHeader>
           <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body-sm">
-            <li>已经连着的机器不受影响，照常工作。</li>
             <li>
-              但它们下次重新连接时（runner 重启、server
-              重启、网络断过）必须用新密钥，否则会被拒绝，并且不再自动重连。
+              已经加入的机器（连着的、离线的、主机）都不受影响：它们用各自的机器凭证连接，不用改任何设置。
             </li>
+            <li>之后要加入的新机器用新密钥。</li>
             <li>
-              所以更换之后，要到每台机器上换成新的密钥：装成服务的改{" "}
-              <code className="font-mono">/etc/minibot/minibot-runner.env</code> 里的
-              MINIBOT_JOIN_KEY 再重启服务，直接运行的换掉 --key 后重新启动。
+              装成服务的机器上，<code className="font-mono">/etc/minibot/minibot-runner.env</code>{" "}
+              里留着的是旧密钥，不影响它工作；以后在那台机器上重新安装服务时带上新的。
             </li>
-            <li>主机不用管，server 会让它用新的。</li>
           </ul>
           {rotate.error && <FieldHint error>没有更换：{rotate.error}</FieldHint>}
           <DialogFooter>

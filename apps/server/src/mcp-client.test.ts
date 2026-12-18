@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { connectHttp, connectStdio, McpError } from "./mcp-client.ts";
+import { connectHttp, connectStdio, McpError, McpSettingsError } from "./mcp-client.ts";
 import { FAKE_PNG, FAKE_STDIO_PATH, startFakeHttpMcp } from "./mcp-fake.ts";
 
 const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/" };
@@ -117,6 +117,10 @@ test("HTTP：不跟随重定向，请求头里的凭证不会被带到别的地�
     redirect.close();
   });
   const url = `http://127.0.0.1:${(redirect.address() as { port: number }).port}/mcp`;
-  await assert.rejects(connectHttp(url, { "X-Api-Key": "k3y" }, options), /重定向/);
+  // 重定向是要改了地址才有用的错误，调用方据此不重试。
+  await assert.rejects(
+    connectHttp(url, { "X-Api-Key": "k3y" }, options),
+    (error: unknown) => error instanceof McpSettingsError && /重定向/.test(error.message),
+  );
   assert.deepEqual(seen, []);
 });

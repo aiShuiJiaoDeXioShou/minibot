@@ -17,8 +17,9 @@ export function rejectHint(reason: string, file: string): string | undefined {
     case REJECT_REASON.credential:
     case REJECT_REASON.unknown:
     case REJECT_REASON.removed:
-    case REJECT_REASON.taken:
       return `这台机器的机器 id 和机器凭证存在 ${file}，它们在 server 上已经不能用了。要让这台机器重新加入：删掉这个文件，再用加入密钥启动 runner，它会作为一台新机器加入，原来的 Bot 不会跟过来；网页的「机器」里如果还留着原来那台，请把它移除。`;
+    case REJECT_REASON.taken:
+      return `server 上已经有一台用这个机器 id 的机器，这个 runner 没有它的机器凭证。如果这台机器以前加入过：把当时的 ${file} 放回来，不用加入密钥启动。否则删掉 ${file}（有的话）再用加入密钥启动，它会换一个新的机器 id、作为一台新机器加入。`;
     case REJECT_REASON.notHost:
       return "--host 只给 server 自己拉起的主机 runner 用。在别的机器上去掉 --host 再启动。";
     default:

@@ -41,7 +41,7 @@ const parameters = {
       type: "string",
       enum: ["http", "stdio"],
       description:
-        "add 必填，update 换设置时必填：http 是远程的 MCP 服务（给 url，可带 headers）；stdio 是在 server 那台机器上运行的一条命令（给 command、args、env）",
+        "add 必填，update 换设置时必填：http 是远程的 MCP 服务（给 url，可带 headers）；stdio 是在 server 那台机器上运行的一条命令（给 command、args、env；只有在主机上干活的 Bot 能加）",
     },
     url: { type: "string", description: "http 的地址，如 https://api.example.com/mcp" },
     headers: {
