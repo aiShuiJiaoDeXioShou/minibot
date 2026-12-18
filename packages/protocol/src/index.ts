@@ -290,7 +290,7 @@ export const ATTACHMENTS_MAX = 10;
 
 /**
  * 交付一份成果（D2）：`POST`，请求体是文件的原始内容。请求头：`X-File-Name` 文件名（`encodeURIComponent` 编码，1～255 个字符）、
- * `X-Tool-Call-Id` 这次 `deliver` 工具调用的 id（server 把卡片放在这次工具调用之后）、可选的 `X-Note` 一句说明（同样编码，最多 500 个字符）、
+ * `X-Tool-Call-Id` 这次 `deliver` 工具调用的 id（server 用它把成果和那次工具调用对上；卡片加在回复末尾）、可选的 `X-Note` 一句说明（同样编码，最多 500 个字符）、
  * `Content-Type`（runner 按扩展名猜，猜不出写 `application/octet-stream`）。超过 `FILE_MAX_BYTES` 时 413。
  * 成功时响应 `DeliverResponse`。
  */

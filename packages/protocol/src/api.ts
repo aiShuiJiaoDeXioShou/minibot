@@ -189,7 +189,8 @@ export type Part =
   /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
   | { kind: "notice"; text: string }
   /**
-   * D2：Bot 这次交付的一份成果，显示成卡片。由 server 在收到 runner 上传的文件时加进回复（紧跟在那次 `deliver` 工具调用之后），
+   * D2：Bot 这次交付的一份成果，显示成卡片。由 server 在收到 runner 上传的文件时加在回复的末尾（那时 `deliver` 工具调用还在执行，
+   * 一般就紧跟在它后面），
    * runner 不发对应的事件。`file` 和 `note` 是交付时的样子；成果被删除后 server 把 `removed` 改成 `true` 并发 `part` 事件，
    * 卡片显示「已删除」，不能再下载。
    */
