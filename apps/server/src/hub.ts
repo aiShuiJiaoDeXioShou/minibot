@@ -129,7 +129,7 @@ export type RoutineReply = CallReply;
  * `args` 只校验过字段和类型（`@minibot/protocol` 的 `parseRunnerMessage`），内容对不对（cron 是否合法、名称是否存在、
  * 是不是这个 Bot 能操作的）都要在处理函数里检查。同一个 `callId` 只会调用一次。
  */
-export type CallHandler<T extends CallTool> = (
+type CallHandler<T extends CallTool> = (
   source: CallSource,
   args: CallArgs[T],
 ) => Promise<string | CallReply>;

@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 /** 工具结果里除了文字还带图片时用它（连接工具可能返回图片）。`data` 是 base64。 */
-export type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
+type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
 
 /** 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字，或者文字加图片。 */
 export type ToolDef = {
