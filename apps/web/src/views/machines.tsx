@@ -293,7 +293,8 @@ export function MachinesView({
       </Card>
 
       {selected && (
-        <div className="grid items-start gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        // 窄屏时只有一列：写成 `grid-cols-1`（`minmax(0,1fr)`），否则台账里的长行会把这一列撑得比屏幕还宽。
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card>
             <CardHeader>
               <CardTitle>{zh`${selected.name}的台账`}</CardTitle>
