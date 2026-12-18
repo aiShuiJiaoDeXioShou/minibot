@@ -54,5 +54,5 @@
       }
     }
   ],
-  "ignorePatterns": ["dist"]
+  "ignorePatterns": ["dist", ".agents/skills", ".claude"]
 }

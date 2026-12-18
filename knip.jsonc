@@ -1,5 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // 安装到项目里的第三方技能脚本是外来文件，不参与本仓库的检查和格式化。
+  "ignore": [".agents/**"],
   "workspaces": {
     // 可执行文件的入口：只有 build.ts 里的 bun build 命令用到它，knip 看不出来。
     "apps/runner": { "entry": ["src/bin.ts"] },
