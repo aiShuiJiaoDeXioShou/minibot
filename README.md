@@ -14,7 +14,7 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 > - 主机上的 Bot 和 server 是同一个系统用户，读得到 server 的模型凭证（`<数据目录>/pi/auth.json`）和 server 进程的环境变量。
 > - 本机命令类型的连接（MCP）在 **server 那台机器上**、以 server 的系统用户运行。任何 Bot 都能让 server 执行它加的命令，不论 Bot 自己在哪台机器上。
 > - 成员在凭证卡片上填的令牌、密码明文存在数据库的 `connection_secrets` 表里，不加密。
-> - server 只提供 HTTP。放到公网上而不加 HTTPS 时，登录密码、加入密钥、模型的 API key 都是明文传输。HTTPS 要用反向代理自己加，见[部署文档](docs/deploy.md#放到公网反向代理加-https)。
+> - server 只提供 HTTP。放到公网上而不加 HTTPS 时，登录密码、加入密钥、模型的 API key 都是明文传输。HTTPS 要用反向代理自己加，见[部署文档](docs/deploy.md#6-放到公网反向代理加-https)。
 >
 > 适合：几个人的小团队，成员之间完全互信，机器是自己的，出了问题能自己收拾。
 > 不适合：需要区分权限、需要审计、机器上有不能让同事碰的东西、成员之间不完全信任、要对外开放给客户使用。
@@ -81,7 +81,7 @@ DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot minibot server
 
 server 那台机器的环境变量里已经有模型的 key（如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`），或者事先用 `minibot auth login` 存过凭证时，会跳过接入这一步，只选默认模型。
 
-加其他机器：在网页的「设置」里查看加入密钥，然后在那台机器上运行 runner，见[部署文档的「加机器」](docs/deploy.md#加机器)。
+加其他机器：在网页的「设置」里查看加入密钥，然后在那台机器上运行 runner，见[部署文档的「加机器」](docs/deploy.md#4-加机器)。
 
 ## 架构
 
