@@ -200,7 +200,12 @@ function whoSaid(
   here?: { sessionId: string; machineId: string },
 ) {
   if (row.authorKind === "member") return `成员 ${names.get(row.authorId) ?? "（已删除的成员）"}`;
-  if (row.authorKind === "routine") return `例行任务「${row.routineName ?? ""}」`;
+  if (row.authorKind === "routine") {
+    // 例行任务的消息记着它属于哪个 Bot（`authorId`）。
+    if (row.authorId === reader.id) return `你的例行任务「${row.routineName ?? ""}」`;
+    const owner = allBots.find((bot) => bot.id === row.authorId)?.name ?? "（已删除的 Bot）";
+    return `Bot ${owner} 的例行任务「${row.routineName ?? ""}」`;
+  }
   if (row.authorId === reader.id) {
     if (!run) return "server 的记录";
     if (here && run.sessionId === here.sessionId && run.machineId !== here.machineId)
@@ -711,7 +716,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       background: before.said,
       first: before.first,
       trigger: said,
-      triggerKind: author.kind,
+      triggerKind: author.kind === "routine" && author.botId !== bot.id ? "mention" : author.kind,
       handoff: chosen ? input.handoff : undefined,
       timezone: wake.timezone,
     });

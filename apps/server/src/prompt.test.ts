@@ -153,6 +153,25 @@ test("提示词：第一次被唤醒、例行任务触发、带交接时的写�
   );
 });
 
+test("提示词：别的 Bot 的例行任务 @ 了它时，写明指令是写给谁的、只做要它做的那部分", () => {
+  const prompt = buildPrompt({
+    where: "群聊「巡检」",
+    background: [],
+    first: false,
+    trigger: {
+      who: "Bot 巡检员 的例行任务「群巡检」",
+      at: now,
+      text: "查磁盘，再 @主机 让它报一下",
+    },
+    triggerKind: "mention",
+    timezone: tz,
+  });
+  assert.equal(
+    prompt,
+    "【这次的消息】Bot 巡检员 的例行任务「群巡检」在群聊「巡检」里触发了（2026-12-14 10:06）。下面的指令是写给它的，里面 @ 了你：只做指令里要你做的那部分，不要替它执行整条指令：\n\n查磁盘，再 @主机 让它报一下",
+  );
+});
+
 test("插话的写法", () => {
   assert.equal(
     steerText({ who: "成员 小王", at: now, text: "顺便看看内存" }, tz),
