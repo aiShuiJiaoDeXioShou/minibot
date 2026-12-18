@@ -250,6 +250,19 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(card?.kind === "deliverable" && card.removed, true);
   });
 
+  test("一次任务最多交付 50 个文件，再交付 429；下一次任务重新算", async () => {
+    await startJob("交付很多文件");
+    for (let i = 0; i < 50; i++)
+      assert.equal((await deliver("x", name(`part-${i}.txt`))).status, 200);
+    const res = await deliver("x", name("part-50.txt"));
+    assert.equal(res.status, 429);
+    assert.match(((await res.json()) as { error: string }).error, /已经交付了 50 个文件/);
+    await finish();
+    await startJob("再交付一个");
+    assert.equal((await deliver("x", name("next.txt"))).status, 200);
+    await finish();
+  });
+
   test("删除 Bot 时它的成果一起删，文件之后被清掉", async () => {
     await t.db.delete(bots).where(eq(bots.id, hostBot.id));
     assert.deepEqual(await t.db.select().from(deliverables), []);

@@ -156,6 +156,13 @@ export function deliverablesApi({ db, hub, files: store, events }: ApiDeps) {
 
   api.post("/runner/deliver", async (c) => {
     const job = runnerJob(c, hub);
+    // 一台出了问题的机器可以拿着自己的任务令牌不停地交付：按任务限个数，免得把 server 的磁盘写满。
+    const delivered = hub.job(job.id)?.parts.filter((part) => part.kind === "deliverable").length;
+    if ((delivered ?? 0) >= DELIVERABLES_PER_JOB_MAX)
+      throw new HttpError(
+        429,
+        `这次任务已经交付了 ${DELIVERABLES_PER_JOB_MAX} 个文件，不能再交付。把剩下的打包成一个文件，或者留到下一次任务`,
+      );
     const name = deliveredName(c.req.header("x-file-name"));
     const toolCallId = c.req.header("x-tool-call-id")?.trim() ?? "";
     if (!toolCallId || toolCallId.length > 200)
@@ -218,6 +225,9 @@ export function deliverablesApi({ db, hub, files: store, events }: ApiDeps) {
 
   return api;
 }
+
+/** 一次任务最多交付几个文件。 */
+const DELIVERABLES_PER_JOB_MAX = 50;
 
 const tooLarge = () =>
   new HttpError(

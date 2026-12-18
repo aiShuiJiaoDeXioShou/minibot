@@ -17,7 +17,7 @@ import {
   toolReply,
 } from "./connections.ts";
 import { FAKE_PNG, FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
-import { connectionSecrets, connections, messages } from "./schema.ts";
+import { connectionSecrets, connections, machines, messages } from "./schema.ts";
 import {
   connectRunner,
   FakeSocket,
@@ -471,6 +471,30 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       .where(eq(connectionSecrets.connectionId, id));
     assert.equal(left.length, 0);
     await finish(job.jobId);
+  });
+
+  test("本机命令类型的连接只有主机上的 Bot 能加、能改命令；别的机器上的 Bot 能加远程的", async () => {
+    await t.db
+      .insert(machines)
+      .values({ id: "m2", name: "backup-01", os: "linux", arch: "x64", runnerVersion: "0" });
+    const far = { jobId: "far", machineId: "m2", botId: other.id, sessionId: "far" };
+    const command = { kind: "stdio" as const, command: process.execPath, args: [FAKE_STDIO_PATH] };
+    await assert.rejects(
+      deps.connections.handle(far, { action: "add", name: "far-cmd", transport: command }),
+      /只有在主机上干活的 Bot 能添加和修改/,
+    );
+    assert.equal((await list()).filter((c) => c.name === "far-cmd").length, 0);
+    const added = await deps.connections.handle(far, {
+      action: "add",
+      name: "far-http",
+      transport: { kind: "http", url: fake.url, headers: {} },
+    });
+    assert.match(typeof added === "string" ? added : added.content, /已添加你自己的连接 far-http/);
+    await assert.rejects(
+      deps.connections.handle(far, { action: "update", name: "far-http", transport: command }),
+      /只有在主机上干活的 Bot 能添加和修改/,
+    );
+    await deps.connections.handle(far, { action: "remove", name: "far-http" });
   });
 
   test("团队共享的另一个 Bot 也能用；同名时用自己的", async () => {

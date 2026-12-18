@@ -42,7 +42,7 @@ import {
   type McpClient,
   type McpToolInfo,
 } from "./mcp-client.ts";
-import { bots, connectionSecrets, connections, messages } from "./schema.ts";
+import { bots, connectionSecrets, connections, machines, messages } from "./schema.ts";
 
 type Row = typeof connections.$inferSelect;
 type SecretPart = Extract<Part, { kind: "secret" }>;
@@ -727,12 +727,28 @@ export function createConnections(deps: {
     };
   }
 
+  // 本机命令类型的连接是在 server 那台机器上起进程。别的机器上的 Bot 本来碰不到 server 那台机器，
+  // 所以只让在主机上干活的 Bot 添加和改它的命令：主机 Bot 本来就能在那台机器上执行任何命令，没有多给它什么。
+  async function requireHostForCommand(source: CallSource, kind: "http" | "stdio"): Promise<void> {
+    if (kind !== "stdio") return;
+    const [machine] = await db
+      .select({ isHost: machines.isHost })
+      .from(machines)
+      .where(eq(machines.id, source.machineId));
+    if (machine?.isHost) return;
+    throw new Error(
+      "本机命令类型的连接是在 server 那台机器上运行命令，只有在主机上干活的 Bot 能添加和修改。" +
+        "请成员到主机上的 Bot 的对话里让它来加（要给所有 Bot 用就加成团队共享的）。远程（HTTP）类型的连接你可以自己加。",
+    );
+  }
+
   async function add(
     source: CallSource,
     args: Extract<McpArgs, { action: "add" }>,
   ): Promise<CallReply> {
     const name = checkName(args.name);
     const transport = checkTransport(args.transport);
+    await requireHostForCommand(source, transport.kind);
     const refs = secretRefs(transport.kind === "http" ? transport.headers! : transport.env!);
     checkHints(args.secretHints, refs);
     const ownerBotId = args.owner === "team" ? null : source.botId;
@@ -761,6 +777,7 @@ export function createConnections(deps: {
       throw new Error("update 至少要改 transport 或 rename 中的一项");
     const name = args.rename ? checkName(args.rename) : row.name;
     const transport = args.transport ? checkTransport(args.transport) : undefined;
+    if (transport) await requireHostForCommand(source, transport.kind);
     const before = secretRefs(rowValues(row));
     const after = transport
       ? secretRefs(transport.kind === "http" ? transport.headers! : transport.env!)
