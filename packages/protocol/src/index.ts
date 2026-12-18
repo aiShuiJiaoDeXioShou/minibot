@@ -311,8 +311,12 @@ export const SKILL_FILES_MAX = 200;
 /**
  * 一条技能的全部文件，上传和取用都用这个 JSON。`path` 是相对技能文件夹的路径，用 `/` 分隔，不能有 `..`、不能是绝对路径；
  * `executable` 是有没有执行权限（脚本要保持可执行）；`data` 是 base64 编码的内容。必须有 `SKILL.md`。
+ * `folder` 只在上传时带：机器上那个文件夹的名字，server 用它检查 `name` 和文件夹同名；取用时没有。
  */
-export type SkillBundle = { files: { path: string; executable: boolean; data: string }[] };
+export type SkillBundle = {
+  files: { path: string; executable: boolean; data: string }[];
+  folder?: string;
+};
 
 /**
  * 上传一个技能文件夹（D4 的 `install` 第一步）：`POST`，请求体是 `SkillBundle`。超过 `SKILL_FILE_MAX_BYTES`、`SKILL_MAX_BYTES`、
