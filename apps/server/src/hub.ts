@@ -10,7 +10,8 @@
  * Bot 的回复在内存里就是接口约定的 `Part[]`（`@minibot/protocol/api`）。runner 的四种事件这样变成它：
  * `delta` 追加到末尾那段还没写完的文字上（没有就先建一段）；`text` 是一段写完的文字，换掉那段没写完的；
  * `tool_start` 加一段 `running` 的工具调用；`tool_end` 给它填上结果。每次变化都调用 `onPart`。
- * 不是内置工具、也不是连接（MCP）工具（`mcp__` 开头）的工具调用（模型编出来的名字，runner 会直接回它「没有这个工具」）不记进回复。
+ * 不是内置工具、也不是这次任务下发过的连接（MCP）工具的工具调用（模型编出来的名字，runner 会直接回它「没有这个工具」）不记进回复。
+ * 连接工具的清单（`JobState.mcpTools`）在下发时定下，`mcp` 改动了连接时随处理函数的结果换成新的（`CallReply.mcpTools`）。
  *
  * 由 server 执行的工具（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）的 `call` 按 `tool` 转给 `HubOptions.calls` 里登记的处理函数，
  * 结果用 `result` 发回；没有登记处理函数的种类回失败。按 `callId` 去重：runner 重连后会把没等到 `result` 的 `call` 再发一遍，
@@ -32,6 +33,7 @@ import {
   type Hello,
   type Job,
   type JobEvent,
+  type JobMcpTool,
   type JobModel,
   type JobStatus,
   PROTOCOL_VERSION,
@@ -62,6 +64,8 @@ export type JobState = {
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   seq: number;
   token: string;
+  /** 这次任务能用的连接工具，按交给模型的名字查（D5）。`mcp` 改动了连接后换成新的。 */
+  mcpTools: Map<string, JobMcpTool>;
 };
 
 /**
@@ -126,6 +130,10 @@ export type CallReply = {
   images?: ResultImage[];
   routine?: { id: string; name: string };
   skill?: SkillChange;
+  /** `mcp` 工具成功改动了一条连接（D5）：填进那次工具调用的 `connection` 字段。 */
+  connection?: Extract<Part, { kind: "tool" }>["connection"];
+  /** `mcp` 工具改动连接之后这个 Bot 能用的全部连接工具（D5）：换掉这次任务的清单，并随 `result` 发给 runner。 */
+  mcpTools?: JobMcpTool[];
 };
 
 /** `skill` 工具改动了哪条技能（D4），和工具调用里的 `skill` 字段一样。 */
@@ -154,7 +162,9 @@ export type CallHandlers = { [T in CallTool]?: CallHandler<T> };
 /** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`calls.ts` 的 `callHandlers` 建好这张表）。 */
 export type HubOptions = HubListener & { calls?: CallHandlers };
 
-type Outcome = { ok: true; content: string; images?: ResultImage[] } | { ok: false; error: string };
+type Outcome =
+  | { ok: true; content: string; images?: ResultImage[]; mcpTools?: JobMcpTool[] }
+  | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 
@@ -169,9 +179,16 @@ const TOOLS: readonly string[] = [
   "mcp",
   "team_memory",
 ] satisfies BuiltinTool[];
-// shortcut: D5 改成只认这次任务下发的 `mcpTools` 里有的名字，并填上工具调用的 `mcp` 字段。
-const isToolName = (name: string): name is ToolName =>
-  TOOLS.includes(name) || name.startsWith("mcp__");
+// 内置工具，或者这次任务下发过的连接工具。
+const isToolName = (job: JobState, name: string): name is ToolName =>
+  TOOLS.includes(name) || job.mcpTools.has(name);
+
+// `mcp` 工具调用对上它的 `call`：两边的参数里都有动作和连接的名称（runner 去掉了名称两端的空白）。
+function mcpKey(args: unknown): string | undefined {
+  const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const name = trimmed(a.name);
+  return typeof a.action === "string" && name ? `${a.action}\n${name}` : undefined;
+}
 
 // runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/pi.ts`），截过的中间有一行「省略 N 个字符」。
 // 协议里没有「是否截断」这个字段，只能从结果本身看出来。
@@ -278,6 +295,9 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
   // 和 `routine` 一样是先有 `result` 后有 `tool_end`：`install` 按文件夹名、`remove` 和 `move` 按名称对上。任务结束时整个删掉。
   const skillRefs = new Map<string, Map<string, SkillRef>>();
   const skillChanges = new Map<string, SkillChange[]>();
+  // `mcp` 工具调用的参数（工具调用 id → `mcpKey`），和 `call` 成功改动了连接后的结果（`mcpKey` → `connection` 字段）。对法同上。
+  const mcpRefs = new Map<string, Map<string, string>>();
+  const mcpChanges = new Map<string, Map<string, NonNullable<CallReply["connection"]>>>();
 
   // 调用每一处登记的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
   function notify(call: (listener: HubListener) => void) {
@@ -338,7 +358,14 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
       changed(job, { index, part });
     } else if (event.kind === "tool_start") {
       closeText(job);
-      if (!isToolName(event.name)) return;
+      if (!isToolName(job, event.name)) return;
+      const key = event.name === "mcp" ? mcpKey(event.args) : undefined;
+      if (key) {
+        const refs = mcpRefs.get(job.id) ?? new Map<string, string>();
+        mcpRefs.set(job.id, refs);
+        refs.set(event.id, key);
+      }
+      const tool = job.mcpTools.get(event.name);
       const ref = event.name === "routine" ? routineRef(event.args) : undefined;
       if (ref) {
         const refs = routineRefs.get(job.id) ?? new Map<string, RoutineRef>();
@@ -356,6 +383,9 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         id: event.id,
         tool: event.name,
         target: toolTarget(event.name, event.args),
+        ...(tool && {
+          mcp: { connectionId: tool.connectionId, connection: tool.connection, tool: tool.tool },
+        }),
         state: "running",
       };
       job.parts.push(part);
@@ -373,6 +403,10 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         ? takeSkillChange(job.id, skillRefs.get(job.id)?.get(event.id))
         : undefined;
       skillRefs.get(job.id)?.delete(event.id);
+      const key = mcpRefs.get(job.id)?.get(event.id);
+      mcpRefs.get(job.id)?.delete(event.id);
+      const connection = key ? mcpChanges.get(job.id)?.get(key) : undefined;
+      if (key) mcpChanges.get(job.id)?.delete(key);
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
@@ -381,6 +415,7 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
           TRUNCATION_MARK.test(event.output) && { truncated: true }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
+        ...(event.ok && connection && { connection }),
       };
       job.parts[index] = part;
       changed(job, { index, part });
@@ -397,6 +432,8 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     routineNames.delete(job.id);
     skillRefs.delete(job.id);
     skillChanges.delete(job.id);
+    mcpRefs.delete(job.id);
+    mcpChanges.delete(job.id);
     closeText(job);
     job.parts.forEach((part, index) => {
       if (part.kind !== "tool" || part.state !== "running") return;
@@ -465,10 +502,20 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
               skillChanges.set(jobId, changes);
               changes.push(reply.skill);
             }
+            const live = jobs.get(jobId);
+            const key = msg.tool === "mcp" ? mcpKey(msg.args) : undefined;
+            if (live && key && reply.connection) {
+              const changes = mcpChanges.get(jobId) ?? new Map();
+              mcpChanges.set(jobId, changes);
+              changes.set(key, reply.connection);
+            }
+            if (live && reply.mcpTools)
+              live.mcpTools = new Map(reply.mcpTools.map((tool) => [tool.name, tool]));
             return {
               ok: true,
               content: reply.content,
               ...(reply.images?.length && { images: reply.images }),
+              ...(reply.mcpTools && { mcpTools: reply.mcpTools }),
             };
           },
           (error: unknown): Outcome => ({
@@ -612,6 +659,7 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         seq: 0,
         token: randomBytes(24).toString("base64url"),
+        mcpTools: new Map(input.mcpTools.map((tool) => [tool.name, tool])),
       };
       jobs.set(job.id, job);
       tokens.set(job.token, job);
@@ -665,6 +713,18 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
       const index = job.parts.length - 1;
       changed(job, { index, part });
       return index;
+    },
+
+    /**
+     * 换掉执行中任务的回复里的第 `index` 段（D5：凭证卡片的状态变了），并像别的变化一样调用 `onPart`。
+     * @returns 换上了没有；任务不存在、已经结束、没有这一段时是 `false`，什么都不做（调用方自己改已入库的消息）
+     */
+    replacePart(jobId: string, index: number, part: Part): boolean {
+      const job = jobs.get(jobId);
+      if (!job || index < 0 || index >= job.parts.length) return false;
+      job.parts[index] = part;
+      changed(job, { index, part });
+      return true;
     },
 
     /**

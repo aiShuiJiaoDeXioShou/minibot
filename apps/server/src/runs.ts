@@ -473,9 +473,13 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     const rows = [...late.toReversed(), ...fresh.toReversed()].filter(({ message, run }) => {
       if (message.authorKind === "bot") {
         if (message.authorId !== bot.id) return true;
-        // 它自己的话：没有任务的是离线之类的提示，不带，换机器的事件行除外；同一段上下文里的它本来就记得；
-        // 只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
-        if (run === null) return isMachineChange(message.parts);
+        // 它自己的话：没有任务的是离线之类的提示，不带；server 替它发的、它自己不知道的事除外（D1 换机器的事件行、
+        // D5 成员填了凭证）。同一段上下文里的它本来就记得；只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
+        if (run === null)
+          return (
+            isMachineChange(message.parts) ||
+            message.parts.some((part) => part.kind === "secret-filled")
+          );
         return run.sessionId !== sessionId || run.machineId !== machineId;
       }
       // 它上一次任务执行期间发给它的消息已经作为插话交给它了，不再重复。
@@ -577,6 +581,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       seq: 0,
       token: "",
+      mcpTools: new Map(),
     };
     live.set(id, {
       id,

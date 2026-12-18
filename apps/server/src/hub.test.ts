@@ -680,10 +680,18 @@ test("appendPart 往执行中的回复末尾加一段；jobByToken 只认执行�
   assert.equal(hub.jobByToken(token), undefined);
 });
 
-test("新的内置工具和连接工具记进回复，target 按工具取", () => {
+test("新的内置工具和连接工具记进回复，target 按工具取；只认这次任务下发过的连接工具，并填上 mcp 字段", () => {
   const hub = createHub("k");
   const ws = connect(hub);
-  const jobId = hub.startJob(input)!;
+  const search = {
+    name: "mcp__github__search",
+    connectionId: "c1",
+    description: "",
+    parameters: {},
+    connection: "github",
+    tool: "search",
+  };
+  const jobId = hub.startJob({ ...input, mcpTools: [search] })!;
   const start = (seq: number, id: string, name: string, args: unknown) =>
     ws.receive({ type: "event", jobId, seq, event: { kind: "tool_start", id, name, args } });
   start(1, "a", "deliver", { path: "/tmp/r.md" });
@@ -691,8 +699,10 @@ test("新的内置工具和连接工具记进回复，target 按工具取", () =
   start(3, "c", "team_memory", { action: "append", text: "x" });
   start(4, "d", "mcp__github__search", { q: "x" });
   start(5, "e", "编出来的", {});
+  start(6, "f", "mcp__github__other", {});
+  const parts = hub.job(jobId)!.parts;
   assert.deepEqual(
-    hub.job(jobId)!.parts.map((p) => (p.kind === "tool" ? [p.tool, p.target] : p.kind)),
+    parts.map((p) => (p.kind === "tool" ? [p.tool, p.target] : p.kind)),
     [
       ["deliver", "/tmp/r.md"],
       ["skill", "install log-check"],
@@ -700,4 +710,81 @@ test("新的内置工具和连接工具记进回复，target 按工具取", () =
       ["mcp__github__search", ""],
     ],
   );
+  const last = parts[3]!;
+  assert.deepEqual(last.kind === "tool" && last.mcp, {
+    connectionId: "c1",
+    connection: "github",
+    tool: "search",
+  });
+});
+
+test("mcp 改动连接后：工具调用填上 connection，结果带回新的工具清单，之后认新的工具", async () => {
+  const tool = {
+    name: "mcp__fs__read",
+    connectionId: "c2",
+    description: "",
+    parameters: {},
+    connection: "fs",
+    tool: "read",
+  };
+  const hub = createHub("k", {
+    calls: {
+      mcp: async () => ({
+        content: "已添加",
+        connection: { action: "add", name: "fs", owner: { kind: "bot", botId: "b1" } },
+        mcpTools: [tool],
+      }),
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  ws.receive({
+    type: "event",
+    jobId,
+    seq: 1,
+    event: { kind: "tool_start", id: "t1", name: "mcp", args: { action: "add", name: " fs " } },
+  });
+  const args = { action: "add", name: "fs", transport: { kind: "stdio", command: "x" } };
+  ws.receive({ type: "call", jobId, callId: "k1", tool: "mcp", args });
+  await new Promise((r) => setTimeout(r, 10));
+  const result = ws.sent.find((m) => m.type === "result");
+  assert.deepEqual(result.mcpTools, [tool]);
+  ws.receive({
+    type: "event",
+    jobId,
+    seq: 2,
+    event: { kind: "tool_end", id: "t1", ok: true, output: "已添加" },
+  });
+  ws.receive({
+    type: "event",
+    jobId,
+    seq: 3,
+    event: { kind: "tool_start", id: "t2", name: "mcp__fs__read", args: {} },
+  });
+  const parts = hub.job(jobId)!.parts;
+  assert.deepEqual(parts[0]!.kind === "tool" && parts[0]!.connection, {
+    action: "add",
+    name: "fs",
+    owner: { kind: "bot", botId: "b1" },
+  });
+  assert.equal(parts[1]!.kind === "tool" && parts[1]!.mcp?.connection, "fs");
+});
+
+test("replacePart 换掉执行中回复的一段并通知；任务不在或下标不对时什么都不做", () => {
+  const changes: PartChange[] = [];
+  const hub = createHub("k", { onPart: (_, change) => void changes.push(change) });
+  connect(hub);
+  const jobId = hub.startJob(input)!;
+  const card = {
+    kind: "secret" as const,
+    connectionId: "c1",
+    connection: "gh",
+    name: "TOKEN",
+    state: "waiting" as const,
+  };
+  hub.appendPart(jobId, card);
+  assert.equal(hub.replacePart(jobId, 0, { ...card, state: "filled" }), true);
+  assert.deepEqual(changes.at(-1), { index: 0, part: { ...card, state: "filled" } });
+  assert.equal(hub.replacePart(jobId, 5, card), false);
+  assert.equal(hub.replacePart("nope", 0, card), false);
 });

@@ -103,7 +103,7 @@ async function listBots(db: Db, hub: Hub): Promise<Bot[]> {
 }
 
 /** Bot 的四个接口，挂在 `/api` 下。 */
-export function botsApi({ db, hub, models, events, runs }: ApiDeps) {
+export function botsApi({ db, hub, models, events, runs, connections }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   async function botById(id: string): Promise<Bot> {
@@ -207,6 +207,8 @@ export function botsApi({ db, hub, models, events, runs }: ApiDeps) {
     hub.stopBot(id);
     await runs.settled();
     await db.delete(bots).where(eq(bots.id, id));
+    // 它自己的连接和凭证已经被级联删掉，进程里的连接也断开（D5）。
+    await connections.prune();
     events.publish({ type: "changed", resource: "bots" });
     events.publish({ type: "changed", resource: "chats" });
     // 它自己的技能随 Bot 一起删了（外键级联），看板的「技能」要重新取（D4）。

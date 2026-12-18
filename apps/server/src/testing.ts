@@ -23,6 +23,7 @@ import type { WebSocket } from "ws";
 import type { ApiDeps } from "./api/http.ts";
 import { type Database, type Db, openDatabase } from "./db.ts";
 import { callHandlers } from "./calls.ts";
+import { createConnections } from "./connections.ts";
 import { createEvents } from "./events.ts";
 import { createFileStore } from "./files.ts";
 import { createHub, type Hub } from "./hub.ts";
@@ -158,7 +159,8 @@ export function loginableProvider(options: {
 /**
  * 给测试装一份接口的依赖，接法和 `main.ts` 一样：hub 报上来的事经 `persist` 和 `runs` 写进 `db`，再由 `events` 通知网页。
  * 顺带插入 `settings` 那一行（`main.ts` 启动时也会做）。每调用一次得到一套新的 hub 和 events；同一个 `db` 上可以建多套。
- * 由 server 执行的工具调用经 hub 按 `calls.ts` 的表交出去，和 `main.ts` 一样；`routines.start` 不会自动调用。文件存在一个临时目录里。
+ * 由 server 执行的工具调用经 hub 按 `calls.ts` 的表交出去，和 `main.ts` 一样；`routines.start`、`connections.start` 不会自动调用，
+ * 用到连接的测试结束时要调用 `connections.close()`（结束本机命令的进程）。文件存在一个临时目录里。
  * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份，
  *   换 `serverUrl` 时 `routines` 用的也是它。`clock` 是例行任务用的时钟，不写就是系统时钟
  * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`（换了 `joinKey` 时 hub 也用换过的；
@@ -180,11 +182,13 @@ export async function testDeps(
     onLedger: persist.ledger,
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
-    calls: callHandlers(() => ({ routines, skills, teamMemory })),
+    calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
   });
   const models = over.models ?? (await testModels());
   const runs = createRuns({ db, hub, models, events });
   const skills = createSkills({ db, events });
+  const connections =
+    over.connections ?? createConnections({ db, hub, events, settled: runs.settled });
   const routines = createRoutines({
     db,
     runs,
@@ -201,6 +205,7 @@ export async function testDeps(
     persist,
     runs,
     routines,
+    connections,
     files: createFileStore(db, mkdtempSync(join(tmpdir(), "minibot-test-files-"))),
     joinKey,
     serverUrl: undefined,

@@ -20,6 +20,7 @@ import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { callHandlers } from "./calls.ts";
+import { createConnections } from "./connections.ts";
 import { createEvents } from "./events.ts";
 import { createFileStore, startSweeping } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
@@ -70,10 +71,11 @@ const hub = createHub(joinKey.current, {
   onLedger: persist.ledger,
   onMemory: persist.memory,
   onLateMemory: persist.lateMemory,
-  calls: callHandlers(() => ({ routines, skills, teamMemory })),
+  calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
 });
 const runs = createRuns({ db, hub, models, events });
 const skills = createSkills({ db, events });
+const connections = createConnections({ db, hub, events, settled: runs.settled });
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;
@@ -93,6 +95,7 @@ const routines = createRoutines({
 const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await routines.start();
+void connections.start();
 const files = createFileStore(db);
 // 删 Bot、删对话、删成果之后没人引用的文件，和一直没发出去的附件，每小时清一次。
 startSweeping(files);
@@ -104,6 +107,7 @@ const deps: ApiDeps = {
   persist,
   runs,
   routines,
+  connections,
   files,
   joinKey,
   serverUrl,
@@ -171,6 +175,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     stopping = true;
     routines.stop();
     hostRunner?.kill();
-    // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出。
-    void settleCredentials(models).finally(() => process.exit(0));
+    // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；本机命令类型的连接的进程要结束掉，不留下来。
+    void Promise.all([settleCredentials(models), connections.close()]).finally(() =>
+      process.exit(0),
+    );
   });

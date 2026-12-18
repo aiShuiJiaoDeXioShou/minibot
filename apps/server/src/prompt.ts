@@ -160,6 +160,15 @@ export function replyText(
       }
       if (part.kind === "deliverable")
         return `（交付了文件 ${part.file.name}${part.note ? `：${part.note}` : ""}${part.removed ? "，后来被成员删除了" : ""}）`;
+      if (part.kind === "secret")
+        return `（请成员在凭证卡片上填写连接 ${part.connection} 的凭证 ${part.name}）`;
+      if (part.kind === "secret-filled") {
+        const who = memberName?.(part.memberId);
+        const result = part.result.ok
+          ? `连接已连上，提供 ${part.result.tools} 个工具`
+          : `连接没有连上：${part.result.error}`;
+        return `（${who ? `成员 ${who}` : "成员"}填写了连接 ${part.connection} 的凭证 ${part.name}，${result}）`;
+      }
       return "";
     })
     .filter((piece) => piece.trim() !== "")

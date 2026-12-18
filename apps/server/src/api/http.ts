@@ -16,6 +16,7 @@ import type { Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
+import type { Connections } from "../connections.ts";
 import type { Db } from "../db.ts";
 import type { Events } from "../events.ts";
 import type { FileStore } from "../files.ts";
@@ -42,6 +43,8 @@ export type ApiDeps = {
   runs: Runs;
   /** 例行任务：给接口用的列出、启用停用、删除、触发，webhook 的入口，团队默认时区改了之后重排定时。 */
   routines: Routines;
+  /** 连接（MCP，D5）：列出、成员填凭证、删 Bot 之后断开它的连接。 */
+  connections: Connections;
   /** 成果和附件的文件存储（`files.ts`）：存、取、删。 */
   files: FileStore;
   /** 实际生效的加入密钥和更换它：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，生效的是环境变量的值，不能更换。 */

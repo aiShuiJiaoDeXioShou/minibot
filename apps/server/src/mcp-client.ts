@@ -1,0 +1,474 @@
+/**
+ * 连接（MCP，D5）的客户端：只实现这一版用到的三个方法 `initialize`、`tools/list`、`tools/call`（加上探活用的 `ping`），
+ * 两种传输：远程的按 MCP 的 Streamable HTTP（每个请求一次 POST，响应是 JSON 或 SSE），本机命令按标准输入输出（一行一条 JSON-RPC）。
+ *
+ * 没有用官方的 `@modelcontextprotocol/sdk`：它带着 express、zod、ajv 等一串依赖，都要打进发布包；而这里只要三个方法，
+ * 自己写更小，也方便控制子进程的环境变量、超时和错误信息（错误信息会交给模型和网页，要写成中文，并且由调用方抹掉凭证）。
+ *
+ * 收到的内容一律不可信：响应要是 JSON-RPC 的格式，工具清单逐条校验，不合格的工具丢掉；单条消息超过上限时按出错处理。
+ * 抛出的错误都是 `McpError`，`message` 是一句中文原因（可能夹带服务返回的文字，调用方负责抹掉凭证）。
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+
+/** 发起连接时用的 MCP 协议版本。服务回的版本不同也接受，之后的请求头带服务回的那个。 */
+const PROTOCOL_VERSION = "2025-06-18";
+
+// 一条消息（一行或一个响应体）最多这么多字节：4 张 5 MB 的图片按 base64 编码后约 27 MB。
+const MESSAGE_MAX_BYTES = 40 * 1024 * 1024;
+// 工具清单最多翻几页、最多留几个工具。
+const LIST_PAGES_MAX = 20;
+const TOOLS_MAX = 500;
+// 命令退出时，错误信息里带上它最后输出到标准错误的这么多个字符。
+const STDERR_TAIL = 600;
+
+/** 连接、调用失败。`message` 是给人和模型看的一句中文。 */
+export class McpError extends Error {}
+
+/** MCP 服务提供的一个工具。`inputSchema` 是参数的 JSON Schema，已经确认是一个对象。 */
+export type McpToolInfo = {
+  name: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+};
+
+/** `tools/call` 的结果：`content` 是服务给的内容数组（还没校验每一项），`isError` 是服务报告的出错。 */
+export type McpCallResult = { content: unknown[]; isError: boolean; structuredContent?: unknown };
+
+/** 一条已经完成握手的连接。 */
+export type McpClient = {
+  /** 握手后取到的工具清单。 */
+  tools: McpToolInfo[];
+  /** 调用一个工具。超时、连接断开、服务回 JSON-RPC 错误时抛 `McpError`；服务报告的工具出错不抛，看 `isError`。 */
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<McpCallResult>;
+  /** 重新取一次工具清单（服务通知清单变了时）。 */
+  listTools(): Promise<McpToolInfo[]>;
+  /** 探活，失败时抛 `McpError`。 */
+  ping(timeoutMs: number): Promise<void>;
+  /** 断开。本机命令会结束整个进程组，等它退出（最多 2 秒，之后强制结束）。可以重复调用。 */
+  close(): Promise<void>;
+};
+
+/** `connectHttp`、`connectStdio` 共用的选项。 */
+export type ConnectOptions = {
+  /** 握手和取工具清单各自最多等多久，毫秒。 */
+  timeoutMs: number;
+  /** 连接在握手之后断开时调用一次（命令退出、标准输出关闭）。主动 `close` 不调用。 */
+  onClose?: (reason: string) => void;
+  /** 服务通知工具清单变了（`notifications/tools/list_changed`）。只有本机命令收得到。 */
+  onToolsChanged?: () => void;
+};
+
+type RpcResponse = { id: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } };
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+// JSON-RPC 的错误响应写成一句话。服务给的文字截短，免得一大段堆栈进了工具结果。
+function rpcError(error: RpcResponse["error"]): McpError {
+  const text = typeof error?.message === "string" ? error.message.slice(0, 500) : "未知错误";
+  return new McpError(`MCP 服务返回错误：${text}`);
+}
+
+function resultOf(response: RpcResponse): unknown {
+  if (response.error !== undefined) throw rpcError(response.error);
+  return response.result;
+}
+
+// 工具清单里的一项，不合格的返回 `undefined`（丢掉，不让整条连接失败）。
+function toolInfo(v: unknown): McpToolInfo | undefined {
+  if (!isObject(v) || typeof v.name !== "string" || v.name.trim() === "") return undefined;
+  const schema = isObject(v.inputSchema) ? v.inputSchema : {};
+  return {
+    name: v.name.slice(0, 200),
+    ...(typeof v.description === "string" &&
+      v.description.trim() && { description: v.description.slice(0, 4000) }),
+    inputSchema: { ...schema, type: "object" },
+  };
+}
+
+async function listAll(request: (method: string, params: object) => Promise<unknown>) {
+  const tools: McpToolInfo[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < LIST_PAGES_MAX; page++) {
+    const result = await request("tools/list", cursor ? { cursor } : {});
+    if (!isObject(result) || !Array.isArray(result.tools))
+      throw new McpError("MCP 服务返回的工具清单格式不对");
+    for (const item of result.tools) {
+      const tool = toolInfo(item);
+      if (tool && !tools.some((t) => t.name === tool.name)) tools.push(tool);
+    }
+    cursor = typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : "";
+    if (!cursor || tools.length >= TOOLS_MAX) break;
+  }
+  return tools.slice(0, TOOLS_MAX);
+}
+
+function callResult(result: unknown): McpCallResult {
+  if (!isObject(result)) throw new McpError("MCP 服务返回的调用结果格式不对");
+  return {
+    content: Array.isArray(result.content) ? result.content : [],
+    isError: result.isError === true,
+    ...(result.structuredContent !== undefined && {
+      structuredContent: result.structuredContent,
+    }),
+  };
+}
+
+const initializeParams = {
+  protocolVersion: PROTOCOL_VERSION,
+  capabilities: {},
+  clientInfo: { name: "minibot", version: "0.2" },
+};
+
+// 读一个响应体，超过上限时放弃。
+async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (!body) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    if (size > MESSAGE_MAX_BYTES) throw new McpError("MCP 服务返回的内容太大");
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+// 在 SSE 流里找 `id` 对应的响应。服务在响应之前可能先发通知或请求，跳过；流结束都没有等到时出错。
+async function readSse(body: ReadableStream<Uint8Array> | null, id: number): Promise<RpcResponse> {
+  if (!body) throw new McpError("MCP 服务的响应是空的");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let data: string[] = [];
+  let size = 0;
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MESSAGE_MAX_BYTES) throw new McpError("MCP 服务返回的内容太大");
+      buffer += decoder.decode(value, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        buffer = buffer.slice(newline + 1);
+        if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        else if (line === "" && data.length > 0) {
+          const message = parseJson(data.join("\n"));
+          data = [];
+          for (const item of Array.isArray(message) ? message : [message])
+            if (isObject(item) && item.id === id && !("method" in item)) return item as RpcResponse;
+        }
+      }
+    }
+  } finally {
+    // 拿到响应之后不再读剩下的流：服务可能一直开着它。
+    void reader.cancel().catch(() => {});
+  }
+  throw new McpError("MCP 服务没有返回响应就结束了");
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // 不是 JSON，由调用方按格式不对处理
+    return undefined;
+  }
+}
+
+// fetch 失败时的原因：Node 把 ECONNREFUSED 之类放在 `cause` 里。
+function networkReason(error: unknown, url: URL): string {
+  const cause = (error as { cause?: { code?: unknown; message?: unknown } }).cause;
+  const code = typeof cause?.code === "string" ? cause.code : undefined;
+  if (code === "ECONNREFUSED") return `连不上 ${url.host}（拒绝连接）`;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `连不上 ${url.host}（找不到这个地址）`;
+  if (code) return `连不上 ${url.host}（${code}）`;
+  return `连不上 ${url.host}（${error instanceof Error ? error.message : String(error)}）`;
+}
+
+/**
+ * 连上一个远程的 MCP 服务（Streamable HTTP）：握手、发 `notifications/initialized`、取工具清单。
+ * HTTP 没有常开的连接，断开要靠调用方定时 `ping` 发现；`onClose` 不会被调用。
+ * @param headers 已经展开过的请求头（含凭证）
+ * @throws `McpError`：连不上、鉴权失败（HTTP 401、403）、超时、返回的不是 MCP 的响应
+ */
+export async function connectHttp(
+  url: string,
+  headers: Record<string, string>,
+  options: ConnectOptions,
+): Promise<McpClient> {
+  const target = new URL(url);
+  let nextId = 1;
+  let sessionId: string | undefined;
+  let version = PROTOCOL_VERSION;
+  const closing = new AbortController();
+
+  async function post(body: object, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+    const signals = [AbortSignal.timeout(timeoutMs), closing.signal];
+    if (signal) signals.push(signal);
+    const all = AbortSignal.any(signals);
+    let response: Response;
+    try {
+      response = await fetch(target, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": version,
+          ...(sessionId && { "mcp-session-id": sessionId }),
+        },
+        body: JSON.stringify(body),
+        signal: all,
+      });
+    } catch (error) {
+      if (signal?.aborted) throw new McpError("已停止");
+      if (all.aborted)
+        throw new McpError(`MCP 服务在 ${Math.round(timeoutMs / 1000)} 秒内没有响应`);
+      throw new McpError(networkReason(error, target));
+    }
+    if (response.ok) return response;
+    const text = (await readCapped(response.body).catch(() => "")).trim().slice(0, 300);
+    const detail = text ? `：${text}` : "";
+    if (response.status === 401 || response.status === 403)
+      throw new McpError(`鉴权失败（HTTP ${response.status}）${detail}`);
+    if (response.status === 404 && sessionId)
+      throw new McpError("MCP 服务的会话已失效（HTTP 404），需要重新连接");
+    throw new McpError(`MCP 服务返回 HTTP ${response.status}${detail}`);
+  }
+
+  async function request(method: string, params: object, timeoutMs: number, signal?: AbortSignal) {
+    const id = nextId++;
+    const response = await post({ jsonrpc: "2.0", id, method, params }, timeoutMs, signal);
+    if (method === "initialize") sessionId = response.headers.get("mcp-session-id") ?? undefined;
+    const type = response.headers.get("content-type") ?? "";
+    let message: unknown;
+    if (type.includes("text/event-stream")) message = await readSse(response.body, id);
+    else {
+      const parsed = parseJson(await readCapped(response.body));
+      message = Array.isArray(parsed) ? parsed.find((m) => isObject(m) && m.id === id) : parsed;
+    }
+    if (!isObject(message) || (!("result" in message) && !("error" in message)))
+      throw new McpError("返回的不是 MCP 的响应，地址对吗？");
+    return resultOf(message as RpcResponse);
+  }
+
+  const init = await request("initialize", initializeParams, options.timeoutMs);
+  if (isObject(init) && typeof init.protocolVersion === "string") version = init.protocolVersion;
+  // 通知没有响应（服务回 202），失败也不影响之后的请求。
+  await post({ jsonrpc: "2.0", method: "notifications/initialized" }, options.timeoutMs)
+    .then((r) => r.body?.cancel())
+    .catch(() => {});
+  const listTools = () => listAll((method, params) => request(method, params, options.timeoutMs));
+  const tools = await listTools();
+
+  return {
+    tools,
+    listTools,
+    call: async (name, args, timeoutMs, signal) =>
+      callResult(await request("tools/call", { name, arguments: args }, timeoutMs, signal)),
+    ping: async (timeoutMs) => void (await request("ping", {}, timeoutMs)),
+    async close() {
+      if (closing.signal.aborted) return;
+      closing.abort();
+      // 告诉服务结束这个会话；失败没关系，服务自己也会过期清掉。
+      if (sessionId)
+        await fetch(target, {
+          method: "DELETE",
+          headers: { ...headers, "mcp-session-id": sessionId },
+          signal: AbortSignal.timeout(2000),
+        })
+          .then((r) => r.body?.cancel())
+          .catch(() => {});
+    },
+  };
+}
+
+/**
+ * 在 server 这台机器上运行一条命令，经标准输入输出和它说 MCP：握手、取工具清单。
+ * 命令自成一个进程组（`detached`），`close` 时连同它拉起的子进程一起结束。
+ * @param env 子进程的全部环境变量（调用方已经只放了 `PATH`、`HOME` 和连接写明的那些）
+ * @throws `McpError`：命令启动不了、握手前就退出、超时、输出的不是 MCP 消息
+ */
+export async function connectStdio(
+  command: string,
+  args: string[],
+  env: Record<string, string>,
+  options: ConnectOptions,
+): Promise<McpClient> {
+  let child: ChildProcess;
+  try {
+    child = spawn(command, args, {
+      env,
+      cwd: env.HOME,
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
+    });
+  } catch (error) {
+    throw new McpError(`命令启动不了：${error instanceof Error ? error.message : String(error)}`);
+  }
+  let nextId = 1;
+  let stderr = "";
+  let ended: string | undefined;
+  let closedByUs = false;
+  // 握手完成之后才算连上：在这之前断开由 `connectStdio` 抛错，不调用 `onClose`。
+  let ready = false;
+  const waiting = new Map<number, { done(r: RpcResponse): void; fail(e: McpError): void }>();
+  const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
+
+  function end(reason: string) {
+    if (ended !== undefined) return;
+    ended = reason;
+    for (const entry of waiting.values()) entry.fail(new McpError(reason));
+    waiting.clear();
+    if (!closedByUs && ready) options.onClose?.(reason);
+  }
+
+  const tail = () => {
+    const text = stderr.trim();
+    return text ? `：${text.slice(-STDERR_TAIL)}` : "";
+  };
+  child.on("error", (error: NodeJS.ErrnoException) =>
+    end(
+      error.code === "ENOENT"
+        ? `命令 ${command} 不存在（PATH 里找不到）`
+        : `命令启动不了：${error.message}`,
+    ),
+  );
+  child.on("exit", (code, signal) =>
+    end(`命令退出了（${signal ? `信号 ${signal}` : `退出码 ${code}`}）${tail()}`),
+  );
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4 * STDERR_TAIL);
+  });
+  // 子进程先退出时往它的标准输入写会报 EPIPE；原因由 exit 事件给出，这里只要接住。
+  child.stdin?.on("error", () => {});
+
+  let buffer = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    buffer += chunk.toString();
+    if (buffer.length > MESSAGE_MAX_BYTES) {
+      end("MCP 服务输出的一条消息太大");
+      killGroup("SIGKILL");
+      return;
+    }
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      // 有的服务会往标准输出打日志，不是 JSON 的行跳过。
+      if (line) onMessage(parseJson(line));
+    }
+  });
+
+  function write(message: object) {
+    if (ended !== undefined) return;
+    child.stdin?.write(`${JSON.stringify(message)}\n`);
+  }
+
+  function onMessage(message: unknown) {
+    if (!isObject(message)) return;
+    if (typeof message.method === "string") {
+      // 服务发来的请求：只回 ping，别的回「不支持」。
+      if ("id" in message)
+        write(
+          message.method === "ping"
+            ? { jsonrpc: "2.0", id: message.id, result: {} }
+            : {
+                jsonrpc: "2.0",
+                id: message.id,
+                error: { code: -32601, message: "Method not found" },
+              },
+        );
+      else if (message.method === "notifications/tools/list_changed") options.onToolsChanged?.();
+      return;
+    }
+    if (typeof message.id !== "number") return;
+    const entry = waiting.get(message.id);
+    waiting.delete(message.id);
+    entry?.done(message as RpcResponse);
+  }
+
+  function request(method: string, params: object, timeoutMs: number, signal?: AbortSignal) {
+    return new Promise<unknown>((resolve, reject) => {
+      if (ended !== undefined) return reject(new McpError(ended));
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(new McpError(`MCP 服务在 ${Math.round(timeoutMs / 1000)} 秒内没有响应`));
+      }, timeoutMs);
+      const onAbort = () => {
+        clearTimeout(timer);
+        waiting.delete(id);
+        reject(new McpError("已停止"));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      waiting.set(id, {
+        done(response) {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          try {
+            resolve(resultOf(response));
+          } catch (error) {
+            reject(error);
+          }
+        },
+        fail(error) {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      });
+      write({ jsonrpc: "2.0", id, method, params });
+    });
+  }
+
+  function killGroup(signal: NodeJS.Signals) {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // 进程组已经不在了
+    }
+  }
+
+  async function close() {
+    closedByUs = true;
+    end("连接已断开");
+    child.stdin?.end();
+    killGroup("SIGTERM");
+    const timer = setTimeout(() => killGroup("SIGKILL"), 2000);
+    await exited;
+    clearTimeout(timer);
+  }
+
+  try {
+    const init = await request("initialize", initializeParams, options.timeoutMs);
+    if (!isObject(init)) throw new McpError("MCP 服务的握手响应格式不对");
+    write({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const listTools = () => listAll((method, params) => request(method, params, options.timeoutMs));
+    const tools = await listTools();
+    ready = true;
+    return {
+      tools,
+      listTools,
+      call: async (name, input, timeoutMs, signal) =>
+        callResult(await request("tools/call", { name, arguments: input }, timeoutMs, signal)),
+      ping: async (timeoutMs) => void (await request("ping", {}, timeoutMs)),
+      close,
+    };
+  } catch (error) {
+    // 握手失败时命令可能刚退出，等一下 exit 事件，原因里才有退出码和标准错误。
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 200))]);
+    const reason = ended ?? (error instanceof Error ? error.message : String(error));
+    await close();
+    throw new McpError(reason);
+  }
+}
