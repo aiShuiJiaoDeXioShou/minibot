@@ -111,12 +111,7 @@ export type CardPaths = {
  * 一张凭证卡片的地址：打开它所在的对话并滚到那条消息，再滚到卡片上。
  * @param chat 卡片所在的对话
  */
-export function cardPath(
-  chat: Chat,
-  messageId: string,
-  connectionId: string,
-  pathOf: CardPaths,
-): string {
+function cardPath(chat: Chat, messageId: string, connectionId: string, pathOf: CardPaths): string {
   const page =
     chat.kind === "bot"
       ? pathOf.botMessage(chat.botId, messageId)
