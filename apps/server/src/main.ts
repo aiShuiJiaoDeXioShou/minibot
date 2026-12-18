@@ -75,7 +75,13 @@ const hub = createHub(joinKey.current, {
 });
 const runs = createRuns({ db, hub, models, events });
 const skills = createSkills({ db, events });
-const connections = createConnections({ db, hub, events, settled: runs.settled });
+const connections = createConnections({
+  db,
+  hub,
+  events,
+  reservedEnv: credentialEnv,
+  settled: runs.settled,
+});
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;

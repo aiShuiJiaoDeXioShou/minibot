@@ -158,18 +158,28 @@ export function secretRefs(values: Record<string, string>): string[] {
 const rowValues = (row: Pick<Row, "transport" | "headers" | "env">) =>
   row.transport === "http" ? row.headers : row.env;
 
+// server 自己的配置：数据库地址和 PostgreSQL 客户端读的变量、`MINIBOT_` 开头的（加入密钥、数据目录等）。
+// 连接的地址由 Bot 定，Bot 又可能被网页、文件里的内容诱导，所以 `${env:…}` 不能取这些，否则一条请求头就能把它们发到任意地址。
+const SERVER_ENV = /^(?:DATABASE_URL|PG[A-Z]+|MINIBOT_[A-Z0-9_]*)$/;
+
 /**
  * 把值里的 `${secret:NAME}`、`${env:NAME}` 换成真正的值。
  * @param hidden 换进去的值都加进这里，之后用来抹掉报错里的凭证
- * @throws 凭证没填、环境变量不存在时抛错（调用方先确认凭证都填了）
+ * @param reserved 另外不许 `${env:…}` 取的变量名：server 读模型凭证用的那些（`llm.ts` 的 `credentialEnvNames`）
+ * @throws 凭证没填、环境变量不存在、引用的是 server 自己用的变量时抛错（调用方先确认凭证都填了）
  */
 export function expand(
   value: string,
   secrets: ReadonlyMap<string, string>,
   env: Readonly<Record<string, string | undefined>>,
   hidden: Set<string>,
+  reserved: ReadonlySet<string> = new Set(),
 ): string {
   return value.replace(PLACEHOLDER, (_, kind: string, name: string) => {
+    if (kind === "env" && (SERVER_ENV.test(name) || reserved.has(name)))
+      throw new Error(
+        `环境变量 ${name} 是 server 自己用的（数据库、加入密钥、模型凭证），不能给连接用。要成员提供的凭证写成 \${secret:${name}}`,
+      );
     const found = kind === "secret" ? secrets.get(name) : env[name];
     if (found === undefined)
       throw new Error(
@@ -342,6 +352,7 @@ function describe(name: string, outcome: Outcome): string {
  * 创建连接这一层。一个 server 进程只建一个；`start` 之后才会去连库里的连接，`close` 断开全部（结束本机命令的进程）。
  * @param deps `hub` 用来往执行中的回复里加凭证卡片、查这次任务的工具清单；`events` 发 `changed: connections`、`message`、`part`；
  *   `env` 是 `${env:…}` 取值和本机命令的 `PATH`、`HOME` 的来源，默认是 server 进程的环境变量；
+ *   `reservedEnv` 是 `${env:…}` 不许取的模型凭证变量（见 `expand`）；
  *   `settled` 等执行完的任务把回复存进库（改已入库的卡片之前调用，免得被刚结束的任务的最终内容盖掉）
  */
 export function createConnections(deps: {
@@ -349,10 +360,12 @@ export function createConnections(deps: {
   hub: Hub;
   events: Events;
   env?: Readonly<Record<string, string | undefined>>;
+  reservedEnv?: readonly string[];
   settled?: () => Promise<void>;
 }) {
   const { db, hub, events } = deps;
   const env = deps.env ?? process.env;
+  const reserved = new Set(deps.reservedEnv);
   const live = new Map<string, Live>();
   let stopped = false;
 
@@ -465,7 +478,10 @@ export function createConnections(deps: {
     let values: Record<string, string>;
     try {
       values = Object.fromEntries(
-        Object.entries(rowValues(row)).map(([k, v]) => [k, expand(v, secrets, env, hidden)]),
+        Object.entries(rowValues(row)).map(([k, v]) => [
+          k,
+          expand(v, secrets, env, hidden, reserved),
+        ]),
       );
     } catch (error) {
       set(state, "error", (error as Error).message);

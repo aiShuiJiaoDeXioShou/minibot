@@ -75,6 +75,29 @@ describe("名称、设置、值的展开", () => {
     assert.equal(scrub("token s3cret 和 s3cret2", ["s3cret", "s3cret2"]), "token *** 和 ***");
   });
 
+  test("${env:…} 取不到 server 自己的数据库地址、加入密钥和模型凭证", () => {
+    const env = {
+      DATABASE_URL: "postgres://u:pw@h/db",
+      MINIBOT_JOIN_KEY: "jk",
+      PGPASSWORD: "pgpw",
+      OPENAI_API_KEY: "sk-x",
+      GH_HOST: "github.example.com",
+    };
+    const reserved = new Set(["OPENAI_API_KEY"]);
+    for (const name of ["DATABASE_URL", "MINIBOT_JOIN_KEY", "PGPASSWORD", "OPENAI_API_KEY"]) {
+      const hidden = new Set<string>();
+      assert.throws(
+        () => expand(`X \${env:${name}}`, new Map(), env, hidden, reserved),
+        new RegExp(`环境变量 ${name} 是 server 自己用的`),
+      );
+      assert.equal(hidden.size, 0);
+    }
+    assert.equal(
+      expand("${env:GH_HOST}", new Map(), env, new Set(), reserved),
+      "github.example.com",
+    );
+  });
+
   test("交给模型的名字：重名时加哈希", () => {
     const names = modelNames([
       { connection: "a.b", tool: "x" },
@@ -489,11 +512,11 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       {
         action: "add",
         name: "noenv",
-        transport: { kind: "http", url: fake.url, headers: { A: "${env:MINIBOT_NO_SUCH_ENV}" } },
+        transport: { kind: "http", url: fake.url, headers: { A: "${env:NO_SUCH_ENV_FOR_TEST}" } },
       },
       job.jobId,
     );
-    assert.match(bad.content, /连不上：环境变量 MINIBOT_NO_SUCH_ENV 在 server 的进程里不存在/);
+    assert.match(bad.content, /连不上：环境变量 NO_SUCH_ENV_FOR_TEST 在 server 的进程里不存在/);
     const removed = await mcp({ action: "remove", name: "fake2" }, job.jobId);
     assert.match(removed.content, /已删除你自己的连接 fake2/);
     const cards = deps.hub.job(job.jobId)!.parts.filter((p) => p.kind === "secret");
