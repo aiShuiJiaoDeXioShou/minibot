@@ -327,7 +327,7 @@ export const SKILL_UPLOAD_PATH = "/api/runner/skill-uploads";
 
 /**
  * 取用一条技能（D4 的 `use`）：`GET <SKILL_PATH>/<name>`，可带查询参数 `owner=team|bot`，不带时按同名时的优先级（先它自己的）。
- * 这个 Bot 用不到这条技能时 404。成功时响应 `SkillBundle`，runner 把它写进 `bots/<botId>/skills/<name>/`（先清空），
+ * 这个 Bot 用不到这条技能时 404。成功时响应 `SkillBundle`，runner 把它写到机器上（先清空）：团队共享的写进 `skills/<name>/`，Bot 自己的写进 `bots/<botId>/skills/<name>/`，
  * 把 `SKILL.md` 的正文和这个目录的路径交给模型。
  */
 export const SKILL_PATH = "/api/runner/skills";
