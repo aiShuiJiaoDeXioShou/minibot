@@ -14,6 +14,9 @@ import type { Hub } from "./hub.ts";
 
 // 网页发来的消息只有接入模型时的回答，最长的是粘贴回来的授权地址，64 KB 足够；超过的 ws 会直接断开连接。
 const WEB_MAX_PAYLOAD = 64 * 1024;
+// runner 发来的一条消息最大多少字节。正常的消息里最大的是带着台账或 Bot 记忆全文的那几种，远小于这个数；
+// 文件内容走 HTTP，不走这里。不设的话 `ws` 默认是 100 MB。
+const RUNNER_MAX_PAYLOAD = 16 * 1024 * 1024;
 // 每隔这么久给网页和 runner 的连接各发一次 ping：中间有反向代理时，长时间没有数据的连接会被它断开（nginx 默认 60 秒）。
 const PING_EVERY = 30_000;
 
@@ -30,7 +33,7 @@ export function mountSockets(
   server: { on(event: "upgrade", listener: UpgradeListener): unknown },
   { db, hub, events }: { db: Db; hub: Hub; events: Events },
 ): { close: () => void } {
-  const runners = new WebSocketServer({ noServer: true });
+  const runners = new WebSocketServer({ noServer: true, maxPayload: RUNNER_MAX_PAYLOAD });
   const web = new WebSocketServer({ noServer: true, maxPayload: WEB_MAX_PAYLOAD });
 
   server.on("upgrade", (req, socket, head) => {

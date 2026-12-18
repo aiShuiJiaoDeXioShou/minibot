@@ -425,6 +425,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const str: Check = (v) => typeof v === "string";
 // 有内容的字符串：名称、指令、id 这类不能为空的字段。
 const filled: Check = (v) => typeof v === "string" && v.trim() !== "";
+// 握手里的短字段（机器 id、名称、系统、版本）：有内容、不超过 200 个字符，免得一条握手往库里塞进很长的内容。
+const short: Check = (v) => typeof v === "string" && v.trim() !== "" && v.length <= 200;
 const bool: Check = (v) => typeof v === "boolean";
 const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
 const any: Check = () => true;
@@ -539,11 +541,11 @@ const runnerMessage = tagged("type", {
       protocol: count,
       joinKey: optional(str),
       credential: optional(filled),
-      machineId: filled,
-      name: str,
-      os: str,
-      arch: str,
-      version: str,
+      machineId: short,
+      name: short,
+      os: short,
+      arch: short,
+      version: short,
       host: bool,
       running: (r) => Array.isArray(r) && r.every(str),
       ledger: str,

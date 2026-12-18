@@ -41,6 +41,13 @@ test("hello 里加入密钥和机器凭证恰好带一个", () => {
   assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, joinKey: "k" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, credential: "" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, machineId: "" })), undefined);
+  // 机器 id、名称这些短字段不能为空，也不能超过 200 个字符。
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, name: "" })), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, name: "x".repeat(201) })), undefined);
+  assert.equal(
+    parseRunnerMessage(JSON.stringify({ ...hello, machineId: "m".repeat(201) })),
+    undefined,
+  );
 });
 
 test("拒绝的原因放得进 WebSocket 的关闭帧（最多 123 个字节）", () => {
