@@ -72,6 +72,7 @@
 - **把 pi SDK 当普通依赖处理。** pi 不打包，版本在 `pnpm-workspace.yaml` 的 `catalog` 里固定，三个包都写 `catalog:`。与 pi 的接触面只放在两个文件：`apps/runner/src/pi.ts`（会话与工具）和 `apps/server/src/llm.ts`（模型转发）。升级 pi 要单独验证。
 - **按源码目录找运行时要读的文件。** 网页的静态文件、迁移 SQL 这类文件，发布后在 `apps/cli/dist/` 里 bundle 的旁边，不在源码目录。用 `fileURLToPath(new URL("./xxx", import.meta.url))` 定位，并在 `tsdown.config.ts` 的 `copy` 里拷进去。不用 `process.cwd()`，也不用 `URL.pathname`（路径里有中文或空格时是错的）。
 - **写了 Node 不能直接运行的 TypeScript。** 开发时 Node 直接运行 `.ts`：相对导入写 `.ts` 扩展名，不用 `enum`、参数属性等需要编译的语法。
+- **网页 `lib/` 下被测试引用的文件用了 `@/` 别名。** 网页的测试由 Node 直接运行，认不了别名，这类文件的相对导入写 `./xxx.ts`（见 `apps/web/AGENTS.md`）。`pnpm check` 查不出来，要跑 `pnpm test` 才知道。
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。
 - **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处校验一次（参照 `parseHello`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
 - **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
