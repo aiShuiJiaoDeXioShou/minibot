@@ -707,7 +707,7 @@ test("新的内置工具和连接工具记进回复，target 按工具取；只�
       ["deliver", "/tmp/r.md"],
       ["skill", "install log-check"],
       ["team_memory", "append"],
-      ["mcp__github__search", ""],
+      ["mcp__github__search", '{"q":"x"}'],
     ],
   );
   const last = parts[3]!;

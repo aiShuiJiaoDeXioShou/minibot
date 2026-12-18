@@ -195,6 +195,9 @@ function mcpKey(args: unknown): string | undefined {
 const OUTPUT_LIMIT = 4096;
 const TRUNCATION_MARK = /\n…（省略 \d+ 个字符）…\n/;
 
+// 连接工具那一行里参数的 JSON 最多存这么多个字符：网页收起时只显示前 80 个，展开时看完整的。
+const MCP_ARGS_MAX = 2000;
+
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
@@ -241,7 +244,8 @@ function skillRef(args: unknown): SkillRef | undefined {
 }
 
 // 工具调用显示成什么（`Part` 里 `target` 的说明）：bash 是命令，read、write、edit、deliver 是路径，routine 是例行任务的名称
-// （没有名称的操作用 id），skill、mcp 是动作加名称，team_memory 是动作，连接工具是空的。参数是模型填的，字段可能缺、类型可能不对。
+// （没有名称的操作用 id），skill、mcp 是动作加名称，team_memory 是动作，连接工具是参数的 JSON（最多 `MCP_ARGS_MAX` 个字符）。
+// 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const pick = (...keys: string[]) =>
@@ -263,7 +267,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
             : tool === "team_memory"
               ? pick("action")
               : tool.startsWith("mcp__")
-                ? ""
+                ? JSON.stringify(a).slice(0, MCP_ARGS_MAX)
                 : pick("path");
   return storable(target ?? "");
 }
