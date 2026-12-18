@@ -3,7 +3,7 @@
  * 状态只用 DESIGN.md 用词表里的五个词：已连上、正在连接、等待凭证、已停用、出错。
  */
 import type { Bot, Chat, Connection, ConnectionStatus, Part } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
+import { zh } from "./spacing.ts";
 
 /** 连接状态对应的词。 */
 export const CONNECTION_STATUS_TEXT: Record<ConnectionStatus, string> = {

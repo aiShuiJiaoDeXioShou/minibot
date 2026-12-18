@@ -474,9 +474,14 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   });
 
   test("本机命令类型的连接只有主机上的 Bot 能加、能改命令；别的机器上的 Bot 能加远程的", async () => {
-    await t.db
-      .insert(machines)
-      .values({ id: "m2", name: "backup-01", os: "linux", arch: "x64", runnerVersion: "0" });
+    await t.db.insert(machines).values({
+      id: "m2",
+      name: "backup-01",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      credentialHash: "x",
+    });
     const far = { jobId: "far", machineId: "m2", botId: other.id, sessionId: "far" };
     const command = { kind: "stdio" as const, command: process.execPath, args: [FAKE_STDIO_PATH] };
     await assert.rejects(
