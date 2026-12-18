@@ -108,8 +108,10 @@ export type HubListener = {
   /**
    * runner 为一个这里已经不认识的任务（server 重启过、被 `stopJobs` 停掉的）报 `done` 并带回 Bot 记忆时调用。
    * 不知道是哪个 Bot，由调用方按任务 id 去库里查（D1：机器上改过的记忆不丢）。
+   * @param machineId 报 `done` 的那台机器。任务 id 是 runner 报的，调用方要核对这个任务确实是在这台机器上执行的，
+   *   不然一台机器能改写别的机器上的 Bot 的记忆
    */
-  onLateMemory?: (jobId: string, memory: string) => void;
+  onLateMemory?: (jobId: string, memory: string, machineId: string) => void;
   /** 执行中的任务的回复有变化时调用，`job.parts` 已经是变化之后的。任务结束之后不再调用。 */
   onPart?: (job: JobState, change: PartChange) => void;
   /**
@@ -538,13 +540,15 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
   function onMessage(ws: WebSocket, machineId: string, msg: RunnerMessage) {
     if (msg.type === "hello") return;
     if (msg.type === "call") return void onCall(ws, machineId, msg);
-    const job = jobs.get(msg.jobId);
+    // 只认这条连接所在机器上的任务，别的机器上的当作不认识：任务 id 是 runner 报的，不能让一台机器改写、结束别的机器上的任务。
+    const found = jobs.get(msg.jobId);
+    const job = found?.machineId === machineId ? found : undefined;
     if (msg.type === "done") {
       // 不认识的任务（server 重启过、已经被停止）也要 ack，否则 runner 一直留着它的缓存。
       send(ws, { type: "ack", jobId: msg.jobId });
       if (!job) {
         const { memory } = msg;
-        if (memory !== undefined) notify((l) => l.onLateMemory?.(msg.jobId, memory));
+        if (memory !== undefined) notify((l) => l.onLateMemory?.(msg.jobId, memory, machineId));
         return;
       }
       job.seq = msg.seq;

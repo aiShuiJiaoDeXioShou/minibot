@@ -244,6 +244,33 @@ test("没有处理函数、处理函数抛错时回失败的 result", async () =
   assert.equal(hub.job(jobId)?.status, "running");
 });
 
+test("别的机器发来的事件和 done 不算数：改不了这个任务的回复，结束不了它，写不了它的 Bot 记忆和台账", () => {
+  const ledgers: string[] = [];
+  const memories: string[] = [];
+  const late: [string, string, string][] = [];
+  const hub = createHub("k", {
+    onLedger: (machineId) => ledgers.push(machineId),
+    onMemory: (botId) => memories.push(botId),
+    onLateMemory: (jobId, memory, machineId) => late.push([jobId, memory, machineId]),
+  });
+  const ws = connect(hub);
+  const other = connect(hub, { machineId: "m2" });
+  const jobId = hub.startJob(input)!;
+  other.receive({ type: "event", jobId, seq: 1, event: { kind: "text", text: "冒充的回复" } });
+  other.receive({ type: "done", jobId, seq: 2, status: "succeeded", ledger: "x", memory: "坏" });
+  const job = hub.job(jobId);
+  assert.ok(job, "任务还在执行");
+  assert.deepEqual(job.parts, []);
+  assert.deepEqual([ledgers, memories], [[], []]);
+  // 带回的记忆交给 onLateMemory，带上发来的那台机器，由它核对任务是不是在那台机器上执行的（`persist.lateMemory`）。
+  ws.receive({ type: "done", jobId, seq: 1, status: "succeeded" });
+  other.receive({ type: "done", jobId, seq: 3, status: "succeeded", memory: "坏" });
+  assert.deepEqual(late, [
+    [jobId, "坏", "m2"],
+    [jobId, "坏", "m2"],
+  ]);
+});
+
 test("任务已结束、不存在或在别的机器上时拒绝 call", async () => {
   let runs = 0;
   const hub = createHub("k", {

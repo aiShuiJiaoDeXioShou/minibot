@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { ApiDeps } from "./api/http.ts";
-import { bots, channels, machines, settings } from "./schema.ts";
+import { bots, channels, machines, runs, settings } from "./schema.ts";
 import {
   connectRunner,
   FakeSocket,
@@ -141,6 +141,36 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     await deps.persist.settled();
     assert.deepEqual(seen, []);
     assert.equal((await machine("m2"))!.ledger, "# 装了 nginx");
+  });
+
+  test("已经结束的任务补报的 Bot 记忆，只认执行这个任务的那台机器", async () => {
+    const deps = await testDeps(t.db);
+    await t.db
+      .insert(machines)
+      .values({ id: "late-a", name: "a", os: "linux", arch: "x64", runnerVersion: "1" });
+    await t.db
+      .insert(machines)
+      .values({ id: "late-b", name: "b", os: "linux", arch: "x64", runnerVersion: "1" });
+    await t.db
+      .insert(bots)
+      .values({ id: "late-bot", name: "迟到", machineId: "late-a", memory: "原来的" });
+    const [chat] = await t.db.insert(channels).values({ botId: "late-bot" }).returning();
+    await t.db.insert(runs).values({
+      id: "late-run",
+      channelId: chat!.id,
+      sessionId: "s",
+      botId: "late-bot",
+      machineId: "late-a",
+      status: "succeeded",
+    });
+    const memoryOf = async () =>
+      (await t.db.select().from(bots).where(eq(bots.id, "late-bot")))[0]!.memory;
+    deps.persist.lateMemory("late-run", "别的机器写的", "late-b");
+    await deps.persist.settled();
+    assert.equal(await memoryOf(), "原来的");
+    deps.persist.lateMemory("late-run", "自己机器写的", "late-a");
+    await deps.persist.settled();
+    assert.equal(await memoryOf(), "自己机器写的");
   });
 
   test("主机换了机器 id：新的接替旧的，名称和 Bot 带过来，表里只有一台主机", async () => {

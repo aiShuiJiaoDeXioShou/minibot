@@ -135,15 +135,23 @@ export function createPersist(db: Db, events: Events) {
 
     /**
      * 填给 `HubOptions.onLateMemory`：按任务 id 找到它的 Bot，保存带回的记忆，同 `memory`。
-     * 任务或 Bot 已经被删除时什么都不做。
+     * 任务或 Bot 已经被删除、任务不是在 `machineId` 这台机器上执行的时候什么都不做。
      */
-    lateMemory(jobId: string, memory: string): void {
+    lateMemory(jobId: string, memory: string, machineId: string): void {
       const at = new Date();
       enqueue(`保存任务 ${jobId} 带回的 Bot 记忆`, async () => {
         const rows = await db
           .update(bots)
           .set({ memory, memoryUpdatedAt: at })
-          .where(eq(bots.id, db.select({ id: runs.botId }).from(runs).where(eq(runs.id, jobId))))
+          .where(
+            eq(
+              bots.id,
+              db
+                .select({ id: runs.botId })
+                .from(runs)
+                .where(and(eq(runs.id, jobId), eq(runs.machineId, machineId))),
+            ),
+          )
           .returning({ id: bots.id });
         if (rows.length > 0) events.publish({ type: "changed", resource: "bots" });
       });
