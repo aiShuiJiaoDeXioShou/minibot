@@ -48,8 +48,3 @@ export function BoardFrame({ children }: { children: ReactNode }) {
     </Page>
   );
 }
-
-/** 还没接上的标签里显示的一句占位。 */
-export function BoardPlaceholder() {
-  return <p className="text-body-sm text-muted-foreground">还没有内容。</p>;
-}

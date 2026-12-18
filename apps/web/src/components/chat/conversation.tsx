@@ -9,7 +9,7 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop` 要是稳定的函数，否则 `memo` 不起作用。
  */
-import { memo, type ReactNode, useCallback, useMemo } from "react";
+import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
 import { MessageAttachments } from "@/components/chat/attachments.tsx";
 import { renderPart } from "@/components/chat/part-kinds.tsx";
@@ -135,7 +135,6 @@ export function Conversation({
       ]),
     [dir.bots, dir.members],
   );
-  const memberName = useCallback((id: string) => dir.members.get(id)?.name, [dir.members]);
   return (
     <div role="log" aria-label="消息" className="flex flex-col gap-5">
       {arrange(messages, dir, now).map((item) => {
