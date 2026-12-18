@@ -3,7 +3,7 @@
  * 任务执行中把 hub 报上来的回复变化推给网页，结束时把回复和任务状态写进 `messages` 和 `runs` 表。
  * 取消息（`page`）、停止任务（`stop`）、server 启动时收拾上次没结束的任务（`recover`）也在这里。文字怎么拼在 `prompt.ts`。
  *
- * 唤醒一个 Bot 的四种结果，按这个顺序判断：机器离线，替它发一条只有 `notice` 的消息；它正在这个对话的同一段上下文里执行，
+ * 唤醒一个 Bot 的五种结果，按这个顺序判断：没有机器（D1）或机器离线，替它发一条只有 `notice` 的消息；它正在这个对话的同一段上下文里执行，
  * 消息作为插话交给那次任务，不产生新的回复；没有可用的模型，同样发一条 `notice`；否则开始一次任务。
  * 开始任务时先在一个事务里写好 `runs` 行和一条 `parts` 为空的回复，发 `message` 事件，再下发给 runner，
  * 这样网页先知道有这条回复，之后才收到它的内容。
@@ -27,9 +27,11 @@ import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { type Hub, type JobState, type PartChange, storable } from "./hub.ts";
 import { findJobModel, modelProblem, type Models } from "./llm.ts";
+import { jobContext } from "./job-context.ts";
 import {
   buildPrompt,
   findMentions,
+  noMachineNotice,
   noModelNotice,
   offlineNotice,
   replyText,
@@ -55,7 +57,10 @@ const RESTART_ERROR = "server 重启，任务中断";
 type MessageRow = typeof messages.$inferSelect;
 type RunRow = typeof runs.$inferSelect;
 type ChatRow = typeof channels.$inferSelect;
-type BotRow = Pick<typeof bots.$inferSelect, "id" | "name" | "machineId" | "prompt" | "model">;
+type BotRow = Pick<
+  typeof bots.$inferSelect,
+  "id" | "name" | "machineId" | "prompt" | "model" | "memory"
+>;
 
 // 一次还没落库完的任务。`job` 是 hub 里的那个对象，回复和状态从它身上读；`endedAt` 有值表示已经结束、正等着写库。
 type Live = {
@@ -100,12 +105,12 @@ export type DispatchInput = {
 
 /**
  * 一个 Bot 被唤醒的结果。`started` 是开始了一次任务，`steered` 是作为插话交给了正在执行的任务（没有新的回复），
- * `offline`、`no-model` 是没执行、替它发了一条提示，`failed` 是 server 自己出了错（原因在日志里）。
+ * `no-machine`、`offline`、`no-model` 是没执行、替它发了一条提示，`failed` 是 server 自己出了错（原因在日志里）。
  * `messageId` 是这次产生的回复，`steered` 时没有；`runId` 只有 `started` 才有。
  */
 export type Woken = {
   botId: string;
-  outcome: "started" | "steered" | "offline" | "no-model" | "failed";
+  outcome: "started" | "steered" | "no-machine" | "offline" | "no-model" | "failed";
   messageId?: string;
   runId?: string;
 };
@@ -444,20 +449,22 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
-  // 开始一次任务：写库、发 `message`、下发。`prompt` 已经拼好。
+  // 开始一次任务：写库、发 `message`、下发。`prompt` 已经拼好；`machineId` 是 Bot 现在所在的机器（调用方已确认在线）。
   async function start(
     wake: Wake,
     bot: BotRow,
+    machineId: string,
     model: NonNullable<ReturnType<typeof findJobModel>>,
     sessionId: string,
     prompt: string,
   ): Promise<Woken> {
     const id = randomUUID();
     const fireId = wake.input.fireId ?? null;
+    const context = await jobContext(db, { bot, triggerId: wake.trigger.id });
     const { run, message } = await db.transaction(async (tx) => {
       const [runRow] = await tx
         .insert(runs)
-        .values({ id, channelId: wake.chat.id, sessionId, botId: bot.id, fireId })
+        .values({ id, channelId: wake.chat.id, sessionId, botId: bot.id, machineId, fireId })
         .returning();
       const [messageRow] = await tx
         .insert(messages)
@@ -477,11 +484,12 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
     hub.startJob(
       {
-        machineId: bot.machineId,
+        machineId,
         sessionId,
         bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
         model,
-        memory: wake.teamMemory,
+        teamMemory: wake.teamMemory,
+        ...context,
         prompt,
       },
       id,
@@ -489,7 +497,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     // 从判断在线到这里，机器刚好断开了：任务没有发出去，按失败收尾。
     const job: JobState = hub.job(id) ?? {
       id,
-      machineId: bot.machineId,
+      machineId,
       botId: bot.id,
       sessionId,
       status: "failed",
@@ -505,7 +513,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       messageId: message.id,
       chatId: wake.chat.id,
       botId: bot.id,
-      machineId: bot.machineId,
+      machineId,
       fireId,
       startedAt: run.startedAt,
       job,
@@ -526,11 +534,16 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     const sessionId = (chosen ? input.sessionId : undefined) ?? chat.id;
     const maySteer = chosen ? (input.steer ?? true) : true;
 
-    if (!hub.isOnline(bot.machineId)) {
+    const { machineId } = bot;
+    if (!machineId) {
+      const message = await say(chat.id, bot.id, input.fireId, noMachineNotice());
+      return { botId: bot.id, outcome: "no-machine", messageId: message.id };
+    }
+    if (!hub.isOnline(machineId)) {
       const [machine] = await db
         .select({ lastSeenAt: machines.lastSeenAt })
         .from(machines)
-        .where(eq(machines.id, bot.machineId));
+        .where(eq(machines.id, machineId));
       const lastSeenAt = machine?.lastSeenAt.getTime() ?? Date.now();
       const notice = offlineNotice(lastSeenAt, Date.now(), wake.timezone);
       const message = await say(chat.id, bot.id, input.fireId, notice);
@@ -583,7 +596,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       handoff: chosen ? input.handoff : undefined,
       timezone: wake.timezone,
     });
-    return start(wake, bot, model, sessionId, prompt);
+    return start(wake, bot, machineId, model, sessionId, prompt);
   }
 
   async function dispatchNow(input: DispatchInput): Promise<Dispatched | undefined> {
@@ -616,6 +629,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
         machineId: bots.machineId,
         prompt: bots.prompt,
         model: bots.model,
+        memory: bots.memory,
       })
       .from(bots);
     // Bot 自己的对话里消息只交给它；群聊里是被 @ 的。例行任务所属的 Bot 排在最前面，不用 @。

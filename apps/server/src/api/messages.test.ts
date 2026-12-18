@@ -29,7 +29,8 @@ const boss = { name: "老板", email: "boss@example.com", password: "correct hor
 const jobsSent = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job");
 const typesOf = (list: ServerEvent[]) =>
   list.map((e) => (e.type === "changed" ? `changed:${e.resource}` : e.type));
-const texts = (parts: Part[]) => parts.map((p) => (p.kind === "tool" ? p.target : p.text));
+const texts = (parts: Part[]) =>
+  parts.map((p) => (p.kind === "tool" ? p.target : "text" in p ? p.text : p.kind));
 const lastJob = (ws: FakeSocket) => jobsSent(ws).at(-1);
 const idsOf = (p: MessagePage) => p.messages.map((m) => m.id);
 
@@ -192,7 +193,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     // 下发的内容：任务 id 就是 runs 的 id，会话 id 是对话的 id，带着 Bot、模型、团队记忆和拼好的提示词。
     const job = lastJob(host);
     assert.deepEqual(
-      [job.jobId, job.sessionId, job.bot, job.model.id, job.memory],
+      [job.jobId, job.sessionId, job.bot, job.model.id, job.teamMemory],
       [runId, hostBot.chatId, { id: hostBot.id, name: "主机", prompt: "" }, "m", "周五不发版"],
     );
     assert.match(
@@ -824,7 +825,8 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
         text: "任务失败：这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner",
       },
     ]);
-    assert.ok(!("run" in kept));
+    // Bot 不随机器删除（D1），它的任务也留着。
+    assert.equal(kept.run?.status, "failed");
   });
 
   test("server 重启：库里还是 running 的任务标成失败，留着已经存下的回复；那台机器重连时被要求停下", async () => {

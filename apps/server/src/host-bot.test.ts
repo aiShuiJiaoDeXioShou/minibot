@@ -38,7 +38,7 @@ describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip:
       [["m1", "主机", true, true]],
     );
     assert.deepEqual((await web.get<Chat[]>("/api/chats")).body, [
-      { id: bot!.chatId, kind: "bot", botId: bot!.id },
+      { id: bot!.chatId, kind: "bot", botId: bot!.id, unread: false },
     ]);
     assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, true);
   });

@@ -8,7 +8,9 @@
  *   只在请求体里带了 `model` 时检查：选好之后它的 provider 被退出了，Bot 的模型不变，改名、改职责说明不受影响。
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
- * - `running` 来自 hub，Bot 记忆副本由 `persist.ts` 在任务结束时写入，接口只读。
+ * - `running` 来自 hub，Bot 记忆由 `persist.ts` 在任务结束时写入，接口只读。
+ * - `machineId` 可以没有（D1）：新建时不写就是「先不安排」。
+ *   shortcut: D1 在 `PATCH` 里接上换机器和取消安排（`UpdateBotBody.machineId`），现在这个字段被忽略。
  */
 import type { Bot, CreateBotBody, Ok, UpdateBotBody } from "@minibot/protocol/api";
 import { asc, eq } from "drizzle-orm";
@@ -40,10 +42,10 @@ const botPrompt = (body: Record<string, unknown>): string =>
   text(body, "prompt", "职责说明", { min: 0, max: PROMPT_MAX });
 
 async function parseCreate(body: Record<string, unknown>, models: Models): Promise<CreateBotBody> {
-  if (typeof body.machineId !== "string" || body.machineId === "")
-    throw new HttpError(400, "请选择一台机器");
+  if (body.machineId !== undefined && (typeof body.machineId !== "string" || body.machineId === ""))
+    throw new HttpError(400, "机器要写成机器的 id，不安排机器时不写这个字段");
   return {
-    machineId: body.machineId,
+    ...(body.machineId !== undefined && { machineId: body.machineId }),
     name: botName(body),
     prompt: botPrompt(body),
     ...(body.model !== undefined && { model: await modelRef(models, body.model) }),
@@ -78,12 +80,12 @@ async function listBots(db: Db, hub: Hub): Promise<Bot[]> {
   return rows.map(({ bot, chatId }) => ({
     id: bot.id,
     name: bot.name,
-    machineId: bot.machineId,
+    ...(bot.machineId !== null && { machineId: bot.machineId }),
     prompt: bot.prompt,
     ...(bot.model !== null && { model: bot.model }),
     chatId,
     memory: bot.memory,
-    ...(bot.memorySyncedAt && { memorySyncedAt: bot.memorySyncedAt.getTime() }),
+    ...(bot.memoryUpdatedAt && { memoryUpdatedAt: bot.memoryUpdatedAt.getTime() }),
     running: running.has(bot.id),
   }));
 }

@@ -1,5 +1,5 @@
 /**
- * 把 runner 报上来的事写进数据库，并通知网页：机器连上和断开（`machines` 表）、任务结束时带回的台账副本和 Bot 记忆副本。
+ * 把 runner 报上来的事写进数据库，并通知网页：机器连上和断开（`machines` 表）、任务结束时带回的台账副本和 Bot 记忆（主本在 server，D1）。
  * 返回的四个函数直接填进 `createHub` 的 `HubOptions`；任务（`runs`）和消息的落库不在这里。
  *
  * 四个函数都立即返回，真正的写库排进一条队列，按 runner 消息到达的先后一条一条执行：这样「连上」一定先于它之后的「断开」写完，
@@ -120,13 +120,13 @@ export function createPersist(db: Db, events: Events) {
       });
     },
 
-    /** 填给 `HubOptions.onMemory`：保存 Bot 记忆副本和同步时间，发 `changed: bots`。Bot 已经被删除时什么都不做。 */
+    /** 填给 `HubOptions.onMemory`：保存 Bot 记忆全文和改动时间，发 `changed: bots`。Bot 已经被删除时什么都不做。 */
     memory(botId: string, memory: string): void {
       const at = new Date();
       enqueue(`保存 Bot ${botId} 的记忆`, async () => {
         const rows = await db
           .update(bots)
-          .set({ memory, memorySyncedAt: at })
+          .set({ memory, memoryUpdatedAt: at })
           .where(eq(bots.id, botId))
           .returning({ id: bots.id });
         if (rows.length > 0) events.publish({ type: "changed", resource: "bots" });

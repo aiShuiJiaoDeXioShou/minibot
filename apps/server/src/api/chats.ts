@@ -43,10 +43,12 @@ export function chatsApi({ db, events, hub, runs, routines }: ApiDeps) {
       .orderBy(asc(channels.createdAt), asc(channels.id));
     const chats = rows.map((row): Chat => {
       const last = row.lastMessageAt && { lastMessageAt: row.lastMessageAt.getTime() };
+      // shortcut: D3 从 `chat_reads` 表算出当前成员的 `readAt` 和 `unread`，现在一律当成已读。
+      const read = { unread: false };
       // 表上的约束保证 `bot_id` 和 `name` 恰好有一个有值。
       return row.botId === null
-        ? { id: row.id, kind: "group", name: row.name ?? "", ...last }
-        : { id: row.id, kind: "bot", botId: row.botId, ...last };
+        ? { id: row.id, kind: "group", name: row.name ?? "", ...last, ...read }
+        : { id: row.id, kind: "bot", botId: row.botId, ...last, ...read };
     });
     return c.json(chats satisfies Chat[]);
   });
@@ -60,7 +62,7 @@ export function chatsApi({ db, events, hub, runs, routines }: ApiDeps) {
       .values({ name: body.name, createdBy: currentMember(c).id })
       .returning({ id: channels.id });
     events.publish({ type: "changed", resource: "chats" });
-    return c.json({ id: row!.id, kind: "group", name: body.name } satisfies Chat);
+    return c.json({ id: row!.id, kind: "group", name: body.name, unread: false } satisfies Chat);
   });
 
   api.get("/chats/:id/impact", async (c) => {

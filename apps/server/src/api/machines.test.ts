@@ -25,8 +25,16 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
   let fileServer: FakeSocket;
   const events: unknown[] = [];
   const list = async () => (await web.get<Machine[]>("/api/machines")).body;
-  const run = (botId: string, channelId: string, status: "running" | "failed", at: number) =>
-    t.db.insert(runs).values({ botId, channelId, sessionId: "s", status, startedAt: new Date(at) });
+  const run = (
+    botId: string,
+    channelId: string,
+    machineId: string,
+    status: "running" | "failed",
+    at: number,
+  ) =>
+    t.db
+      .insert(runs)
+      .values({ botId, channelId, machineId, sessionId: "s", status, startedAt: new Date(at) });
 
   test("没登录都是 401", async () => {
     deps = await testDeps(t.db);
@@ -100,7 +108,11 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       sessionId: bot.chatId,
       bot: { id: bot.id, name: bot.name, prompt: "" },
       model: { provider: "faux", id: "m", contextWindow: 1000 },
-      memory: "",
+      teamMemory: "",
+      botMemory: "",
+      skills: [],
+      mcpTools: [],
+      attachments: [],
       prompt: "hi",
     };
     const first = deps.hub.startJob(job)!;
@@ -110,10 +122,12 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal((await list())[1]!.running, 1);
 
     // 任务的落库还没做，这里直接往 runs 表写几行来检查查询。
-    await run(bot.id, bot.chatId, "failed", 1000);
-    await run(bot.id, bot.chatId, "running", 3000);
-    await run(bot.id, bot.chatId, "failed", 2000);
-    await run(offline.id, offline.chatId, "running", 5000);
+    await run(bot.id, bot.chatId, "m2", "failed", 1000);
+    await run(bot.id, bot.chatId, "m2", "running", 3000);
+    await run(bot.id, bot.chatId, "m2", "failed", 2000);
+    await run(offline.id, offline.chatId, "m3", "running", 5000);
+    // 任务按执行时所在的机器算：Bot 后来换到别的机器上，这次任务仍然算在 m2 上（D1）。
+    await run(offline.id, offline.chatId, "m2", "failed", 2500);
     const all = await list();
     assert.equal(all[0]!.lastRun, undefined);
     assert.deepEqual(all[1]!.lastRun, { status: "running", at: 3000 });
@@ -157,7 +171,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal((await list()).length, 3);
   });
 
-  test("移除一台还连着的机器：连接被拒绝码断开，Bot、对话、任务、例行任务一起删，之后不会自己再出现", async () => {
+  test("移除一台还连着的机器：连接被拒绝码断开，上面的 Bot 变成没有机器，对话、任务、例行任务都留着；之后不会自己再出现", async () => {
     const [bot] = await t.db.select().from(bots).where(eq(bots.machineId, "m2"));
     const [chat] = await t.db.select().from(channels).where(eq(channels.botId, bot!.id));
     await t.db.insert(routines).values({
@@ -180,7 +194,6 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(events, [
       { type: "changed", resource: "machines" },
       { type: "changed", resource: "bots" },
-      { type: "changed", resource: "chats" },
     ]);
 
     await deps.persist.settled();
@@ -189,10 +202,13 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       ["m1", "m3"],
     );
     assert.deepEqual(await t.db.select().from(bots).where(eq(bots.machineId, "m2")), []);
-    assert.deepEqual(await t.db.select().from(routines), []);
-    assert.equal((await t.db.select().from(runs)).length, 1);
+    const [kept] = await t.db.select().from(bots).where(eq(bots.id, bot!.id));
+    assert.equal(kept!.machineId, null);
+    const shown = (await web.get<Bot[]>("/api/bots")).body.find((b) => b.id === bot!.id)!;
+    assert.ok(!("machineId" in shown));
+    assert.equal((await t.db.select().from(routines)).length, 1);
     const chats = (await web.get<Chat[]>("/api/chats")).body;
-    assert.ok(chats.every((c) => c.id !== chat!.id));
+    assert.ok(chats.some((c) => c.id === chat!.id));
 
     // 有人在那台机器上重新启动 runner：作为一台新机器重新加入，上面没有 Bot。
     connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });

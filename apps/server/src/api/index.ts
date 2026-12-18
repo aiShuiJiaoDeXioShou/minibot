@@ -5,13 +5,17 @@
  * 登录过的请求顺带把推断出的 server 地址告诉 `routines`（`noteServerUrl`）：Bot 建 webhook 时没有请求可以推断，用的是它。
  *
  * 加一类资源：在 `api/` 下新建一个文件，导出一个收 `ApiDeps`、返回 `Hono<ApiEnv>` 的函数（照 `chats.ts`），
- * 然后在 `createApi` 里的 `resources` 加一项。新接口默认要登录，不用另外声明。
+ * 然后在 `createApi` 里的 `resources` 加一项。新接口默认要登录，不用另外声明；`/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，
+ * 处理函数第一步用 `runnerJob` 认任务。
  */
 import type { ApiError } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { findSession } from "../auth.ts";
 import { botsApi } from "./bots.ts";
 import { chatsApi } from "./chats.ts";
+import { connectionsApi } from "./connections.ts";
+import { deliverablesApi } from "./deliverables.ts";
+import { filesApi } from "./files.ts";
 import {
   type ApiDeps,
   type ApiEnv,
@@ -23,18 +27,25 @@ import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
 import { messagesApi } from "./messages.ts";
+import { overviewApi } from "./overview.ts";
 import { passwordApi } from "./password.ts";
 import { memoryApi } from "./memory.ts";
 import { providersApi } from "./providers.ts";
+import { readsApi } from "./reads.ts";
 import { hooksApi, routinesApi } from "./routines.ts";
 import { sessionApi } from "./session.ts";
 import { settingsApi } from "./settings.ts";
+import { skillsApi } from "./skills.ts";
+import { uploadsApi } from "./uploads.ts";
 
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（llm.ts）。
   ["POST", /^\/api\/stream$/],
+  // runner 交付成果、上传和取用技能、下载附件，用任务令牌鉴权（`http.ts` 的 `runnerJob`）。
+  ["GET", /^\/api\/runner\//],
+  ["POST", /^\/api\/runner\//],
   ["GET", /^\/api\/session$/],
   ["POST", /^\/api\/(setup|login|logout)$/],
   ["GET", /^\/api\/invites\/[^/]+$/],
@@ -87,6 +98,14 @@ export function createApi(deps: ApiDeps) {
     settingsApi,
     providersApi,
     routinesApi,
+    // 0.2 的七条功能，各一个文件（PRD 6.1 节的分工表）。
+    deliverablesApi,
+    filesApi,
+    readsApi,
+    skillsApi,
+    connectionsApi,
+    overviewApi,
+    uploadsApi,
   ];
   for (const resource of resources) api.route("/api", resource(deps));
 

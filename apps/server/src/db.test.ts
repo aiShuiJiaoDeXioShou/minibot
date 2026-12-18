@@ -51,14 +51,22 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
       [
         "bots",
         "channels",
+        "chat_reads",
+        "connection_secrets",
+        "connections",
+        "deliverables",
+        "files",
         "invites",
         "machines",
+        "message_attachments",
         "messages",
         "password_resets",
         "routines",
         "runs",
         "sessions",
         "settings",
+        "skill_files",
+        "skills",
         "users",
       ],
     );
@@ -91,7 +99,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     await t.db.insert(routines).values({ ...routine, cron: "0 9 * * 1-5" });
   });
 
-  test("移除机器时 Bot、它的对话和任务一起删掉，它在群聊里说过的话留着", async () => {
+  test("移除机器时 Bot 留着、变成没有机器；删 Bot 时它的对话和任务一起删掉，它在群聊里说过的话留着", async () => {
     const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
     await t.db.insert(machines).values({ id: "m-gone", ...machine });
     const [bot] = await t.db
@@ -102,7 +110,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     const [group] = await t.db.insert(channels).values({ name: "运维" }).returning();
     const [run] = await t.db
       .insert(runs)
-      .values({ channelId: group!.id, sessionId: group!.id, botId: bot!.id })
+      .values({ channelId: group!.id, sessionId: group!.id, botId: bot!.id, machineId: "m-gone" })
       .returning();
     const reply = { authorKind: "bot" as const, authorId: bot!.id };
     await t.db.insert(messages).values({ ...reply, channelId: own!.id });
@@ -112,7 +120,12 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
       .returning();
 
     await t.db.delete(machines).where(eq(machines.id, "m-gone"));
+    const [orphan] = await t.db.select().from(bots).where(eq(bots.id, bot!.id));
+    assert.equal(orphan?.machineId, null);
+    const [ran] = await t.db.select().from(runs).where(eq(runs.id, run!.id));
+    assert.equal(ran?.machineId, null);
 
+    await t.db.delete(bots).where(eq(bots.id, bot!.id));
     assert.deepEqual(await t.db.select().from(bots).where(eq(bots.id, bot!.id)), []);
     assert.deepEqual(await t.db.select().from(channels).where(eq(channels.id, own!.id)), []);
     assert.deepEqual(await t.db.select().from(runs).where(eq(runs.id, run!.id)), []);

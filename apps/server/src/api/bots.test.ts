@@ -96,8 +96,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
 
   test("新建时校验请求体；机器不存在 404", async () => {
     const cases: [Record<string, unknown>, number, string][] = [
-      [{ machineId: undefined, name: "x" }, 400, "请选择一台机器"],
-      [{ machineId: 42, name: "x" }, 400, "请选择一台机器"],
+      [{ machineId: 42, name: "x" }, 400, "机器要写成机器的 id，不安排机器时不写这个字段"],
       [{ name: "" }, 400, "请填写名称"],
       [{ name: "长".repeat(41) }, 400, "名称不能超过 40 个字符"],
       [{ name: "a@b" }, 400, "名称要写在一行里，不能有 @"],
@@ -189,7 +188,11 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       sessionId: bot.chatId,
       bot: { id: bot.id, name: bot.name, prompt: "" },
       model: { provider: "faux", id: "m", contextWindow: 1000 },
-      memory: "",
+      teamMemory: "",
+      botMemory: "",
+      skills: [],
+      mcpTools: [],
+      attachments: [],
       prompt: "hi",
     })!;
     assert.deepEqual(
@@ -201,7 +204,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     await deps.persist.settled();
     const after = (await list())[0]!;
     assert.deepEqual([after.running, after.memory], [false, "老板喜欢简短"]);
-    assert.ok(after.memorySyncedAt! >= before);
+    assert.ok(after.memoryUpdatedAt! >= before);
   });
 
   test("删除：先停掉执行中的任务；自己的对话和例行任务一起删，群聊里说过的话留着", async () => {
@@ -229,7 +232,11 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       sessionId: bot.chatId,
       bot: { id: bot.id, name: bot.name, prompt: "" },
       model: { provider: "faux", id: "m", contextWindow: 1000 },
-      memory: "",
+      teamMemory: "",
+      botMemory: "",
+      skills: [],
+      mcpTools: [],
+      attachments: [],
       prompt: "hi",
     })!;
 

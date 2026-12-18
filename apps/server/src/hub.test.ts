@@ -21,7 +21,11 @@ const input = {
   sessionId: "t1",
   bot: { id: "b1", name: "主机", prompt: "" },
   model: { provider: "p", id: "m", contextWindow: 1000 },
-  memory: "",
+  teamMemory: "",
+  botMemory: "",
+  skills: [],
+  mcpTools: [],
+  attachments: [],
   prompt: "hi",
 };
 
@@ -153,9 +157,11 @@ const settled = () => new Promise((r) => setImmediate(r));
 test("call 交给处理函数，结果用 result 发回", async () => {
   const seen: [CallSource, unknown][] = [];
   const hub = createHub("k", {
-    onRoutine: async (source, args) => {
-      seen.push([source, args]);
-      return "已创建，链接 http://s/hook/abc";
+    calls: {
+      routine: async (source, args) => {
+        seen.push([source, args]);
+        return "已创建，链接 http://s/hook/abc";
+      },
     },
   });
   const ws = connect(hub);
@@ -174,7 +180,7 @@ test("call 交给处理函数，结果用 result 发回", async () => {
 
 test("同一个 callId 重发时不再执行，回的是第一次的结果", async () => {
   const runs: ((content: string) => void)[] = [];
-  const hub = createHub("k", { onRoutine: () => new Promise((r) => runs.push(r)) });
+  const hub = createHub("k", { calls: { routine: () => new Promise((r) => runs.push(r)) } });
   const first = connect(hub);
   const jobId = hub.startJob(input)!;
   first.receive(routineCall(jobId));
@@ -212,14 +218,16 @@ test("没有处理函数、处理函数抛错时回失败的 result", async () =
     type: "result",
     callId: "c1",
     ok: false,
-    error: "server 还不支持例行任务",
+    error: "server 还不支持 routine 工具",
   });
 
   let mode = "reject";
   const hub = createHub("k", {
-    onRoutine: () => {
-      if (mode === "throw") throw new Error("cron 写得不对");
-      return Promise.reject(mode === "reject" ? new Error("数据库连不上") : "不是 Error");
+    calls: {
+      routine: () => {
+        if (mode === "throw") throw new Error("cron 写得不对");
+        return Promise.reject(mode === "reject" ? new Error("数据库连不上") : "不是 Error");
+      },
     },
   });
   const failing = connect(hub);
@@ -239,9 +247,11 @@ test("没有处理函数、处理函数抛错时回失败的 result", async () =
 test("任务已结束、不存在或在别的机器上时拒绝 call", async () => {
   let runs = 0;
   const hub = createHub("k", {
-    onRoutine: async () => {
-      runs += 1;
-      return "ok";
+    calls: {
+      routine: async () => {
+        runs += 1;
+        return "ok";
+      },
     },
   });
   const ws = connect(hub);
@@ -266,9 +276,11 @@ test("任务已结束、不存在或在别的机器上时拒绝 call", async () 
 test("格式不对的 call 被丢掉，不调用处理函数也不回复", async () => {
   let runs = 0;
   const hub = createHub("k", {
-    onRoutine: async () => {
-      runs += 1;
-      return "ok";
+    calls: {
+      routine: async () => {
+        runs += 1;
+        return "ok";
+      },
     },
   });
   const ws = connect(hub);
@@ -465,13 +477,15 @@ test("工具调用显示的对象从参数里取；不是 minibot 的工具不�
 
 test("routine 工具成功创建、修改、删除时，工具调用带上动作和例行任务的名称；查看、失败的不带", async () => {
   const hub = createHub("k", {
-    onRoutine: async (_source, args) => {
-      if (args.action === "list") return "两条";
-      if (args.action === "create")
-        return { content: "已创建", routine: { id: "r9", name: args.name } };
-      if (args.action === "update")
-        return { content: "已修改", routine: { id: args.id, name: "夜间巡检" } };
-      return { content: "已删除", routine: { id: args.id, name: "旧的备份" } };
+    calls: {
+      routine: async (_source, args) => {
+        if (args.action === "list") return "两条";
+        if (args.action === "create")
+          return { content: "已创建", routine: { id: "r9", name: args.name } };
+        if (args.action === "update")
+          return { content: "已修改", routine: { id: args.id, name: "夜间巡检" } };
+        return { content: "已删除", routine: { id: args.id, name: "旧的备份" } };
+      },
     },
   });
   const ws = connect(hub);
@@ -606,4 +620,84 @@ test("listen 登记的回调和 createHub 传的回调都会收到", () => {
   ws.receive({ type: "done", jobId: hub.startJob(input)!, seq: 1, status: "succeeded" });
   ws.close();
   assert.deepEqual(seen, ["连上", "选项", "后登记的", "断开"]);
+});
+
+test("按 tool 找处理函数：没登记的种类回失败；处理函数可以带回图片", async () => {
+  const hub = createHub("k", {
+    calls: {
+      team_memory: async (_source, args) => ({
+        content: `动作 ${args.action}`,
+        images: [{ mime: "image/png", data: "eA==" }],
+      }),
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const call = (tool: string, args: unknown, callId: string) => ({
+    type: "call",
+    jobId,
+    callId,
+    tool,
+    args,
+  });
+  ws.receive(call("team_memory", { action: "read" }, "c1"));
+  ws.receive(call("skill", { action: "list" }, "c2"));
+  await settled();
+  // 没有处理函数的那条立即回，有处理函数的等它做完，所以按 callId 排一下再比。
+  const results = ws.sent.slice(-2).toSorted((a, b) => a.callId.localeCompare(b.callId));
+  assert.deepEqual(results, [
+    {
+      type: "result",
+      callId: "c1",
+      ok: true,
+      content: "动作 read",
+      images: [{ mime: "image/png", data: "eA==" }],
+    },
+    { type: "result", callId: "c2", ok: false, error: "server 还不支持 skill 工具" },
+  ]);
+});
+
+test("appendPart 往执行中的回复末尾加一段；jobByToken 只认执行中任务的令牌", () => {
+  const changes: unknown[] = [];
+  const hub = createHub("k", { onPart: (_job, change) => changes.push(change) });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const token = ws.sent.find((m) => m.type === "job").token;
+  assert.deepEqual(hub.jobByToken(token), {
+    id: jobId,
+    machineId: "m1",
+    botId: "b1",
+    sessionId: "t1",
+  });
+  assert.equal(hub.jobByToken("不对"), undefined);
+  ws.receive({ type: "event", jobId, seq: 1, event: { kind: "delta", text: "交付" } });
+  const card = { kind: "notice", text: "卡片" } as const;
+  assert.equal(hub.appendPart(jobId, card), 1);
+  assert.deepEqual(hub.job(jobId)!.parts, [{ kind: "text", text: "交付" }, card]);
+  assert.deepEqual(changes.at(-1), { index: 1, part: card });
+  ws.receive({ type: "done", jobId, seq: 2, status: "succeeded" });
+  assert.equal(hub.appendPart(jobId, card), undefined);
+  assert.equal(hub.jobByToken(token), undefined);
+});
+
+test("新的内置工具和连接工具记进回复，target 按工具取", () => {
+  const hub = createHub("k");
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const start = (seq: number, id: string, name: string, args: unknown) =>
+    ws.receive({ type: "event", jobId, seq, event: { kind: "tool_start", id, name, args } });
+  start(1, "a", "deliver", { path: "/tmp/r.md" });
+  start(2, "b", "skill", { action: "install", name: "log-check" });
+  start(3, "c", "team_memory", { action: "append", text: "x" });
+  start(4, "d", "mcp__github__search", { q: "x" });
+  start(5, "e", "编出来的", {});
+  assert.deepEqual(
+    hub.job(jobId)!.parts.map((p) => (p.kind === "tool" ? [p.tool, p.target] : p.kind)),
+    [
+      ["deliver", "/tmp/r.md"],
+      ["skill", "install log-check"],
+      ["team_memory", "append"],
+      ["mcp__github__search", ""],
+    ],
+  );
 });

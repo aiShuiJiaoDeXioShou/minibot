@@ -5,7 +5,7 @@
  * 各模块之间怎么接在这里定：hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库，任务的回复和结果由 `runs.ts` 写库
  * （它自己往 hub 上登记），写完由 `events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
- * Bot 调 `routine` 工具由 hub 转给 `routines.ts`；hub 要先建好（`runs`、`routines` 都用到它），所以经一个函数转过去。
+ * Bot 调由 server 执行的工具（`routine` 等）时，hub 按 `calls.ts` 的表转给各自的模块；hub 要先建好（`runs`、`routines` 都用到它），所以表里经一个函数取模块。
  *
  * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
  * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
@@ -19,7 +19,9 @@ import { Hono } from "hono";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
+import { callHandlers } from "./calls.ts";
 import { createEvents } from "./events.ts";
+import { createFileStore } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
 import { createJoinKey } from "./join-key.ts";
@@ -64,7 +66,7 @@ const hub = createHub(joinKey.current, {
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
   onMemory: persist.memory,
-  onRoutine: (source, args) => routines.handle(source, args),
+  calls: callHandlers(() => ({ routines })),
 });
 const runs = createRuns({ db, hub, models, events });
 const port = Number(process.env.PORT ?? 3000);
@@ -86,7 +88,19 @@ const routines = createRoutines({
 const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await routines.start();
-const deps: ApiDeps = { db, hub, models, events, persist, runs, routines, joinKey, serverUrl };
+const files = createFileStore(db);
+const deps: ApiDeps = {
+  db,
+  hub,
+  models,
+  events,
+  persist,
+  runs,
+  routines,
+  files,
+  joinKey,
+  serverUrl,
+};
 
 const app = new Hono();
 app.get("/api/health", (c) => c.json({ ok: true }));

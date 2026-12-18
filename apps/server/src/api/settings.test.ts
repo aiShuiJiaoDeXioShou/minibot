@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { channels, messages, settings, users } from "../schema.ts";
+import { bots, channels, messages, settings, users } from "../schema.ts";
 import { createJoinKey } from "../join-key.ts";
 import { parseTimezone } from "../settings.ts";
 import {
@@ -85,12 +85,17 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
   test("对话列表：每个 Bot 自己的对话加全部群聊，带最后一条消息的时间", async () => {
     const [own] = (await web.get<Chat[]>("/api/chats")).body;
     assert.ok(own?.kind === "bot");
-    assert.deepEqual(Object.keys(own).toSorted(), ["botId", "id", "kind"]);
+    assert.deepEqual(Object.keys(own).toSorted(), ["botId", "id", "kind", "unread"]);
 
     events.length = 0;
     const created = await web.post<Chat>("/api/chats", { name: " 巡检 " });
     assert.equal(created.status, 200);
-    assert.deepEqual(created.body, { id: created.body.id, kind: "group", name: "巡检" });
+    assert.deepEqual(created.body, {
+      id: created.body.id,
+      kind: "group",
+      name: "巡检",
+      unread: false,
+    });
     assert.deepEqual(events, [{ type: "changed", resource: "chats" }]);
     const [row] = await t.db.select().from(channels).where(eq(channels.id, created.body.id));
     const [member] = await t.db.select().from(users);
@@ -131,26 +136,23 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     }
   });
 
-  test("团队记忆：读、整份覆盖，内容原样保存，可以清空", async () => {
-    assert.deepEqual((await web.get("/api/memory")).body, { text: "" });
+  test("团队记忆只读：带大小和最后是哪个 Bot 什么时候改的；没有保存的接口", async () => {
+    assert.deepEqual((await web.get("/api/memory")).body, { text: "", size: 0 });
     const text = "\n# 约定\n\n- 巡检每天 9 点\n";
-    events.length = 0;
-    const saved = await web.put<TeamMemory>("/api/memory", { text });
-    assert.deepEqual([saved.status, saved.body], [200, { text }]);
-    assert.deepEqual(events, [{ type: "changed", resource: "memory" }]);
-    assert.deepEqual((await web.get("/api/memory")).body, { text });
+    const [bot] = await t.db.select().from(bots);
+    const at = new Date(5000);
+    await t.db
+      .update(settings)
+      .set({ teamMemory: text, teamMemoryUpdatedAt: at, teamMemoryUpdatedBy: bot!.id });
+    assert.deepEqual((await web.get<TeamMemory>("/api/memory")).body, {
+      text,
+      size: Buffer.byteLength(text),
+      updatedAt: 5000,
+      updatedBy: bot!.id,
+    });
+    const res = await web.put("/api/memory", { text: "" });
+    assert.equal(res.status, 404);
     assert.equal((await t.db.select().from(settings))[0]!.teamMemory, text);
-
-    for (const [body, error] of [
-      [{}, "请填写团队记忆"],
-      [{ text: 42 }, "请填写团队记忆"],
-      [{ text: "长".repeat(1_000_001) }, "团队记忆不能超过 1000000 个字符"],
-    ] as const) {
-      const res = await web.put("/api/memory", body);
-      assert.deepEqual([res.status, res.body], [400, { error }]);
-    }
-    assert.deepEqual((await web.get("/api/memory")).body, { text });
-    assert.deepEqual((await web.put("/api/memory", { text: "" })).body, { text: "" });
   });
 
   test("读设置：加入密钥、按请求推断的 server 地址；还没选默认模型时没有这个字段", async () => {

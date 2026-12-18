@@ -109,6 +109,11 @@ export function offlineNotice(lastSeenAt: number, now: number, timezone: string)
   return `机器离线，未执行。最后在线：${friendlyTime(lastSeenAt, now, timezone)}。`;
 }
 
+/** Bot 没有安排机器时替它说的话（D1）。 */
+export function noMachineNotice(): string {
+  return "还没有安排机器，未执行。到它的「设置」里给它选一台机器。";
+}
+
 /**
  * 没有可用的模型时替 Bot 说的话：说明是哪一种情况，该去哪里设置。
  * @param botModel 这个 Bot 单独选的模型（`provider/id`），没选时不传

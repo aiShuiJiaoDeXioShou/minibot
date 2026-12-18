@@ -10,10 +10,14 @@
  * Bot 的回复在内存里就是接口约定的 `Part[]`（`@minibot/protocol/api`）。runner 的四种事件这样变成它：
  * `delta` 追加到末尾那段还没写完的文字上（没有就先建一段）；`text` 是一段写完的文字，换掉那段没写完的；
  * `tool_start` 加一段 `running` 的工具调用；`tool_end` 给它填上结果。每次变化都调用 `onPart`。
- * 不是 minibot 五个工具之一的工具调用（模型编出来的名字，runner 会直接回它「没有这个工具」）不记进回复。
+ * 不是内置工具、也不是连接（MCP）工具（`mcp__` 开头）的工具调用（模型编出来的名字，runner 会直接回它「没有这个工具」）不记进回复。
  *
- * `routine` 工具的 `call` 转给外面传进来的处理函数，结果用 `result` 发回。按 `callId` 去重：runner 重连后会把没等到
- * `result` 的 `call` 再发一遍，这时不再执行，回的是第一次的结果。例行任务的存储和调度不在这里。
+ * 由 server 执行的工具（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）的 `call` 按 `tool` 转给 `HubOptions.calls` 里登记的处理函数，
+ * 结果用 `result` 发回；没有登记处理函数的种类回失败。按 `callId` 去重：runner 重连后会把没等到 `result` 的 `call` 再发一遍，
+ * 这时不再执行，回的是第一次的结果。各个工具的业务逻辑不在这里，处理函数的表在 `calls.ts`。
+ *
+ * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
+ * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
  *
  * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `persist.ts` 和 `runs.ts` 写库。
  * 回调有两个来源：`createHub` 的 `HubOptions`，和之后用 `listen` 登记的；同一件事每一处都会收到，先登记的先收到。
@@ -22,7 +26,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
+  type CallArgs,
   type Call,
+  type CallTool,
   type Hello,
   type Job,
   type JobEvent,
@@ -30,12 +36,12 @@ import {
   type JobStatus,
   PROTOCOL_VERSION,
   REJECT_CODE,
-  type RoutineArgs,
+  type ResultImage,
   type RunnerMessage,
   type ServerMessage,
   parseRunnerMessage,
 } from "@minibot/protocol";
-import type { Part, ToolName } from "@minibot/protocol/api";
+import type { BuiltinTool, Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
 import type { StreamGrant } from "./llm.ts";
 
@@ -71,7 +77,8 @@ export type JobInput = Omit<Job, "type" | "jobId" | "token"> & {
 };
 
 /**
- * 一次 `routine` 调用是从哪里发起的。操作的是 `botId` 名下的例行任务；新建的例行任务发到 `jobId` 这个任务所在的对话（PRD R-2）。
+ * 一次 `call` 是从哪里发起的：哪台机器上、哪个 Bot 的哪次任务。`routine` 操作的是 `botId` 名下的例行任务，新建的发到 `jobId`
+ * 这个任务所在的对话（PRD R-2）；技能、连接的归属 `bot` 指的也是 `botId`。
  * `sessionId` 不一定是对话的 id：例行任务触发的任务每次用一个新的会话 id。
  */
 export type CallSource = { jobId: string; machineId: string; botId: string; sessionId: string };
@@ -103,29 +110,54 @@ export type HubListener = {
   onJobEnd?: (job: JobState) => void;
 };
 
-/** `createHub` 的参数：一组回调，加上 `routine` 调用的处理函数。 */
-export type HubOptions = HubListener & {
-  /**
-   * 执行 Bot 的一次 `routine` 调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
-   * `args` 只校验过字段和类型：cron 是否合法、`at` 是不是一个时间、时区是否存在、`id` 是不是这个 Bot 名下的、
-   * 修改后是否还剩一种触发方式，都要在这里检查。同一个 `callId` 只会调用一次；不传时所有调用都回失败。
-   * 创建、修改、删除成功时返回 `RoutineReply` 并带上 `routine`，对话里那条工具调用才能写明是哪一条例行任务。
-   */
-  onRoutine?: (source: CallSource, args: RoutineArgs) => Promise<string | RoutineReply>;
+/**
+ * 一次 `call` 的处理结果。`content` 是给模型看的内容；`images` 是一起交给模型的图片（MCP 工具的结果）。
+ * `routine` 只有 `routine` 工具用：这次创建、修改或删除的那条例行任务，名称是操作之后的（删除的是删除前的），
+ * 对话里那条工具调用才能写明是哪一条；查看列表时没有。
+ */
+export type CallReply = {
+  content: string;
+  images?: ResultImage[];
+  routine?: { id: string; name: string };
 };
 
-/**
- * `onRoutine` 的结果。`content` 是给模型看的内容；`routine` 是这次创建、修改或删除的那条例行任务，
- * 名称是操作之后的（删除的是删除前的），查看列表时没有。
- */
-export type RoutineReply = { content: string; routine?: { id: string; name: string } };
+/** `routine` 处理函数的结果，和别的工具一样是 `CallReply`。 */
+export type RoutineReply = CallReply;
 
-type Outcome = { ok: true; content: string } | { ok: false; error: string };
+/**
+ * 执行 Bot 的一次某种工具调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
+ * `args` 只校验过字段和类型（`@minibot/protocol` 的 `parseRunnerMessage`），内容对不对（cron 是否合法、名称是否存在、
+ * 是不是这个 Bot 能操作的）都要在处理函数里检查。同一个 `callId` 只会调用一次。
+ */
+export type CallHandler<T extends CallTool> = (
+  source: CallSource,
+  args: CallArgs[T],
+) => Promise<string | CallReply>;
+
+/** 每种由 server 执行的工具各一个处理函数；没有的种类回失败（「server 还不支持 xx 工具」）。 */
+export type CallHandlers = { [T in CallTool]?: CallHandler<T> };
+
+/** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`calls.ts` 的 `callHandlers` 建好这张表）。 */
+export type HubOptions = HubListener & { calls?: CallHandlers };
+
+type Outcome = { ok: true; content: string; images?: ResultImage[] } | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 
-const TOOLS: readonly string[] = ["bash", "read", "write", "edit", "routine"] satisfies ToolName[];
-const isToolName = (name: string): name is ToolName => TOOLS.includes(name);
+const TOOLS: readonly string[] = [
+  "bash",
+  "read",
+  "write",
+  "edit",
+  "routine",
+  "deliver",
+  "skill",
+  "mcp",
+  "team_memory",
+] satisfies BuiltinTool[];
+// shortcut: D5 改成只认这次任务下发的 `mcpTools` 里有的名字，并填上工具调用的 `mcp` 字段。
+const isToolName = (name: string): name is ToolName =>
+  TOOLS.includes(name) || name.startsWith("mcp__");
 
 // runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/pi.ts`），截过的中间有一行「省略 N 个字符」。
 // 协议里没有「是否截断」这个字段，只能从结果本身看出来。
@@ -158,13 +190,29 @@ function routineRef(args: unknown): RoutineRef | undefined {
   return undefined;
 }
 
-// 工具调用显示成什么：bash 是命令，read、write、edit 是路径，routine 是例行任务的名称（没有名称的操作用 id）。
-// 参数是模型填的，字段可能缺、类型可能不对。
+// 工具调用显示成什么（`Part` 里 `target` 的说明）：bash 是命令，read、write、edit、deliver 是路径，routine 是例行任务的名称
+// （没有名称的操作用 id），skill、mcp 是动作加名称，team_memory 是动作，连接工具是空的。参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
-  const pick = (...keys: string[]) => keys.map((key) => a[key]).find((v) => typeof v === "string");
+  const pick = (...keys: string[]) =>
+    keys.map((key) => a[key]).find((v): v is string => typeof v === "string");
+  const joined = (...keys: string[]) =>
+    keys
+      .map((key) => pick(key))
+      .filter(Boolean)
+      .join(" ");
   const target =
-    tool === "bash" ? pick("command") : tool === "routine" ? pick("name", "id") : pick("path");
+    tool === "bash"
+      ? pick("command")
+      : tool === "routine"
+        ? pick("name", "id")
+        : tool === "skill" || tool === "mcp"
+          ? joined("action", "name")
+          : tool === "team_memory"
+            ? pick("action")
+            : tool.startsWith("mcp__")
+              ? ""
+              : pick("path");
   return storable(target ?? "");
 }
 
@@ -178,7 +226,7 @@ export type Hub = ReturnType<typeof createHub>;
  */
 export function createHub(joinKey: string | (() => string), options: HubOptions = {}) {
   const currentKey = typeof joinKey === "function" ? joinKey : () => joinKey;
-  const { onRoutine } = options;
+  const handlers: CallHandlers = options.calls ?? {};
   const listeners: HubListener[] = [options];
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
   // 只有执行中的任务，结束时删掉。
@@ -316,13 +364,20 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     console.log(`runner 已连接：${hello.name}（${hello.machineId}）`);
   }
 
+  // 按 `tool` 取处理函数。`Call` 是按 `tool` 区分的联合类型，取出来的处理函数和参数一定对得上，但 TypeScript 推不出这一点。
+  function handlerOf(msg: Call): ((source: CallSource) => Promise<string | CallReply>) | undefined {
+    const handler = handlers[msg.tool] as CallHandler<typeof msg.tool> | undefined;
+    return handler && ((source) => handler(source, msg.args as never));
+  }
+
   async function onCall(ws: WebSocket, machineId: string, msg: Call) {
     const job = jobs.get(msg.jobId);
+    const handle = handlerOf(msg);
     let outcome: Promise<Outcome> | Outcome | undefined;
-    // 只认这条连接所在机器上执行中的任务：任务结束后不能再改例行任务，别的机器也不能冒用任务 id。
+    // 只认这条连接所在机器上执行中的任务：任务结束后不能再调用，别的机器也不能冒用任务 id。
     if (!job || job.machineId !== machineId)
-      outcome = { ok: false, error: "任务已经结束或不存在，不能再调用 routine" };
-    else if (!onRoutine) outcome = { ok: false, error: "server 还不支持例行任务" };
+      outcome = { ok: false, error: `任务已经结束或不存在，不能再调用 ${msg.tool}` };
+    else if (!handle) outcome = { ok: false, error: `server 还不支持 ${msg.tool} 工具` };
     else {
       const seen = calls.get(job.id) ?? new Map<string, Promise<Outcome>>();
       calls.set(job.id, seen);
@@ -330,7 +385,7 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
       if (!outcome) {
         const { id: jobId, botId, sessionId } = job;
         // 放在 async 函数里调用，处理函数同步抛出的错误也变成失败的结果，不会让进程退出。
-        outcome = (async () => onRoutine({ jobId, machineId, botId, sessionId }, msg.args))().then(
+        outcome = (async () => handle({ jobId, machineId, botId, sessionId }))().then(
           (reply): Outcome => {
             if (typeof reply === "string") return { ok: true, content: reply };
             // 任务可能已经结束（处理函数还没返回时被停止），这时不再记。
@@ -339,7 +394,11 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
               routineNames.set(jobId, names);
               names.set(reply.routine.id, reply.routine.name);
             }
-            return { ok: true, content: reply.content };
+            return {
+              ok: true,
+              content: reply.content,
+              ...(reply.images?.length && { images: reply.images }),
+            };
           },
           (error: unknown): Outcome => ({
             ok: false,
@@ -516,6 +575,33 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
      * `parts` 这个数组会增减、换掉其中的某一段，但已经放进去的每一段对象本身不再改，所以 `[...job.parts]` 就是一份不会再变的内容。
      */
     job: (id: string): JobState | undefined => jobs.get(id),
+
+    /**
+     * 往执行中任务的回复末尾加一段（D2 的成果卡片、D5 的凭证卡片），并像别的变化一样调用 `onPart`。
+     * 末尾那段还没写完的文字先算作写完。调用时那次工具调用（`deliver`、`mcp`）还在执行，一般就紧跟在它后面；
+     * 模型同时调了几个工具时可能隔着别的工具调用。
+     * @returns 加上之后这一段的下标；任务不存在或已经结束时返回 `undefined`，什么都不做（调用方自己把它写进已入库的消息）
+     */
+    appendPart(jobId: string, part: Part): number | undefined {
+      const job = jobs.get(jobId);
+      if (!job) return undefined;
+      closeText(job);
+      job.parts.push(part);
+      const index = job.parts.length - 1;
+      changed(job, { index, part });
+      return index;
+    },
+
+    /**
+     * 任务令牌的 HTTP 接口（`@minibot/protocol` 里的 `DELIVER_PATH` 等）用它认出是哪个任务：执行中任务的令牌才有效。
+     * @returns 任务在哪台机器上、是哪个 Bot 的；令牌无效或任务已结束时返回 `undefined`（接口回 401）
+     */
+    jobByToken(token: string): RunningJob | undefined {
+      const job = tokens.get(token);
+      return (
+        job && { id: job.id, machineId: job.machineId, botId: job.botId, sessionId: job.sessionId }
+      );
+    },
 
     /** 给 `/api/stream` 用：执行中任务的令牌才有效，用量累加到这个任务上。 */
     authorize(token: string): StreamGrant | undefined {

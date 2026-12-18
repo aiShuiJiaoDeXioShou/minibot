@@ -11,8 +11,11 @@ import type { WebSocket } from "ws";
 /** 一条网页连接是谁的：`sessionId` 是登录会话的标识（`findSession` 返回的 `id`），同一个登录会话开几个标签页就有几条连接。 */
 export type WebClient = { sessionId: string; member: Member };
 
-/** 发给所有在线网页的事件。`login` 只能用 `publishTo` 发给发起接入的那个登录会话，所以不在里面。 */
-export type BroadcastEvent = Exclude<ServerEvent, { type: "login" }>;
+/**
+ * 发给所有在线网页的事件。`login` 只能用 `publishTo` 发给发起接入的那个登录会话，`read`（D3）只能用 `publishToMember`
+ * 发给那个成员自己，所以都不在里面。
+ */
+export type BroadcastEvent = Exclude<ServerEvent, { type: "login" } | { type: "read" }>;
 
 type Handler<T extends ClientMessage["type"]> = (
   message: Extract<ClientMessage, { type: T }>,
@@ -73,10 +76,10 @@ export function createEvents() {
     }
   }
 
-  function deliver(event: ServerEvent, only?: string) {
+  function deliver(event: ServerEvent, only?: (client: WebClient) => boolean) {
     const text = JSON.stringify(event);
     for (const [ws, client] of clients) {
-      if (only !== undefined && client.sessionId !== only) continue;
+      if (only && !only(client)) continue;
       // 正在关闭的连接还没从 `clients` 里拿掉，往它发会出错。
       if (ws.readyState === ws.OPEN) ws.send(text);
     }
@@ -116,7 +119,15 @@ export function createEvents() {
      * @param sessionId 登录会话的标识：接口里用 `c.get("sessionId")` 取，`/ws` 的处理函数里是 `from.sessionId`
      */
     publishTo(sessionId: string, event: ServerEvent): void {
-      deliver(event, sessionId);
+      deliver(event, (client) => client.sessionId === sessionId);
+    },
+
+    /**
+     * 只发给某一个成员的全部连接：他在每个浏览器、每个标签页里的。D3 的 `read` 事件用它，同一个成员在别的浏览器里读过，这边同步消掉。
+     * @param memberId 成员的 id（`currentMember(c).id`）
+     */
+    publishToMember(memberId: string, event: ServerEvent): void {
+      deliver(event, (client) => client.member.id === memberId);
     },
 
     /**

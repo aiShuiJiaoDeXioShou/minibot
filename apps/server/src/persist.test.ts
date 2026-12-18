@@ -27,7 +27,11 @@ const job = {
   sessionId: "t1",
   bot: { id: "b1", name: "备份助手", prompt: "" },
   model: { provider: "faux", id: "m", contextWindow: 1000 },
-  memory: "",
+  teamMemory: "",
+  botMemory: "",
+  skills: [],
+  mcpTools: [],
+  attachments: [],
   prompt: "hi",
 };
 
@@ -123,7 +127,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.ok(row.ledgerSyncedAt!.getTime() >= before);
     const [bot] = await t.db.select().from(bots).where(eq(bots.id, "b1"));
     assert.equal(bot!.memory, "老板喜欢简短的回复");
-    assert.ok(bot!.memorySyncedAt!.getTime() >= before);
+    assert.ok(bot!.memoryUpdatedAt!.getTime() >= before);
     assert.deepEqual(seen, [
       { type: "changed", resource: "machines" },
       { type: "changed", resource: "bots" },

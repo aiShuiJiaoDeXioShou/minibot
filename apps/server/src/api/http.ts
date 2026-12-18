@@ -18,7 +18,8 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
 import type { Db } from "../db.ts";
 import type { Events } from "../events.ts";
-import type { Hub } from "../hub.ts";
+import type { FileStore } from "../files.ts";
+import type { Hub, RunningJob } from "../hub.ts";
 import type { JoinKey } from "../join-key.ts";
 import { type Models, modelProblem } from "../llm.ts";
 import type { Persist } from "../persist.ts";
@@ -41,6 +42,8 @@ export type ApiDeps = {
   runs: Runs;
   /** 例行任务：给接口用的列出、启用停用、删除、触发，webhook 的入口，团队默认时区改了之后重排定时。 */
   routines: Routines;
+  /** 成果和附件的文件存储（`files.ts`）：存、取、删。 */
+  files: FileStore;
   /** 实际生效的加入密钥和更换它：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，生效的是环境变量的值，不能更换。 */
   joinKey: JoinKey;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
@@ -63,6 +66,19 @@ export class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/**
+ * 任务令牌的 HTTP 接口（`/api/runner/…`，runner 调用）认出是哪个任务：请求头 `Authorization: Bearer <任务令牌>`，
+ * 和 `/api/stream` 同一套。这些路径在 `index.ts` 里不要求登录。
+ * @returns 执行中的那个任务：哪台机器上、哪个 Bot 的
+ * @throws 没带令牌、令牌无效或任务已结束时抛 401，原因是给模型看的
+ */
+export function runnerJob(c: ApiContext, hub: Hub): RunningJob {
+  const token = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "";
+  const job = token ? hub.jobByToken(token) : undefined;
+  if (!job) throw new HttpError(401, "任务令牌无效或任务已结束");
+  return job;
 }
 
 /**

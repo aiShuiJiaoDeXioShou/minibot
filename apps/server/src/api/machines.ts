@@ -2,13 +2,15 @@
  * 机器的接口（PRD N-1）：`GET /machines` 列表、`PATCH /machines/:id` 改名、`DELETE /machines/:id` 移除。
  * 机器不由接口创建：runner 第一次连上时由 `persist.ts` 写进 `machines` 表。
  *
- * - `online` 和 `running` 来自 hub（内存里的连接和任务），不来自数据库；`lastRun` 来自 `runs` 表，机器离线时还没结束的显示成失联。
+ * - `online` 和 `running` 来自 hub（内存里的连接和任务），不来自数据库；`lastRun` 来自 `runs` 表（按任务记下的 `machine_id`，
+ *   Bot 换过机器也不会算错），机器离线时还没结束的显示成失联。
  * - 移除一台还连着的机器：先让 hub 用 `REJECT_CODE` 断开它（runner 收到后退出、不重连，原因写在它的日志里），
  *   它上面执行中的任务随之标成失败；等这些任务的回复存完，再删数据库里的行。所以移除之后它不会自己再出现；有人在那台机器上重新启动 runner 时，它作为一台新机器重新加入，上面没有 Bot。
+ * - 移除机器不删 Bot（D1）：外键把它们的 `machine_id` 置空，它们变成「没有机器」，对话、记忆、例行任务等都留着。
  * - 主机不能移除（PRD D-8）：server 会一直把主机 runner 拉起来，移除了也会马上回来。
  */
 import type { Machine, Ok, RenameMachineBody } from "@minibot/protocol/api";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, isNotNull } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "../db.ts";
 import type { Hub } from "../hub.ts";
@@ -23,16 +25,16 @@ async function listMachines(db: Db, hub: Hub): Promise<Machine[]> {
     .select()
     .from(machines)
     .orderBy(desc(machines.isHost), asc(machines.createdAt), asc(machines.id));
-  // 每台机器上最近开始的一次任务：任务记在 Bot 名下，经 Bot 找到机器。
+  // 每台机器上最近开始的一次任务。
   const last = await db
-    .selectDistinctOn([bots.machineId], {
-      machineId: bots.machineId,
+    .selectDistinctOn([runs.machineId], {
+      machineId: runs.machineId,
       status: runs.status,
       startedAt: runs.startedAt,
     })
     .from(runs)
-    .innerJoin(bots, eq(bots.id, runs.botId))
-    .orderBy(bots.machineId, desc(runs.startedAt));
+    .where(isNotNull(runs.machineId))
+    .orderBy(runs.machineId, desc(runs.startedAt));
   const lastByMachine = new Map(last.map((run) => [run.machineId, run]));
   const running = new Map<string, number>();
   for (const job of hub.running())
@@ -96,13 +98,10 @@ export function machinesApi({ db, hub, events, persist, runs: jobs }: ApiDeps) {
     // 刚被标成失败的任务先把回复存下来：Bot 在群聊里说过的话删机器之后还留着。
     await jobs.settled();
     const owned = await db.select({ id: bots.id }).from(bots).where(eq(bots.machineId, id));
-    // 上面的 Bot 连同它们的对话、任务、例行任务由外键级联删除。
+    // 上面的 Bot 由外键把 `machine_id` 置空，变成「没有机器」。
     await db.delete(machines).where(eq(machines.id, id));
     events.publish({ type: "changed", resource: "machines" });
-    if (owned.length > 0) {
-      events.publish({ type: "changed", resource: "bots" });
-      events.publish({ type: "changed", resource: "chats" });
-    }
+    if (owned.length > 0) events.publish({ type: "changed", resource: "bots" });
     return c.json({ ok: true } satisfies Ok);
   });
 

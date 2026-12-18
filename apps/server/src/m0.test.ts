@@ -31,14 +31,16 @@ const ended = new Map<string, JobState>();
 const hub = createHub("k", {
   onJobEnd: (job) => ended.set(job.id, job),
   onMemory: (botId, m) => memories.push([botId, m]),
-  onRoutine: async (source, args) => {
-    routineCalls.push([source, args]);
-    if (args.action !== "delete") return "已创建 r1，下次触发：明天 09:00";
-    // 执行到一半时断开 runner 的连接，等它重连之后才返回：结果只能靠 runner 重发的那条 call 取回。
-    for (const client of wss.clients) client.terminate();
-    await until(() => hub.machines().length === 0);
-    await until(() => hub.machines().length === 1);
-    return "已删除 r1";
+  calls: {
+    routine: async (source, args) => {
+      routineCalls.push([source, args]);
+      if (args.action !== "delete") return "已创建 r1，下次触发：明天 09:00";
+      // 执行到一半时断开 runner 的连接，等它重连之后才返回：结果只能靠 runner 重发的那条 call 取回。
+      for (const client of wss.clients) client.terminate();
+      await until(() => hub.machines().length === 0);
+      await until(() => hub.machines().length === 1);
+      return "已删除 r1";
+    },
   },
 });
 const wss = new WebSocketServer({ noServer: true });
@@ -145,7 +147,18 @@ async function until(check: () => boolean, ms = 10_000) {
 function start(botId: string, prompt: string, sessionId = "t1") {
   const machineId = hub.machines()[0].machineId;
   const bot = { id: botId, name: botId, prompt: "" };
-  return hub.startJob({ machineId, sessionId, bot, model, memory: "", prompt })!;
+  return hub.startJob({
+    machineId,
+    sessionId,
+    bot,
+    model,
+    teamMemory: "",
+    botMemory: "",
+    skills: [],
+    mcpTools: [],
+    attachments: [],
+    prompt,
+  })!;
 }
 
 const state = (id: string) => hub.job(id) ?? ended.get(id);
