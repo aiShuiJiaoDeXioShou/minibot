@@ -15,8 +15,8 @@ import { isExecutable, runnerArgs, runnerCommand } from "./launch.ts";
 const INSTALLED = "/usr/local/bin/minibot-runner";
 
 /**
- * runner 被 server 拒绝（加入密钥或协议版本不对、这台机器已经被移除）时的退出码。重启也连不上，
- * 所以服务遇到它不再重启；否则被移除的机器会在几秒后自己重新加入。取 sysexits 里表示配置有误的 78。
+ * runner 被 server 拒绝（加入密钥、机器凭证或协议版本不对、这台机器已经被移除）、或者既没有机器凭证也没有加入密钥时的退出码。
+ * 重启也连不上，所以服务遇到它不再重启，要等人按 runner 打印的说明改好。取 sysexits 里表示配置有误的 78。
  */
 export const REJECTED_EXIT_CODE = 78;
 

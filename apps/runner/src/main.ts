@@ -1,6 +1,7 @@
 /**
  * runner 进程：主动连上 server，收任务、在本进程里并发执行、把事件发回去。
  *
+ * 第一次连接用加入密钥加入，server 在 `welcome` 里发来机器凭证，存进数据目录（`home.ts` 的 `machineFile`），以后都用它连接。
  * 断线后按 1 秒到 30 秒退避重连，执行中的任务不受影响。每个任务的 `event` 和 `done` 都先放进它自己的发件箱，
  * 收到 server 的 `welcome` 后补发对方没收到的部分，收到 `ack` 后才丢掉整个任务。被 server 拒绝（`REJECT_CODE`）时退出。
  * 由 server 执行的工具调用（`call`）不进发件箱，由 `calls.ts` 记着，同样在 `welcome` 之后重发。
@@ -24,7 +25,7 @@ import {
 import pkg from "../package.json" with { type: "json" };
 import { receiveAttachments } from "./attachments.ts";
 import { createCalls } from "./calls.ts";
-import { isSafeId, listBots, loadMachineId, saveBotName } from "./home.ts";
+import { isSafeId, listBots, loadMachine, machineFile, saveBotName, saveMachine } from "./home.ts";
 import { runnerArgs } from "./launch.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { confirmMemory, prepareMemory, readMemory } from "./memory.ts";
@@ -38,6 +39,7 @@ import {
 } from "./features.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
+import { missingKeyHint, rejectHint } from "./reject.ts";
 import { installRunnerService, REJECTED_EXIT_CODE } from "./service.ts";
 import { openSession } from "./sessions.ts";
 
@@ -79,7 +81,14 @@ if (values["install-service"]) {
 }
 // 密钥读进来以后从环境里去掉，Bot 用 bash 执行的命令不会继承到它。
 delete process.env.MINIBOT_JOIN_KEY;
-const machineId = await loadMachineId();
+const machine = await loadMachine();
+const machineId = machine.id;
+// 加入之后由 `welcome` 填上；有它时不再用加入密钥。
+let credential = machine.credential;
+if (!credential && !values.key) {
+  console.error(`runner: ${missingKeyHint(machineFile)}`);
+  process.exit(REJECTED_EXIT_CODE);
+}
 await ensureLedger();
 
 type Steered = { text: string; images: { mime: string; data: string }[] };
@@ -234,6 +243,19 @@ async function onMessage(text: string) {
   const msg = parseServerMessage(text);
   if (!msg) return console.error(`runner: 收到无法识别的消息：${text.slice(0, 200)}`);
   if (msg.type === "welcome") {
+    if (msg.credential && !credential) {
+      try {
+        await saveMachine(machineId, msg.credential);
+      } catch (error) {
+        // 存不下凭证，下次启动就只能再作为一台新机器加入：现在就停下，让人先把数据目录修好。
+        console.error(
+          `runner: 已加入 server，但机器凭证写不进 ${machineFile}：${(error as Error).message}。修好数据目录的权限后删掉网页上新出现的这台机器，再重新启动 runner。`,
+        );
+        process.exit(REJECTED_EXIT_CODE);
+      }
+      credential = msg.credential;
+      console.log(`runner: 已作为新机器加入，机器凭证存在 ${machineFile}，以后用它连接`);
+    }
     for (const [jobId, job] of jobs) {
       const acked = msg.acked[jobId] ?? 0;
       job.outbox = job.outbox.filter((m) => m.seq > acked);
@@ -264,7 +286,7 @@ async function connect() {
   const hello: Hello = {
     type: "hello",
     protocol: PROTOCOL_VERSION,
-    key: values.key,
+    ...(credential ? { credential } : { joinKey: values.key }),
     machineId,
     name: values.name,
     os: platform(),
@@ -284,6 +306,8 @@ async function connect() {
     ready = false;
     if (e.code === REJECT_CODE) {
       console.error(`runner: server 拒绝连接：${e.reason}`);
+      const hint = rejectHint(e.reason, machineFile);
+      if (hint) console.error(`runner: ${hint}`);
       process.exit(REJECTED_EXIT_CODE);
     }
     console.error(`runner: 连接断开，${retryMs / 1000} 秒后重连${e.reason ? `：${e.reason}` : ""}`);
