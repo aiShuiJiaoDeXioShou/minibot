@@ -49,6 +49,10 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   deliverable: (part, key) => <DeliverableCard key={key} part={part} />,
   secret: (part, key) => <SecretCard key={key} part={part} />,
   "secret-filled": (part, key) => <SecretFilledLine key={key} part={part} />,
+  // shortcut: D1 写上是哪个成员换的（「小王把它换到了 backup-01」「小王取消了它的机器」），前面带 `machine` 图标。
+  "machine-changed": (part, key) => (
+    <EventLine key={key}>{part.machine ? `换到了 ${part.machine}` : "取消了它的机器"}</EventLine>
+  ),
 };
 
 /**

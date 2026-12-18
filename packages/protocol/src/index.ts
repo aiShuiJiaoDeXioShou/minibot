@@ -303,10 +303,10 @@ export type DeliverResponse = { id: string; name: string; size: number };
 export const SKILL_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
 /** 一条技能全部文件加起来的大小上限，字节。 */
-export const SKILL_MAX_BYTES = 20 * 1024 * 1024;
+export const SKILL_MAX_BYTES = 8 * 1024 * 1024;
 
 /** 一条技能最多几个文件。 */
-export const SKILL_FILES_MAX = 500;
+export const SKILL_FILES_MAX = 200;
 
 /**
  * 一条技能的全部文件，上传和取用都用这个 JSON。`path` 是相对技能文件夹的路径，用 `/` 分隔，不能有 `..`、不能是绝对路径；

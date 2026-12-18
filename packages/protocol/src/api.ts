@@ -185,6 +185,21 @@ export type Part =
        * 加这个字段之前存下的消息也没有，这时只能看 `target`。
        */
       routine?: { action: "create" | "update" | "delete"; name: string };
+      /**
+       * 只有 `skill` 工具成功改动了一条技能时才有（D4），由 server 在工具调用结束时填上，界面据此把这一行显示成事件行：
+       * `install` 是新装，`update` 是覆盖了同名同归属的，`move` 是改了归属，`remove` 是删除。`owner` 是操作之后的归属（删除的是删除前的），
+       * `name` 是技能的名称。`list`、`use`、失败、还在执行的没有。
+       */
+      skill?: { action: "install" | "update" | "move" | "remove"; name: string; owner: Owner };
+      /**
+       * 只有 `mcp` 工具成功改动了一条连接时才有（D5），由 server 在工具调用结束时填上，界面据此把这一行显示成事件行。
+       * `owner` 是操作之后的归属（删除的是删除前的），`name` 是操作之后的名称。`list`、`reconnect`、`request_secret`、失败、还在执行的没有。
+       */
+      connection?: {
+        action: "add" | "update" | "enable" | "disable" | "remove";
+        name: string;
+        owner: Owner;
+      };
     }
   /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
   | { kind: "notice"; text: string }
@@ -192,9 +207,17 @@ export type Part =
    * D2：Bot 这次交付的一份成果，显示成卡片。由 server 在收到 runner 上传的文件时加在回复的末尾（那时 `deliver` 工具调用还在执行，
    * 一般就紧跟在它后面），
    * runner 不发对应的事件。`file` 和 `note` 是交付时的样子；成果被删除后 server 把 `removed` 改成 `true` 并发 `part` 事件，
-   * 卡片显示「已删除」，不能再下载。
+   * 卡片显示「已删除」，不能再下载。`toolCallId` 是交付它的那次 `deliver` 工具调用的 id：界面在这次调用成功后只显示卡片，
+   * 不再显示那一行工具调用。
    */
-  | { kind: "deliverable"; deliverableId: string; file: FileRef; note?: string; removed?: true }
+  | {
+      kind: "deliverable";
+      deliverableId: string;
+      toolCallId: string;
+      file: FileRef;
+      note?: string;
+      removed?: true;
+    }
   /**
    * D5：凭证卡片。由 server 在处理 `mcp` 工具的 `add`、`update`、`request_secret` 时加进回复（新引用了还没填的 `${secret:NAME}` 时，每条一张），
    * runner 不发对应的事件。`name` 是凭证的名称（如 `GITHUB_TOKEN`），`hint` 是 Bot 写的一句去哪里拿。
@@ -223,7 +246,13 @@ export type Part =
       connection: string;
       name: string;
       result: { ok: true; tools: number } | { ok: false; error: string };
-    };
+    }
+  /**
+   * D1：成员给 Bot 换了机器或者取消了它的机器之后，这个 Bot 自己的对话里出现的那一行（「小王把它换到了 backup-01」「小王取消了它的机器」）。
+   * 它是 server 替 Bot 发的一条新消息里唯一的一段，不唤醒 Bot；Bot 下次被唤醒时作为背景读到它，知道自己换了地方。
+   * `memberId` 是操作的成员；`machine` 是换到的机器当时的名称，没有这个字段就是取消了机器。新建 Bot 时选机器不发这一行。
+   */
+  | { kind: "machine-changed"; memberId: string; machine?: string };
 
 /**
  * 消息的作者。例行任务触发时发出的那条指令，作者是例行任务：`id` 是例行任务的 id，`botId` 是它所属的 Bot，
