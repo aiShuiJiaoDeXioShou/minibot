@@ -124,6 +124,21 @@ test("写技能目录：先清空再写，恢复可执行位；路径逃出目�
   assert.deepEqual((await readdir(join(home, "skills"))).toSorted(), ["demo"]);
 });
 
+test("同一台机器上几个任务同时取用同一条技能：都成功，目录里是完整的一份，不留临时目录", async () => {
+  const dir = join(home, "skills", "shared");
+  const files = Array.from({ length: 30 }, (_, i) => ({
+    path: `references/f${i}.md`,
+    executable: false,
+    content: Buffer.from(`第 ${i} 个`),
+  }));
+  const bundle = [{ path: "SKILL.md", executable: false, content: Buffer.from("md") }, ...files];
+  for (let round = 0; round < 3; round++)
+    await Promise.all(Array.from({ length: 6 }, () => materialize(dir, bundle)));
+  assert.equal((await readdir(join(dir, "references"))).length, 30);
+  const left = (await readdir(join(home, "skills"))).filter((name) => name.startsWith("shared"));
+  assert.deepEqual(left, ["shared"]);
+});
+
 test("install：读文件夹、带着文件夹名上传、再发 call；归属不写就不带", async () => {
   const root = await folder("disk-check");
   const calls: unknown[] = [];

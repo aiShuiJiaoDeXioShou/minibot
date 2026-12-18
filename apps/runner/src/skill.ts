@@ -119,11 +119,16 @@ function parseFetched(body: unknown): LocalFile[] {
 }
 
 /**
- * 把取回的技能写进 `dir`：先写进旁边的临时目录，写完删掉旧的 `dir` 再改名过去。可执行的文件权限是 755，别的是 644。
+ * 把取回的技能写进 `dir`：先写进旁边的临时目录，写完把旧的 `dir` 改名挪开、新的改名过去，再删掉旧的。
+ * 可执行的文件权限是 755，别的是 644。
+ * 同一台机器上几个任务可能同时取用同一条技能（团队共享的放在同一个目录）：两次改名之间 `dir` 只缺一瞬，
+ * 不像先删整个目录再改名那样缺一段时间；改名过去时 `dir` 已经被另一个任务放好了，那是刚从 server 取回的同一份，算成功。
  * @throws 路径会落到 `dir` 外面、写文件失败时抛错；临时目录会被清掉
  */
 export async function materialize(dir: string, files: LocalFile[]): Promise<void> {
-  const temp = `${dir}.tmp-${randomBytes(4).toString("hex")}`;
+  const suffix = randomBytes(4).toString("hex");
+  const temp = `${dir}.tmp-${suffix}`;
+  const old = `${dir}.old-${suffix}`;
   try {
     await mkdir(temp, { recursive: true });
     for (const file of files) {
@@ -133,12 +138,21 @@ export async function materialize(dir: string, files: LocalFile[]): Promise<void
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, file.content, { mode: file.executable ? 0o755 : 0o644 });
     }
-    await rm(dir, { recursive: true, force: true });
-    await rename(temp, dir);
+    await rename(dir, old).catch((error: NodeJS.ErrnoException) => {
+      // 还没有取用过，或者另一个任务刚把它挪开：没有旧的要挪。
+      if (error.code !== "ENOENT") throw error;
+    });
+    await rename(temp, dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+    });
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
     throw error;
+  } finally {
+    await rm(old, { recursive: true, force: true });
   }
+  // 改名没成功（另一个任务先放好了）时临时目录还在。
+  await rm(temp, { recursive: true, force: true });
 }
 
 // `SKILL.md` 去掉开头的 frontmatter 之后的正文。没有 frontmatter 时是全文。
