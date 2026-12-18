@@ -2,13 +2,15 @@
 
 这份文档按实际操作的顺序写：准备 Node 和 PostgreSQL，安装并启动 server，在网页上完成首次设置，加其他机器，注册成系统服务，放到公网，以及升级、备份、卸载和排查问题。
 
+本文对应 0.2。**从 0.1.0 升级要建一个新库，旧数据不保留**，server 和所有 runner 要一起升级，见 [8.1](#81-升级)。
+
 ## 先看现状
 
 - **npm 包已经发布**：`npm install -g @linghe28322/minibot`（[2.2](#22-用-npm-安装)）。本文的命令示例大多按从源码运行来写（`node apps/cli/dist/cli.mjs …`）：用 npm 装的，把这一段换成 `minibot …` 就行，其余一样。
 - **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
-- **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
+- **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。本机命令类型的连接（MCP）在 server 那台机器上以 server 的系统用户运行，凭证卡片上填的值明文存在数据库里（[2.6](#26-连接mcp和凭证)）。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
 
 ## 1. 准备
 
@@ -220,6 +222,8 @@ runner: 已连接 http://127.0.0.1:3000
 
 第一行之后，server 会在本机拉起一个 runner 子进程（主机 runner），后两行是它连上的日志。它以 server 的系统用户运行，用同一个数据目录。server 退出时它也会退出；它意外退出时 server 在 1 秒后重新拉起它。
 
+Bot 加过连接（MCP）时，启动后 server 还会去连它们，每条打印一行结果，见 [2.6](#26-连接mcp和凭证)。
+
 加入密钥不会打印到日志里，在网页的「设置」→「团队」里查看。端口已经被别的进程占用时，server 打印 `端口 … 已经被别的进程占用。结束那个进程，或者用环境变量 PORT 换一个端口。` 并退出。
 
 检查是否正常：
@@ -255,6 +259,8 @@ runner（`minibot runner` 或 `minibot-runner`）读的：
 
 `minibot` 不读启动目录里的 `.env` 文件。`.env` 只在开发时由 `pnpm dev:server` 读取。
 
+0.2 没有新增环境变量和命令行参数。连接里写的 `${env:NAME}` 取的是 server 进程的环境变量，见 [2.6](#26-连接mcp和凭证)。
+
 ### 2.5 什么时候必须设 `MINIBOT_URL`
 
 server 要在两处写出「自己的地址」：网页上加机器的命令（`--server <地址>`），以及 Bot 建 webhook 时给出的链接（`<地址>/hook/<随机串>`）。
@@ -271,6 +277,24 @@ server 要在两处写出「自己的地址」：网页上加机器的命令（`
 改了 `MINIBOT_URL` 之后，Bot 页「例行任务」标签里显示的 webhook 链接会跟着变（链接是每次显示时拼出来的，随机串不变），但 Bot 之前在对话里发出的链接还是旧地址，之前复制到外部系统里的链接也要换掉。
 
 server 不支持放在子路径下（例如 `https://example.com/minibot/`）：runner 连接时用的是 `/ws/runner` 这样的绝对路径。要用单独的域名或端口。
+
+### 2.6 连接（MCP）和凭证
+
+连接是 Bot 能调用的外部服务（MCP 服务），只能由 Bot 在对话里添加和维护，网页上只能在「看板」→「连接」里看。部署时要知道的：
+
+- **都由 server 去连。** 远程的连接（一个 HTTP 地址）由 server 那台机器去访问，所以要从 server 访问得到，机器上的 runner 不需要。
+- **本机命令类型的连接在 server 那台机器上运行**，以 server 的系统用户（装成服务时是 unit 里的 `User=`）运行，不在 Bot 所在的机器上。进程只拿到 `PATH`、`HOME` 和这条连接写明的环境变量，拿不到 server 其余的环境变量（如 `DATABASE_URL`）；但它和 server 是同一个系统用户，读得到 server 的数据目录（模型凭证、成果和附件）。任何 Bot 都能加这样的连接，等于任何 Bot 都能在 server 上执行命令。要隔离，就让 server 用一个权限少的专用系统用户运行。命令要装在 server 那台机器上；装成服务时 `PATH` 是 systemd 给的，用 nvm 之类装的命令可能找不到，让 Bot 写绝对路径。
+- **值的三种写法。** 请求头和环境变量的值可以写成 `${secret:NAME}`（成员在对话里的凭证卡片上填，默认的做法）、`${env:NAME}`（取 server 进程自己的环境变量）或直接写的值。用 `${env:NAME}` 时，变量要设在 server 的环境里：装成服务的写进 `/etc/minibot/minibot-server.env`，再 `sudo systemctl restart minibot-server`。变量不存在时这条连接是「出错」，原因写 `环境变量 NAME 在 server 的进程里不存在`，补上并重启 server 后会再去连。
+- **凭证存在数据库里，明文。** 凭证卡片上填的值存在 `connection_secrets` 表里，不加密；不会出现在对话、模型的请求、任何一台机器上，也不会出现在接口、工具结果和日志里。备份数据库时，备份文件要当成密钥对待。连接被删掉时它的凭证一起删。
+- **server 的日志。** server 每次去连都打印一行结果（`github` 是连接的名称）：
+
+  ```text
+  连接 github 已连上，提供 12 个工具
+  连接 github 连不上：<原因>
+  连接 github 断开了：<原因>
+  ```
+
+  server 启动时去连全部启用的连接。远程的连接每 30 秒 `ping` 一次，`ping` 不通、调用时连不上，或者本机命令的进程退出，都算断开。断开了和连不上的按 1～60 秒退避自动重连；等待凭证、已停用、`${env:…}` 引用的变量不存在这三种不重试。原因里出现的凭证和环境变量的值会被换成 `***`。
 
 ## 3. 首次访问
 
@@ -330,6 +354,12 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 - **移除成员**：「设置」→「成员」里别人那一行的「移除」。所有成员都可以移除别人，但不能移除自己（避免把团队锁在外面）。被移除的人账号删除，登录立即失效，开着的网页回到登录页；这个成员生成的、还没用过的邀请链接和重置链接一起作废，在对话里说过的话留着，显示成「已离开的成员」。
 - **删除群聊**：点群聊页顶上的群聊名，菜单里「删除这个群聊」。确认弹窗写明会删掉多少条消息、哪些把结果发到这里的例行任务；在里面执行中的任务先停止。所有成员都看不到它了，正开着它的人回到首页。Bot 自己的对话不能删，它跟着 Bot 走，删除 Bot 时一起删。
 
+### 3.5 浏览器通知
+
+每个成员可以在「设置」→「通知」里打开「在这个浏览器里接收通知」：网页不在前台时，任务结束、有凭证卡片要填时弹一条系统通知。开关只存在这个浏览器里。
+
+浏览器只允许 HTTPS 或 `localhost` 打开的网页发通知。用 `http://192.168.1.10:3000` 这样的地址打开时，开关是禁用的，下面写着「这个浏览器现在不能发通知。用 HTTPS 打开网页才能接收通知。」要用通知，按 [第 6 节](#6-放到公网反向代理加-https) 加上 HTTPS。浏览器拒绝过授权时，写的是「浏览器拒绝了通知。到浏览器的网站设置里允许这个网址发通知，再回来打开。」
+
 ## 4. 加机器
 
 ### 4.1 加入密钥
@@ -349,7 +379,7 @@ server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上�
 
 ### 4.2 方式一：用 Node 运行（机器上要有 Node 22.19+）
 
-在要加入的机器上按 [2.1](#21-从源码安装现在能用的方式) 从源码构建（或者把在别处 `pnpm pack` 出来的 `linghe28322-minibot-0.0.0.tgz` 拷过来 `npm install -g`），然后：
+在要加入的机器上按 [2.1](#21-从源码安装) 从源码构建（或者把在别处 `pnpm pack` 出来的 `linghe28322-minibot-0.0.0.tgz` 拷过来 `npm install -g`），然后：
 
 ```sh
 node apps/cli/dist/cli.mjs runner --server http://192.168.1.10:3000 --key <加入密钥>
@@ -419,11 +449,16 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 | `machine.json` | 这台机器的 id，第一次运行时生成。删掉或损坏后，这台机器在 server 上会变成一台新机器（主机除外：主机换了 id 时，新的会接替旧的，Bot 都带过去） |
 | `ledger.md` | 机器台账。第一次运行时生成初稿（系统、CPU、内存、磁盘、常用命令是否安装），之后由 Bot 维护；有变化时同步一份到 server |
 | `bots/<botId>/bot.json` | 这个 Bot 的名称（目录名用 id，改名后不变） |
-| `bots/<botId>/memory.md` | Bot 记忆，由 Bot 自己写，第一次写之前不存在；有变化时同步一份到 server |
+| `bots/<botId>/memory.md` | Bot 记忆在这台机器上的那份。主本在 server：每次任务开始时由 runner 按 server 下发的写好，Bot 在任务里改它，任务结束时有变化就报回 server |
+| `bots/<botId>/.memory-synced.md` | server 上已经有的那一版 Bot 记忆，runner 用它判断 `memory.md` 有没有还没报回 server 的修改。不要手动改 |
 | `bots/<botId>/oplog.jsonl` | 操作日志：这个 Bot 执行过的每次 `bash`、`write`、`edit`，每行一条 |
 | `bots/<botId>/sessions/<会话 id>.jsonl` | 会话的完整记录，包括每次工具调用的输入和输出。Bot 在自己的对话、每个群聊里各有一个文件；例行任务每次触发一个新文件 |
+| `bots/<botId>/skills/<名称>/` | 这个 Bot 自己的技能，取用时从 server 取来。只是缓存：每次取用时先清空再按 server 上的重写，删掉也没关系 |
+| `bots/<botId>/outputs/` | 系统提示词建议 Bot 把要交付的文件写在这里（由 Bot 自己建）。交付后文件内容已经在 server 上，这里的不会自动删 |
+| `skills/<名称>/` | 团队共享的技能，取用时从 server 取来，这台机器上的 Bot 共用。同样只是缓存 |
+| `attachments/<消息 id>/<文件名>` | 成员随消息发来的附件，任务开始前下载到这里，同一条消息 @ 了这台机器上的几个 Bot 时共用一份。不随任务结束删除；runner 每次准备附件时顺带清理（最多一小时一次）：7 天没动过的消息目录删掉，总量超过 1 GB 时从最旧的删起 |
 
-server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
+server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`；以及 `files/`：成果和附件的内容（`files/<id 的前两个字符>/<id>`，文件名只存在数据库里）。`files/` 不设总量上限，网页「设置」→「团队」里显示它一共占了多大；没有被成果或消息引用的文件由 server 每小时清一次（上传了没发出去的附件留 24 小时），所以删掉成果、Bot 或对话后，文件内容最多在磁盘上多留一小时。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
 
 同一台机器上跑多个 runner（包括在 server 那台机器上再跑一个）时，每个要用不同的 `MINIBOT_HOME`。共用一个数据目录的两个 runner 是同一个机器 id，会互相把对方挤掉（日志里是 `同一台机器有了新的连接`）。
 
@@ -728,6 +763,23 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 ### 8.1 升级
 
+#### 从 0.1.0 升级到 0.2
+
+0.2 和 0.1.0 不兼容，**旧数据不保留**：
+
+- **数据库要换一个新的空库。** 0.2 重新生成了唯一的一份迁移，不迁移 0.1.0 的数据。账号、成员、机器列表、Bot、对话和消息、例行任务、团队记忆、设置（加入密钥、默认模型）都不会带过来。用 0.1.0 的旧库启动 0.2 不受支持（多半在启动时打印 `数据库迁移失败：…` 后退出，没有实测）。
+- **server 和所有 runner 要一起升级。** runner 和 server 之间的协议版本从 1 变成 2。还没升级的 runner 连上来会被拒绝，打印 `runner: server 拒绝连接：协议版本不同：server 2，runner 1` 并以退出码 78 退出，不再自动重连。
+
+步骤：
+
+1. 停掉 server 和各台机器上的 runner（`sudo systemctl stop minibot-server`、`sudo systemctl stop minibot-runner`）。旧库想留着查看的，先 `pg_dump` 一份（[8.2](#82-备份)）。
+2. 按 [1.3](#13-建用户和库) 建一个新的空库（例如 `createdb -O minibot minibot02`），把 server 的 `DATABASE_URL` 改成它；装成服务的改 `/etc/minibot/minibot-server.env`。
+3. 按下面的办法升级 server，启动后用浏览器打开，像第一次安装一样走一遍首次访问（[第 3 节](#3-首次访问)）：建账号、接入模型、选默认模型。模型凭证存在 server 的数据目录里（`pi/auth.json`），不在数据库里，所以已经接入的 provider 还在，向导会跳过接入那一步。
+4. 新库会生成一把新的加入密钥（server 用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥的除外）。到「设置」→「团队」里看新的密钥，按下面的办法升级每台机器上的 runner，同时换上新密钥：装成服务的改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`，或者重新安装时带上 `--key`。
+5. 机器重新连上后会出现在机器列表里（机器 id 存在机器本地的 `machine.json`，不变），但上面没有 Bot：除了首次访问时自动建在主机上的「主机」Bot，Bot 都要重新建。机器上旧的 `~/.minibot/bots/<botId>/` 目录（旧 Bot 的操作日志、工作日志、Bot 记忆）不会被删，也不会被新的 Bot 用到；旧的 Bot 记忆要留的，从旧目录的 `memory.md` 里拷出来，在对话里告诉新的 Bot。
+
+#### 一般的升级
+
 从源码安装的：
 
 ```sh
@@ -757,11 +809,11 @@ runner 和 server 的协议版本不同时，runner 会被拒绝（退出码 78�
 
 | 在哪 | 有什么 | 怎么备份 |
 | --- | --- | --- |
-| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区），以及台账和 Bot 记忆的副本 | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump` |
-| server 的数据目录（默认 `~/.minibot`） | `pi/auth.json`（模型凭证）、`pi/models.json`（自定义模型）；主机 runner 的全部数据（见下一行） | 拷贝整个目录。`auth.json` 里是明文凭证，备份文件要妥善保管 |
-| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id）、台账、每个 Bot 的 Bot 记忆、操作日志、会话（完整工作日志） | 拷贝整个目录 |
+| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型、所在的机器、Bot 记忆的主本）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区）、台账的副本；成果和附件的元数据、每个成员读到哪里；技能（含全部文件的内容）、连接和**成员填的凭证**（`connection_secrets` 表，明文） | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump`。备份文件里有明文的凭证，要妥善保管 |
+| server 的数据目录（默认 `~/.minibot`） | `pi/auth.json`（模型凭证）、`pi/models.json`（自定义模型）；`files/`（成果和附件的内容）；主机 runner 的全部数据（见下一行） | 拷贝整个目录。`auth.json` 里是明文凭证，备份文件要妥善保管。`files/` 要和数据库一起备份：数据库里只有元数据，少了 `files/` 成果和附件就下载不了 |
+| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id）、台账、Bot 记忆在这台机器上的那份、操作日志、会话（完整工作日志）；取用过的技能和下载的附件（都能从 server 重新取到） | 拷贝整个目录 |
 
-Bot 记忆和台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器会以新机器的身份加入，原来那台留在列表里显示离线，上面的 Bot 要在新机器上重新建。
+Bot 记忆的主本在 server 的数据库里，机器上的是每次任务开始时写下的那份。台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器会以新机器的身份加入，原来那台留在列表里显示离线，上面的 Bot 要在新机器上重新建。
 
 ### 8.3 卸载
 
@@ -772,7 +824,7 @@ sudo systemctl disable --now minibot-runner
 sudo rm /etc/systemd/system/minibot-runner.service /etc/minibot/minibot-runner.env
 sudo rm -f /usr/local/bin/minibot-runner
 sudo systemctl daemon-reload
-rm -rf ~/.minibot          # 运行 runner 的用户的数据目录：台账、Bot 记忆、操作日志、会话
+rm -rf ~/.minibot          # 运行 runner 的用户的数据目录：台账、Bot 记忆、操作日志、会话、技能和附件
 ```
 
 在 server 那台机器上：
@@ -782,7 +834,7 @@ sudo systemctl disable --now minibot-server
 sudo rm /etc/systemd/system/minibot-server.service /etc/minibot/minibot-server.env
 sudo rmdir /etc/minibot
 sudo systemctl daemon-reload
-rm -rf ~/.minibot          # 运行 server 的用户的数据目录：模型凭证和主机 runner 的数据
+rm -rf ~/.minibot          # 运行 server 的用户的数据目录：模型凭证、成果和附件、主机 runner 的数据
 sudo -u postgres dropdb minibot
 sudo -u postgres dropuser minibot
 npm uninstall -g @linghe28322/minibot   # 装过全局命令的
@@ -818,6 +870,15 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 
 **注册服务时提示 `服务 … 已注册，但启动后没有保持运行`**：按提示执行 `journalctl -u <服务名> -n 50 --no-pager` 看原因，常见的是环境变量文件里的 `DATABASE_URL` 不对、数据库还没起来、加入密钥不对。
 
+**连接一直是「出错」或「等待凭证」**：看板的「连接」里写着原因，server 的日志里有 `连接 … 连不上：…` 或 `连接 … 断开了：…`。
+
+- 等待凭证：到那条连接后面的「到对话里填写」，在凭证卡片上填。
+- `环境变量 … 在 server 的进程里不存在`：连接写了 `${env:…}`，把这个变量加到 server 的环境里（装成服务的写进 `/etc/minibot/minibot-server.env`）后重启 server。
+- 本机命令找不到、立即退出：命令是在 server 那台机器上、以 server 的系统用户运行的，不是在 Bot 所在的机器上（[2.6](#26-连接mcp和凭证)）。
+- 远程的连不上：在 server 那台机器上 `curl` 那个地址，确认从 server 访问得到。
+
+**设置页的通知开关是灰的**：网页是用 HTTP 经非 `localhost` 的地址打开的，浏览器不允许发通知。加上 HTTPS（[3.5](#35-浏览器通知)）。
+
 **模型凭证存了但网页上显示没接入**：`minibot auth` 存凭证用的数据目录要和 server 的一致：用运行 server 的那个系统用户执行，`MINIBOT_HOME` 也要一样。`minibot auth` 打印的用法里写着凭证文件的完整路径。
 
 ## 已知限制
@@ -830,6 +891,8 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 - webhook 的签名校验和限流。
 - 每个 Bot 单独的模型凭证：凭证是全团队共用的。
 - 机器直连模型：server 连不上模型接口时，所有 Bot 都不能工作。
-- 调度：Bot 固定在它的机器上，机器离线就不执行，任务也不排队。
+- 调度：Bot 同一时间只在一台机器上，换机器要成员在它的「设置」里改；机器离线就不执行，不会自动换到别的机器，任务也不排队。
+- 连接（MCP）不支持要走网页授权登录（OAuth）的服务，只做 tools（不做 resources、prompts、sampling），本机命令只在 server 那台机器上运行。
+- 浏览器通知要用 HTTPS 或 `localhost` 打开网页。
 - server 多副本。
 
