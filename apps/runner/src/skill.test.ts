@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { type Job, type SkillBundle, parseRunnerMessage } from "@minibot/protocol";
+import type { FeatureContext } from "./features.ts";
+
+// `home.ts` 在加载时读 `MINIBOT_HOME`，所以先设好再加载被测的模块。
+const home = await mkdtemp(join(tmpdir(), "minibot-skill-home-"));
+process.env.MINIBOT_HOME = home;
+const { materialize, readSkillFolder, skillPrompt, skillTool } = await import("./skill.ts");
+
+const job: Job = {
+  type: "job",
+  jobId: "j1",
+  sessionId: "s1",
+  token: "tok",
+  bot: { id: "b1", name: "主机", prompt: "" },
+  model: { provider: "p", id: "m", contextWindow: 1000 },
+  teamMemory: "",
+  botMemory: "",
+  skills: [],
+  mcpTools: [],
+  attachments: [],
+  prompt: "hi",
+};
+
+async function folder(name: string) {
+  const root = join(await mkdtemp(join(tmpdir(), "minibot-skill-src-")), name);
+  await mkdir(join(root, "scripts"), { recursive: true });
+  await mkdir(join(root, ".git", "objects"), { recursive: true });
+  await writeFile(
+    join(root, "SKILL.md"),
+    `---\nname: ${name}\ndescription: 查磁盘\n---\n# 做法\n运行 scripts/top.sh\n`,
+  );
+  await writeFile(join(root, "scripts", "top.sh"), "#!/bin/sh\ndu -a\n");
+  await chmod(join(root, "scripts", "top.sh"), 0o755);
+  await writeFile(join(root, ".git", "objects", "x"), "git 的东西");
+  return root;
+}
+
+// 记下请求并按路径回应的假 `fetch`。
+function fakeFetch(respond: (url: string, init?: RequestInit) => Response) {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    seen.push({ url, init });
+    return respond(url, init);
+  }) as typeof fetch;
+  return { seen, restore: () => (globalThis.fetch = original) };
+}
+
+function context(calls: unknown[]): FeatureContext {
+  return {
+    job,
+    serverUrl: "http://s",
+    call: async (tool, args) => {
+      const msg = { type: "call", jobId: "j1", callId: "c1", tool, args };
+      assert.ok(parseRunnerMessage(JSON.stringify(msg)), JSON.stringify(args));
+      calls.push(args);
+      return { content: "好了" };
+    },
+  };
+}
+
+test("读文件夹：跳过 .git，记下可执行位，按路径排序", async () => {
+  const files = await readSkillFolder(await folder("disk-check"));
+  assert.deepEqual(
+    files.map((f) => [f.path, f.executable]),
+    [
+      ["SKILL.md", false],
+      ["scripts/top.sh", true],
+    ],
+  );
+});
+
+test("读文件夹：符号链接报错，不跟随；不是文件夹、不存在时报错", async () => {
+  const root = await folder("linked");
+  await symlink("/etc/hosts", join(root, "hosts"));
+  await assert.rejects(readSkillFolder(root), /hosts 是符号链接/);
+  await assert.rejects(readSkillFolder(join(root, "SKILL.md")), /不是文件夹/);
+  await assert.rejects(readSkillFolder(join(root, "nope")), /不存在/);
+});
+
+test("读文件夹：超过文件数、单个文件和合计大小的上限时报错", async () => {
+  const many = await folder("many");
+  for (let i = 0; i < 200; i++) await writeFile(join(many, `f${i}`), "x");
+  await assert.rejects(readSkillFolder(many), /超过 200 个/);
+  const big = await folder("big");
+  await writeFile(join(big, "big.bin"), Buffer.alloc(5 * 1024 * 1024 + 1));
+  await assert.rejects(readSkillFolder(big), /单个文件最多 5 MB/);
+  const total = await folder("total");
+  for (const n of [1, 2]) await writeFile(join(total, `p${n}`), Buffer.alloc(4.5 * 1024 * 1024));
+  await assert.rejects(readSkillFolder(total), /合计超过 8 MB/);
+});
+
+test("写技能目录：先清空再写，恢复可执行位；路径逃出目录时不动原来的", async () => {
+  const dir = join(home, "skills", "demo");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "old.txt"), "旧的");
+  await materialize(dir, [
+    { path: "SKILL.md", executable: false, content: Buffer.from("md") },
+    { path: "scripts/a.sh", executable: true, content: Buffer.from("echo") },
+  ]);
+  assert.deepEqual((await readdir(dir)).toSorted(), ["SKILL.md", "scripts"]);
+  assert.equal((await stat(join(dir, "scripts/a.sh"))).mode & 0o777, 0o755);
+  assert.equal((await stat(join(dir, "SKILL.md"))).mode & 0o777, 0o644);
+  await assert.rejects(
+    materialize(dir, [{ path: "../evil", executable: false, content: Buffer.from("x") }]),
+    /技能目录外面/,
+  );
+  assert.equal(await readFile(join(dir, "SKILL.md"), "utf8"), "md");
+  // 临时目录清掉了。
+  assert.deepEqual((await readdir(join(home, "skills"))).toSorted(), ["demo"]);
+});
+
+test("install：读文件夹、带着文件夹名上传、再发 call；归属不写就不带", async () => {
+  const root = await folder("disk-check");
+  const calls: unknown[] = [];
+  const http = fakeFetch(() => Response.json({ uploadId: "u1" }));
+  try {
+    const tool = skillTool(context(calls));
+    assert.equal(await tool.execute({ action: "install", path: root }), "好了");
+    assert.equal(await tool.execute({ action: "install", path: root, owner: "team" }), "好了");
+  } finally {
+    http.restore();
+  }
+  assert.equal(http.seen[0]!.url, "http://s/api/runner/skill-uploads");
+  assert.equal((http.seen[0]!.init!.headers as Record<string, string>).authorization, "Bearer tok");
+  const body = JSON.parse(String(http.seen[0]!.init!.body)) as SkillBundle;
+  assert.equal(body.folder, "disk-check");
+  assert.deepEqual(
+    body.files.map((f) => f.path),
+    ["SKILL.md", "scripts/top.sh"],
+  );
+  assert.deepEqual(calls, [
+    { action: "install", uploadId: "u1" },
+    { action: "install", uploadId: "u1", owner: "team" },
+  ]);
+});
+
+test("install：上传被拒绝时把 server 的原因告诉模型", async () => {
+  const http = fakeFetch(() =>
+    Response.json({ error: "一条技能最多 200 个文件" }, { status: 413 }),
+  );
+  try {
+    const tool = skillTool(context([]));
+    await assert.rejects(
+      tool.execute({ action: "install", path: await folder("x") }),
+      /上传技能失败：一条技能最多 200 个文件/,
+    );
+  } finally {
+    http.restore();
+  }
+});
+
+test("use：先找自己的，没有再找团队的；写到对应目录，给出正文、目录和文件清单", async () => {
+  const bundle: SkillBundle = {
+    files: [
+      {
+        path: "SKILL.md",
+        executable: false,
+        data: Buffer.from(
+          "---\nname: log-tail\ndescription: d\n---\n# 看日志\n运行 scripts/t.sh",
+        ).toString("base64"),
+      },
+      { path: "scripts/t.sh", executable: true, data: Buffer.from("tail").toString("base64") },
+    ],
+  };
+  const http = fakeFetch((url) =>
+    url.endsWith("owner=team")
+      ? Response.json(bundle)
+      : Response.json({ error: "没有" }, { status: 404 }),
+  );
+  let out: string;
+  try {
+    out = String(await skillTool(context([])).execute({ action: "use", name: "log-tail" }));
+  } finally {
+    http.restore();
+  }
+  assert.deepEqual(
+    http.seen.map((s) => s.url),
+    [
+      "http://s/api/runner/skills/log-tail?owner=bot",
+      "http://s/api/runner/skills/log-tail?owner=team",
+    ],
+  );
+  const dir = join(home, "skills", "log-tail");
+  assert.match(out, /已取用技能 log-tail（团队共享的）/);
+  assert.ok(out.includes(`文件都在 ${dir}`));
+  assert.match(out, /- scripts\/t\.sh（4 字节，可执行）/);
+  assert.match(out, /---- SKILL.md 正文 ----\n# 看日志\n运行 scripts\/t\.sh$/);
+  assert.equal((await stat(join(dir, "scripts/t.sh"))).mode & 0o777, 0o755);
+});
+
+test("use：Bot 自己的写到它自己的目录；都没有时报错；名字不合法时不发请求", async () => {
+  const bundle = { files: [{ path: "SKILL.md", executable: false, data: "" }] };
+  const http = fakeFetch((url) =>
+    url.includes("/mine?") ? Response.json(bundle) : Response.json({}, { status: 404 }),
+  );
+  try {
+    const tool = skillTool(context([]));
+    assert.match(String(await tool.execute({ action: "use", name: "mine" })), /你自己的/);
+    assert.ok((await stat(join(home, "bots", "b1", "skills", "mine", "SKILL.md"))).isFile());
+    await assert.rejects(tool.execute({ action: "use", name: "nope" }), /没有你能用的技能 nope/);
+    await assert.rejects(tool.execute({ action: "use", name: "../x" }), /没有叫 \.\.\/x 的技能/);
+    assert.equal(http.seen.length, 3);
+  } finally {
+    http.restore();
+  }
+});
+
+test("use：server 给的路径逃出目录时整条拒绝", async () => {
+  const http = fakeFetch(() =>
+    Response.json({ files: [{ path: "../../evil", executable: false, data: "" }] }),
+  );
+  try {
+    await assert.rejects(
+      skillTool(context([])).execute({ action: "use", name: "evil" }),
+      /不合法的路径/,
+    );
+  } finally {
+    http.restore();
+  }
+});
+
+test("list、remove、move 经 call；缺参数时不发", async () => {
+  const calls: unknown[] = [];
+  const tool = skillTool(context(calls));
+  await tool.execute({ action: "list" });
+  await tool.execute({ action: "remove", name: " a ", owner: "team" });
+  await tool.execute({ action: "move", name: "a", to: "team" });
+  await assert.rejects(tool.execute({ action: "move", name: "a" }), /move 需要 to/);
+  await assert.rejects(tool.execute({ action: "remove" }), /remove 需要 name/);
+  assert.deepEqual(calls, [
+    { action: "list" },
+    { action: "remove", name: "a", owner: "team" },
+    { action: "move", name: "a", to: "team" },
+  ]);
+});
+
+test("系统提示词：列出名称、归属和说明，说明什么时候取用、只有成员要求时才安装", () => {
+  const text = skillPrompt([
+    { name: "disk-check", description: "查磁盘\n占用", owner: "bot" },
+    { name: "log-tail", description: "看日志", owner: "team" },
+  ]);
+  assert.match(text, /- disk-check（你自己的）：查磁盘 占用/);
+  assert.match(text, /- log-tail（团队共享的）：看日志/);
+  assert.match(text, /先用 skill 的 use 取用/);
+  assert.match(text, /只有成员在对话里明确要求时才安装/);
+  assert.match(skillPrompt([]), /（还没有）/);
+});
