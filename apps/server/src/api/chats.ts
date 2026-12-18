@@ -11,6 +11,7 @@ import { Hono } from "hono";
 import type { Db } from "../db.ts";
 import { channels, messages, routines as routinesTable, runs as runsTable } from "../schema.ts";
 import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
+import { readStates } from "./reads.ts";
 
 const NAME_MAX = 40;
 
@@ -41,10 +42,11 @@ export function chatsApi({ db, events, hub, runs, routines }: ApiDeps) {
       .leftJoin(messages, eq(messages.channelId, channels.id))
       .groupBy(channels.id)
       .orderBy(asc(channels.createdAt), asc(channels.id));
+    const reads = await readStates(db, currentMember(c).id);
     const chats = rows.map((row): Chat => {
       const last = row.lastMessageAt && { lastMessageAt: row.lastMessageAt.getTime() };
-      // shortcut: D3 从 `chat_reads` 表算出当前成员的 `readAt` 和 `unread`，现在一律当成已读。
-      const read = { unread: false };
+      // 两次查询之间新建的对话不在 `reads` 里，按还没有消息算。
+      const read = reads.get(row.id) ?? { unread: false };
       // 表上的约束保证 `bot_id` 和 `name` 恰好有一个有值。
       return row.botId === null
         ? { id: row.id, kind: "group", name: row.name ?? "", ...last, ...read }

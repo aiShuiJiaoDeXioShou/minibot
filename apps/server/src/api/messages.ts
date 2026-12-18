@@ -17,6 +17,7 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { channels, messages } from "../schema.ts";
 import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
+import { markRead, publishRead } from "./reads.ts";
 
 const TEXT_MAX = 20_000;
 const LIMIT_DEFAULT = 50;
@@ -32,7 +33,7 @@ function parseQuery(
 }
 
 /** 消息和任务的三个接口，挂在 `/api` 下。 */
-export function messagesApi({ db, runs }: ApiDeps) {
+export function messagesApi({ db, events, runs }: ApiDeps) {
   const api = new Hono<ApiEnv>();
 
   api.get("/chats/:id/messages", async (c) => {
@@ -57,12 +58,16 @@ export function messagesApi({ db, runs }: ApiDeps) {
     const body: SendMessageBody = {
       text: text(await jsonBody(c), "text", "消息", { max: TEXT_MAX }),
     };
+    const member = currentMember(c);
     const sent = await runs.dispatch({
       chatId: c.req.param("id"),
-      author: { kind: "member", id: currentMember(c).id },
+      author: { kind: "member", id: member.id },
       text: body.text,
     });
     if (!sent) throw new HttpError(404, "没有这个对话");
+    // 发消息的人读到了自己这条（D3）。
+    const read = await markRead(db, member.id, sent.message.chatId, sent.message.id);
+    publishRead(events, member.id, sent.message.chatId, read);
     return c.json(sent.message satisfies Message);
   });
 
