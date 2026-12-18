@@ -27,6 +27,7 @@ import { createHub } from "./hub.ts";
 import { createJoinKey } from "./join-key.ts";
 import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
 import { createPersist } from "./persist.ts";
+import { createTeamMemory } from "./team-memory.ts";
 import { createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
@@ -61,12 +62,13 @@ const models = await createModels();
 const credentialEnv = await credentialEnvNames(models);
 const events = createEvents();
 const persist = createPersist(db, events);
+const teamMemory = createTeamMemory({ db, events });
 const hub = createHub(joinKey.current, {
   onConnect: persist.connected,
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
   onMemory: persist.memory,
-  calls: callHandlers(() => ({ routines })),
+  calls: callHandlers(() => ({ routines, teamMemory })),
 });
 const runs = createRuns({ db, hub, models, events });
 const port = Number(process.env.PORT ?? 3000);

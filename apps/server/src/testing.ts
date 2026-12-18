@@ -30,6 +30,7 @@ import { createJoinKey } from "./join-key.ts";
 import { createModels, type Models } from "./llm.ts";
 import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
+import { createTeamMemory } from "./team-memory.ts";
 import { createRuns } from "./runs.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -171,12 +172,13 @@ export async function testDeps(
   const joinKey = over.joinKey ?? createJoinKey(db, { stored: TEST_JOIN_KEY });
   const events = createEvents();
   const persist = createPersist(db, events);
+  const teamMemory = createTeamMemory({ db, events });
   const hub = createHub(joinKey.current, {
     onConnect: persist.connected,
     onDisconnect: persist.disconnected,
     onLedger: persist.ledger,
     onMemory: persist.memory,
-    calls: callHandlers(() => ({ routines })),
+    calls: callHandlers(() => ({ routines, teamMemory })),
   });
   const models = over.models ?? (await testModels());
   const runs = createRuns({ db, hub, models, events });
