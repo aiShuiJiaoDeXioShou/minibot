@@ -3,9 +3,9 @@
  * 状态怎么变在 `lib/attachments.ts`，输入框本身在 `composer.tsx`。
  */
 import type { FileRef } from "@minibot/protocol/api";
+import { FileCard } from "@/components/file-card.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { fileSize, middleEllipsis, type PendingAttachment } from "@/lib/attachments.ts";
-import { fileUrl } from "@/lib/files.ts";
 import { cn } from "@/lib/utils.ts";
 
 /**
@@ -14,32 +14,10 @@ import { cn } from "@/lib/utils.ts";
  * @param props.self 是不是当前成员自己发的（靠右）
  */
 export function MessageAttachments({ files, self }: { files: readonly FileRef[]; self: boolean }) {
-  // shortcut: D7 和 D2 合并后换成 D2 的文件卡片（缩略图、点了预览），这里先只有文件名、大小和下载。
   return (
     <div className={cn("flex w-full flex-col gap-1.5", self ? "items-end" : "items-start")}>
       {files.map((file) => (
-        <div
-          key={file.id}
-          className="flex h-14 w-full max-w-90 items-center gap-3 rounded-lg border bg-card pr-2 pl-3"
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
-            <Icon name="file" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-label-lg" title={file.name}>
-              {middleEllipsis(file.name, 40)}
-            </span>
-            <span className="block text-label-sm text-muted-foreground">{fileSize(file.size)}</span>
-          </span>
-          <a
-            href={fileUrl(file.id)}
-            download={file.name}
-            aria-label={`下载 ${file.name}`}
-            className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <Icon name="download" />
-          </a>
-        </div>
+        <FileCard key={file.id} file={file} />
       ))}
     </div>
   );
