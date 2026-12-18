@@ -4,10 +4,12 @@
  * 例外是自己刚发了一条：这时总是回到底部，看得到自己的话和接下来的回复。
  * 翻到顶上时取更早的一页；更早的消息加在上面后，保持用户眼前的内容不动。
  * 不经过这里重新渲染的高度变化（窗口变窄、展开一条工具调用的输出）由 `ResizeObserver` 处理，同样只在底部时跟到底。
+ * 是否在底部同时报给 `use-read-tracking.ts`：在底部才算读过（D3）。
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { EventLine } from "@/components/chat/parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { reportAtBottom } from "@/lib/use-read-tracking.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
 export type OlderMessages = {
@@ -55,6 +57,7 @@ export function ChatPane({
     else if (firstId !== lastFirstId.current) el.scrollTop = el.scrollHeight - fromBottom.current;
     lastFirstId.current = firstId;
     fromBottom.current = el.scrollHeight - el.scrollTop;
+    reportAtBottom(atBottom.current);
   });
   useEffect(() => {
     const el = scroller.current;
@@ -72,6 +75,7 @@ export function ChatPane({
     const el = scroller.current;
     if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    reportAtBottom(atBottom.current);
     fromBottom.current = el.scrollHeight - el.scrollTop;
     if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
   };

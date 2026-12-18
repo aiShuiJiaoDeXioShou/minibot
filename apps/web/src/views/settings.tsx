@@ -513,8 +513,6 @@ export function SettingsView({
 
       <PasswordCard onChange={onChangePassword} />
 
-      <NotificationSettings />
-
       <Card className="gap-4">
         <div className="space-y-1">
           <CardTitle>外观</CardTitle>
@@ -522,6 +520,8 @@ export function SettingsView({
         </div>
         <ThemePicker />
       </Card>
+
+      <NotificationSettings />
     </Page>
   );
 }

@@ -155,6 +155,11 @@ export function Gallery() {
       title: "设置 · 加入密钥来自环境变量",
       note: "设了 MINIBOT_JOIN_KEY 时不能在网页上更换（D-5）",
     },
+    {
+      to: `${paths.home}/reads`,
+      title: "未读和通知",
+      note: "侧栏的未读标记（含执行中、离线、没有机器），设置页「通知」的几种状态（C-13、C-14）",
+    },
     { to: paths.setup, title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
     { to: paths.login, title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
     { to: paths.invite("demo"), title: "通过邀请注册", note: "A-1" },

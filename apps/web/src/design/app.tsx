@@ -14,6 +14,7 @@ import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "@/components/layout.tsx";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { Sidebar } from "@/components/sidebar.tsx";
 import { Gallery } from "@/design/gallery.tsx";
+import { DesignReads } from "@/design/reads.tsx";
 import { actions, useDesign } from "@/design/store.ts";
 import { addMachineCommands } from "@/lib/commands.ts";
 import { type BoardTab, PathBaseProvider, paths } from "@/lib/paths.ts";
@@ -87,8 +88,8 @@ function DesignShell({ children }: { children: ReactNode }) {
     <Sidebar
       bots={s.bots.map((bot) => {
         const machine = s.machines.find((m) => m.id === bot.machineId);
-        const lastAt = s.chats.find((c) => c.id === bot.chatId)?.lastMessageAt;
-        return { bot, machine, lastAt };
+        const chat = s.chats.find((c) => c.id === bot.chatId);
+        return { bot, machine, lastAt: chat?.lastMessageAt, unread: chat?.unread ?? false };
       })}
       chats={s.chats.filter((c) => c.kind === "group")}
       me={s.members.find((m) => m.id === s.meId)!}
@@ -424,6 +425,7 @@ export default function DesignApp() {
         <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />
         <Route path="board/deliverables" element={page(<DesignBoard tab="deliverables" />)} />
         <Route path="settings" element={page(<DesignSettings />)} />
+        <Route path="reads" element={page(<DesignReads />)} />
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>
     </PathBaseProvider>

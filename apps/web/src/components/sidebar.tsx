@@ -1,6 +1,6 @@
 /**
  * 侧栏（PRD P-1，DESIGN.md「侧栏的行」一条）：最上面是 Bot 列表，其下是群聊，底部是机器、看板、设置和当前成员。
- * D3 的未读标记加在 Bot 和群聊的行上（数据是 `Chat` 的 `unread`）。
+ * D3 的未读标记加在 Bot 和群聊的行上（数据是 `Chat` 的 `unread`）：Bot 那一行在第一行时间的右边，群聊那一行在最右边。
  * 只负责显示和跳转，数据由外层给。当前页面对应的那一行由 react-router 的 NavLink 标成 aria-current。
  */
 import type { ReactNode } from "react";
@@ -15,12 +15,13 @@ import { formatTime } from "@/lib/format.ts";
 import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
 import { usePaths } from "@/lib/paths.ts";
 import { useAction } from "@/lib/use-action.ts";
+import { cn } from "@/lib/utils.ts";
 
 /**
  * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1），按离线显示；
- * `lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有。
+ * `lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有；`unread` 是它的对话里有没有我没看过的消息（D3）。
  */
-export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number };
+export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number; unread?: boolean };
 
 const row =
   "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
@@ -29,6 +30,16 @@ function Round({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex size-7.5 shrink-0 items-center justify-center rounded-full bg-card text-foreground">
       {children}
+    </span>
+  );
+}
+
+// 未读标记（DESIGN.md `unread-dot`）：8px 的蓝点，只有圆点、不写条数，读屏软件读「有未读消息」。
+function UnreadDot() {
+  return (
+    <span className="inline-flex shrink-0 self-center">
+      <span aria-hidden className="size-2 rounded-full bg-brand" />
+      <span className="sr-only">有未读消息</span>
     </span>
   );
 }
@@ -114,7 +125,7 @@ export function Sidebar({
         </div>
       )}
       {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 在一台机器上新建一个。</Hint>}
-      {bots?.map(({ bot, machine, lastAt }) => {
+      {bots?.map(({ bot, machine, lastAt, unread }) => {
         const online = machine?.online ?? false;
         return (
           <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
@@ -127,10 +138,16 @@ export function Sidebar({
               <span className="flex items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate text-title">{bot.name}</span>
                 {lastAt && (
-                  <span className="shrink-0 text-label-sm text-muted-foreground">
+                  <span
+                    className={cn(
+                      "shrink-0 text-label-sm",
+                      unread ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
                     {formatTime(lastAt, now)}
                   </span>
                 )}
+                {unread && <UnreadDot />}
               </span>
               <span className="flex items-center gap-1.5 text-label-md text-muted-foreground">
                 {online && bot.running && <WorkingDots className={botTextColor(bot.id)} />}
@@ -151,7 +168,8 @@ export function Sidebar({
       {chats?.map((chat) => (
         <NavLink key={chat.id} to={paths.chat(chat.id)} className={`${row} h-10 text-body-sm`}>
           <Round>#</Round>
-          <span className="truncate">{chat.name}</span>
+          <span className="min-w-0 flex-1 truncate">{chat.name}</span>
+          {chat.unread && <UnreadDot />}
         </NavLink>
       ))}
       <div className="mt-auto flex flex-col gap-0.5 pt-4">

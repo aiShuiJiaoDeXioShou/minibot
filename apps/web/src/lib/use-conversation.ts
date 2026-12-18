@@ -1,6 +1,6 @@
 /**
  * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字、发送和停止。
- * 消息缓存由 `/ws` 的事件保持最新（`lib/events.ts`），这里只把它摊平成一串交给 view。
+ * 消息缓存由 `/ws` 的事件保持最新（`lib/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -13,6 +13,7 @@ import { membersQuery, sessionQuery } from "@/lib/queries/account.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
 import { messagesQuery, useSendMessage, useStopRun } from "@/lib/queries/chats.ts";
 import { machinesQuery } from "@/lib/queries/machines.ts";
+import { useMarkReadWhenSeen } from "@/lib/use-read-tracking.ts";
 
 /**
  * 一个对话要显示的全部东西。
@@ -57,6 +58,7 @@ export function useConversation(chatId: string) {
   );
 
   const messages = useMemo(() => flattenMessages(query.data), [query.data]);
+  useMarkReadWhenSeen(chatId, messages);
   const older: OlderMessages = {
     hasMore: query.hasNextPage,
     loading: query.isFetchingNextPage,

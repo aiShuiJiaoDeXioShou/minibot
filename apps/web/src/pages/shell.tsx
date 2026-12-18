@@ -1,6 +1,6 @@
 /**
  * 登录后的外框（PRD P-1）：左边是侧栏（Bot 列表、群聊列表、底部的几个入口和当前成员），右边是当前地址对应的页面。
- * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新。
+ * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数和浏览器通知（D3）也由它挂着。
  */
 import type { Member } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import { useLogout } from "@/lib/queries/account.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
 import { chatsQuery, useCreateChat } from "@/lib/queries/chats.ts";
 import { machinesQuery } from "@/lib/queries/machines.ts";
+import { useNotifications } from "@/lib/use-notifications.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { NewBot } from "@/pages/new-bot.tsx";
 
@@ -25,6 +26,7 @@ import { NewBot } from "@/pages/new-bot.tsx";
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection();
+  useNotifications(me);
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
@@ -47,8 +49,8 @@ export function AppShell({ me }: { me: Member }) {
         ready
           ? bots.data.map((bot) => {
               const machine = machines.data.find((m) => m.id === bot.machineId);
-              const lastAt = chats.data.find((c) => c.id === bot.chatId)?.lastMessageAt;
-              return { bot, machine, lastAt };
+              const chat = chats.data.find((c) => c.id === bot.chatId);
+              return { bot, machine, lastAt: chat?.lastMessageAt, unread: chat?.unread ?? false };
             })
           : undefined
       }

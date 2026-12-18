@@ -9,11 +9,11 @@
  * 手里的消息缺了中间的事件（例如断线期间）时，作废这个对话的消息，整份重新取。
  *
  * 看板「概况」（D6）不单独有事件：`run`、`message` 和几种 `changed` 之后作废它（`touchesOverview`）。
- * 未读（D3）的两处改法在 `reads.ts`。
+ * 未读（D3）的三处改法（`read`、新消息、任务结束）在 `reads.ts`。
  */
 import type { Bot, Chat, Machine, Message, Run, ServerEvent } from "@minibot/protocol/api";
 import { keys } from "./keys.ts";
-import { applyRead, markUnread } from "./reads.ts";
+import { applyRead, markRunEnded, markUnread } from "./reads.ts";
 import {
   appendDelta,
   insertMessage,
@@ -198,6 +198,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent): void {
         );
       else cache.invalidateQueries({ queryKey: keys.bots });
       cache.invalidateQueries({ queryKey: keys.machines });
+      markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event.run));
       return;
     case "login":
