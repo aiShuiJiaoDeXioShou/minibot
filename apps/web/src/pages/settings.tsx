@@ -7,6 +7,7 @@ import { useState } from "react";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { errorText } from "@/lib/api.ts";
 import { paths } from "@/lib/paths.ts";
+import { fileUsageQuery } from "@/lib/queries/deliverables.ts";
 import {
   membersQuery,
   sessionQuery,
@@ -63,6 +64,7 @@ export function SettingsPage() {
   const [resets, setResets] = useState<ResetLink[]>([]);
   const login = useModelLogin(providers.data);
   const timezone = settings.data?.timezone;
+  const usage = useQuery(fileUsageQuery);
   return (
     <>
       <SettingsView
@@ -87,6 +89,7 @@ export function SettingsPage() {
                   commonTimezones: commonTimezones(timezone, BROWSER_TIMEZONE),
                   joinKey: settings.data.joinKey,
                   joinKeyFromEnv: settings.data.joinKeyFromEnv === true,
+                  fileBytes: usage.data?.bytes,
                 },
               }
             : waiting(settings)

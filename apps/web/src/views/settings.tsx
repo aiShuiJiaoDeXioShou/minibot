@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Label } from "@/components/ui/input.tsx";
 import { TimezonePicker } from "@/components/timezone-picker.tsx";
+import { formatFileSize } from "@/lib/files.ts";
 import { formatTime } from "@/lib/format.ts";
 import { disconnectImpact } from "@/lib/providers.ts";
 import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
@@ -246,7 +247,7 @@ export type ModelSettings = {
 
 /**
  * 「团队」分组的数据。`timezones` 是可以选的时区（IANA 时区名），要包含当前的 `timezone`；`commonTimezones` 排在最前面；
- * `joinKeyFromEnv` 为真时加入密钥来自 server 的环境变量，不能更换。
+ * `joinKeyFromEnv` 为真时加入密钥来自 server 的环境变量，不能更换。`fileBytes` 是成果和附件一共占多少字节（PRD F-1），还没取到时没有。
  */
 export type TeamSettings = {
   timezone: string;
@@ -254,6 +255,7 @@ export type TeamSettings = {
   commonTimezones: readonly string[];
   joinKey: string;
   joinKeyFromEnv: boolean;
+  fileBytes?: number;
 };
 
 function ModelFields({
@@ -320,6 +322,7 @@ function TeamFields({
   commonTimezones,
   joinKey,
   joinKeyFromEnv,
+  fileBytes,
   onTimezone,
   onRotateJoinKey,
 }: TeamSettings & {
@@ -352,6 +355,12 @@ function TeamFields({
         <FieldHint>全团队共用一把。拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
         <JoinKeyRotate fromEnv={joinKeyFromEnv} onRotate={onRotateJoinKey} />
       </div>
+      {fileBytes !== undefined && (
+        <p className="text-body-sm text-muted-foreground">
+          成果和附件一共 {formatFileSize(fileBytes)}，存在 server 的数据目录{" "}
+          <code className="font-mono text-mono-sm">files/</code> 下。
+        </p>
+      )}
     </>
   );
 }

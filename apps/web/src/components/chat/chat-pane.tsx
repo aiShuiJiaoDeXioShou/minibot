@@ -5,10 +5,14 @@
  * 翻到顶上时取更早的一页；更早的消息加在上面后，保持用户眼前的内容不动。
  * 不经过这里重新渲染的高度变化（窗口变窄、展开一条工具调用的输出）由 `ResizeObserver` 处理，同样只在底部时跟到底。
  * 是否在底部同时报给 `use-read-tracking.ts`：在底部才算读过（D3）。
+ * 地址带 `?message=<id>` 时（从成果「跳到消息」来，D2）滚到那条消息：它不在已经取到的几页里时一页页往前取，直到找到或取完；
+ * 取完还没有（消息已经不在了）就停在原处。定位一次之后从地址里去掉这个参数，之后照常跟到底部。
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
 import { EventLine } from "@/components/chat/parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { MESSAGE_PARAM, messageAnchor } from "@/lib/paths.ts";
 import { reportAtBottom } from "@/lib/use-read-tracking.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
@@ -71,6 +75,30 @@ export function ChatPane({
     observer.observe(content);
     return () => observer.disconnect();
   }, []);
+  const [params, setParams] = useSearchParams();
+  const focusId = params.get(MESSAGE_PARAM);
+  // 每次渲染后看一眼：要找的消息出来了就滚过去；还没有就再取一页更早的。
+  useEffect(() => {
+    if (!focusId) return;
+    const target = document.getElementById(messageAnchor(focusId));
+    const done = () =>
+      setParams(
+        (p) => {
+          p.delete(MESSAGE_PARAM);
+          return p;
+        },
+        { replace: true },
+      );
+    if (target) {
+      atBottom.current = false;
+      target.scrollIntoView({ block: "start" });
+      const el = scroller.current;
+      if (el) fromBottom.current = el.scrollHeight - el.scrollTop;
+      done();
+    } else if (older?.hasMore) {
+      if (!older.loading && !older.error) older.onLoad();
+    } else done();
+  });
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;

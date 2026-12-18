@@ -3,7 +3,7 @@
  * 加一种段落：在 `@minibot/protocol/api` 的 `Part` 里加上，写一个组件，在这里登记一行；漏了登记类型检查会报错。
  */
 import type { ReactNode } from "react";
-import { DeliverableCard } from "@/components/chat/deliverable-card.tsx";
+import { DeliverableCard, placeDeliverables } from "@/components/chat/deliverable-card.tsx";
 import { Bubble, EventLine, ToolCall } from "@/components/chat/parts.tsx";
 import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
@@ -14,12 +14,14 @@ import type { Part } from "@minibot/protocol/api";
 
 /**
  * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，
- * 以及按 id 查成员的名称（换机器的事件行写是谁换的，查不到时是 `undefined`）。
+ * 按 id 查成员的名称（换机器的事件行写是谁换的，查不到时是 `undefined`），
+ * 以及这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，见 `placeDeliverables`）。
  */
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
   memberName: (id: string) => string | undefined;
+  parts: readonly Part[];
 };
 
 type PartView<K extends Part["kind"]> = (
@@ -46,7 +48,10 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     </Bubble>
   ),
   // `routine` 工具成功保存了一条例行任务、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
-  tool: (part) => {
+  tool: (part, _key, { parts }) => {
+    // `deliver` 成功了：这一行换成它交付的卡片。
+    const cards = placeDeliverables(parts).byCall.get(part.id);
+    if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);
     if (
       part.tool === "team_memory" &&
       part.state === "ok" &&
@@ -64,7 +69,10 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       <ToolCall key={part.id} part={part} />
     );
   },
-  deliverable: (part, key) => <DeliverableCard key={key} part={part} />,
+  deliverable: (part, key, { parts }) =>
+    placeDeliverables(parts).placed.has(part.deliverableId) ? null : (
+      <DeliverableCard key={key} part={part} />
+    ),
   secret: (part, key) => <SecretCard key={key} part={part} />,
   "secret-filled": (part, key) => <SecretFilledLine key={key} part={part} />,
   "machine-changed": (part, key, { memberName }) => {

@@ -27,6 +27,10 @@ export const keys = {
   routines: (botId: string) => ["routines", botId],
   messages: (chatId: string) => ["messages", chatId],
   botDeliverables: (botId: string) => ["deliverables", "bot", botId],
+  /** 文件一共占多大（D2）：放在成果下面，`changed: deliverables` 时一起重新取。 */
+  fileUsage: ["deliverables", "usage"],
+  /** 一个文件按文字预览时的内容（D2、D7）。文件的内容不会变。 */
+  fileText: (fileId: string) => ["files", fileId, "text"],
   skill: (id: string) => ["skills", id],
   skillFile: (id: string, path: string) => ["skills", id, "file", path],
 } as const;

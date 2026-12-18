@@ -13,7 +13,9 @@ import { NewBotDialog, NewChatDialog } from "@/components/create-dialogs.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "@/components/layout.tsx";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { Sidebar } from "@/components/sidebar.tsx";
+import { deliverableWhere } from "@/components/deliverable-list.tsx";
 import { designBoard } from "@/design/board.ts";
+import { designDeliverables, designDeliverMessage } from "@/design/deliverables.ts";
 import { Gallery } from "@/design/gallery.tsx";
 import { DesignReads } from "@/design/reads.tsx";
 import { actions, useDesign } from "@/design/store.ts";
@@ -124,6 +126,7 @@ function DesignShell({ children }: { children: ReactNode }) {
 
 function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
   const s = useDesign();
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const dir = useDir();
   const now = useNow(false);
   const navigate = useNavigate();
@@ -133,9 +136,19 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
   const machine = s.machines.find((m) => m.id === bot.machineId);
   const routines = s.routines.filter((r) => r.botId === bot.id);
   const messages = s.messages.filter((m) => m.chatId === bot.chatId);
+  // file-server 的对话末尾多一条带文件卡片的回复（D2），和 `design/deliverables.ts` 里的假成果对应。
+  if (bot.id === "bot-fs-26") messages.push(designDeliverMessage(bot.chatId, bot.id, now));
+  const deliverables = designDeliverables(now).filter(
+    (d) => d.botId === bot.id && !removed.has(d.id),
+  );
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
-    <BotFrame bot={bot} machine={machine} routineCount={routines.length}>
+    <BotFrame
+      bot={bot}
+      machine={machine}
+      routineCount={routines.length}
+      deliverableCount={deliverables.length}
+    >
       {tab === "chat" && (
         <BotChatView
           bot={bot}
@@ -168,7 +181,16 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           onDelete={actions.deleteRoutine}
         />
       )}
-      {tab === "deliverables" && <BotDeliverablesView bot={bot} />}
+      {tab === "deliverables" && (
+        <BotDeliverablesView
+          bot={bot}
+          items={deliverables}
+          now={now}
+          timezone={s.timezone}
+          where={(item) => deliverableWhere(item, s.chats, to)}
+          onDelete={(item) => setRemoved(new Set([...removed, item.id]))}
+        />
+      )}
       {tab === "settings" && (
         <BotSettingsView
           key={bot.id}
@@ -258,10 +280,11 @@ function DesignMachines() {
   );
 }
 
-// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据；地址带 ?empty 时看空状态。
-// shortcut: 设计稿的看板「技能」「连接」「成果」等 D2、D4、D5 接上后换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
+// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的；地址带 ?empty 时看空状态。
+// shortcut: 设计稿的看板「技能」「连接」等 D4、D5 接上后换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
 function DesignBoard({ tab }: { tab: BoardTab }) {
   const s = useDesign();
+  const { chats, timezone } = s;
   const now = useNow(false);
   const [params] = useSearchParams();
   const empty = params.has("empty");
@@ -282,7 +305,16 @@ function DesignBoard({ tab }: { tab: BoardTab }) {
       {tab === "memory" && <BoardMemoryView memory={board.memory} bots={bots} now={now} />}
       {tab === "skills" && <BoardSkillsView />}
       {tab === "connections" && <BoardConnectionsView />}
-      {tab === "deliverables" && <BoardDeliverablesView />}
+      {tab === "deliverables" && (
+        <BoardDeliverablesView
+          items={designDeliverables(now)}
+          bots={new Map(bots.map((b) => [b.id, b]))}
+          now={now}
+          timezone={timezone}
+          where={(item) => deliverableWhere(item, chats, to)}
+          more={{ hasMore: true, loading: false, onLoad: () => {} }}
+        />
+      )}
     </BoardFrame>
   );
 }

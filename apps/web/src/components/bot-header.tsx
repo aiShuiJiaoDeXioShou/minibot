@@ -30,15 +30,18 @@ export function BotFrame({
  * 顶栏。头像的神态跟着机器是否在线和 `bot.running`；没有机器（D1）时是空闲的神态。
  * @param props.machine 它所在的机器；没有机器时不传
  * @param props.routineCount 写在「例行任务」后面的数量；还不知道有几条时不传，就不写数量
+ * @param props.deliverableCount 写在「成果」后面的数量（D2），同上
  */
 export function BotHeader({
   bot,
   machine,
   routineCount = 0,
+  deliverableCount = 0,
 }: {
   bot: Bot;
   machine?: Machine;
   routineCount?: number;
+  deliverableCount?: number;
 }) {
   const paths = usePaths();
   const online = machine?.online ?? false;
@@ -65,7 +68,7 @@ export function BotHeader({
           例行任务{routineCount > 0 && ` ${routineCount}`}
         </NavLink>
         <NavLink to={paths.botDeliverables(bot.id)} className={tab}>
-          成果
+          成果{deliverableCount > 0 && ` ${deliverableCount}`}
         </NavLink>
         <NavLink to={paths.botSettings(bot.id)} className={tab}>
           设置

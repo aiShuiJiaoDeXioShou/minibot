@@ -3,16 +3,19 @@
  * 「概况」除了 `GET /api/overview` 还要 Bot、机器、成员和对话列表（机器名和状态、交给它任务的成员、群聊的名称）；
  * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/events.ts` 处理。
  */
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { deliverableWhere } from "@/components/deliverable-list.tsx";
 import { LoadError, Loading } from "@/components/layout.tsx";
 import { errorText } from "@/lib/api.ts";
-import type { BoardTab } from "@/lib/paths.ts";
+import { type BoardTab, usePaths } from "@/lib/paths.ts";
 import { membersQuery } from "@/lib/queries/account.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
 import { chatsQuery } from "@/lib/queries/chats.ts";
+import { deliverablesQuery } from "@/lib/queries/deliverables.ts";
 import { machinesQuery } from "@/lib/queries/machines.ts";
 import { memoryQuery } from "@/lib/queries/memory.ts";
 import { overviewQuery } from "@/lib/queries/overview.ts";
+import { settingsQuery } from "@/lib/queries/settings.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { BoardConnectionsView } from "@/views/board/connections.tsx";
 import { BoardDeliverablesView } from "@/views/board/deliverables.tsx";
@@ -73,6 +76,43 @@ function MemoryTab() {
   return <BoardMemoryView memory={memory.data} bots={bots.data} now={now} />;
 }
 
+function DeliverablesTab() {
+  const paths = usePaths();
+  const now = useNow(false);
+  const items = useInfiniteQuery(deliverablesQuery);
+  const bots = useQuery(botsQuery);
+  const chats = useQuery(chatsQuery);
+  const settings = useQuery(settingsQuery);
+  if (!items.data || !bots.data || !chats.data || !settings.data) {
+    const failed = [items, bots, chats, settings].find((q) => q.isError);
+    return failed ? (
+      <LoadError
+        what="成果"
+        error={errorText(failed.error)}
+        onRetry={() => void failed.refetch()}
+      />
+    ) : (
+      <Loading />
+    );
+  }
+  const chatList = chats.data;
+  return (
+    <BoardDeliverablesView
+      items={items.data.pages.flat()}
+      bots={new Map(bots.data.map((b) => [b.id, b]))}
+      now={now}
+      timezone={settings.data.timezone}
+      where={(item) => deliverableWhere(item, chatList, paths)}
+      more={{
+        hasMore: items.hasNextPage,
+        loading: items.isFetchingNextPage,
+        error: items.isFetchNextPageError ? errorText(items.error) : undefined,
+        onLoad: () => void items.fetchNextPage({ cancelRefetch: false }),
+      }}
+    />
+  );
+}
+
 /**
  * 看板页。
  * @param props.tab 当前是哪个标签，由路由表按地址给
@@ -84,7 +124,7 @@ export function BoardPage({ tab }: { tab: BoardTab }) {
       {tab === "memory" && <MemoryTab />}
       {tab === "skills" && <BoardSkillsView />}
       {tab === "connections" && <BoardConnectionsView />}
-      {tab === "deliverables" && <BoardDeliverablesView />}
+      {tab === "deliverables" && <DeliverablesTab />}
     </BoardFrame>
   );
 }

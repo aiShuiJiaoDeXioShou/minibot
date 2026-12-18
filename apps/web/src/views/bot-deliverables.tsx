@@ -1,18 +1,49 @@
 /**
- * Bot 页的「成果」标签（D2）：这个 Bot 交付过的全部文件，按「今天 / 本周 / 更早」分组，可以下载、预览、删除，能跳回它所在的那条消息。
+ * Bot 页的「成果」标签（D2，PRD F-4）：这个 Bot 交付过的全部文件，按「今天 / 本周 / 更早」分组，可以下载、预览、删除，能跳回它所在的那条消息。
+ * 数据在 `pages/bot.tsx` 里取好再传进来。
  */
-import type { Bot } from "@minibot/protocol/api";
+import type { Bot, Deliverable } from "@minibot/protocol/api";
+import { DeliverableList, type DeliverableWhere } from "@/components/deliverable-list.tsx";
+import { EmptyState } from "@/components/layout.tsx";
 
 /**
  * 「成果」标签的内容。
- * @param props.bot 这个 Bot
+ * @param props.items 这个 Bot 的成果，最新的在前
+ * @param props.timezone 团队默认时区，分组按它算
+ * @param props.where 每一份在哪个对话、跳到哪里
+ * @param props.onDelete 删除一份。返回 Promise 时等它结束再关确认弹窗，失败的原因写在弹窗里
  */
-export function BotDeliverablesView({ bot: _bot }: { bot: Bot }) {
-  // shortcut: D2 接上这个 Bot 的成果列表（从 `lib/queries/deliverables.ts` 取，数据在 `pages/bot.tsx` 里取好再传进来）。
+export function BotDeliverablesView({
+  bot,
+  items,
+  now,
+  timezone,
+  where,
+  onDelete,
+}: {
+  bot: Bot;
+  items: readonly Deliverable[];
+  now: number;
+  timezone: string;
+  where: (item: Deliverable) => DeliverableWhere;
+  onDelete: (item: Deliverable) => Promise<unknown> | void;
+}) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-content px-4 py-6 md:px-6">
-        <p className="text-body-sm text-muted-foreground">还没有内容。</p>
+      <div className="mx-auto flex max-w-content flex-col gap-3 px-4 py-6 md:px-6">
+        {items.length === 0 ? (
+          <EmptyState botId={bot.id} title="还没有成果">
+            让它把报告、导出的数据写成文件交给你，例如「把今天的巡检结果整理成一份报告发我」。
+          </EmptyState>
+        ) : (
+          <DeliverableList
+            items={items}
+            now={now}
+            timezone={timezone}
+            where={where}
+            onDelete={onDelete}
+          />
+        )}
       </div>
     </div>
   );

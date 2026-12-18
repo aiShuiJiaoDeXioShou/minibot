@@ -15,6 +15,7 @@ import { MessageAttachments } from "@/components/chat/attachments.tsx";
 import { renderPart } from "@/components/chat/part-kinds.tsx";
 import { EventLine, RunLine } from "@/components/chat/parts.tsx";
 import { formatTime } from "@/lib/format.ts";
+import { messageAnchor } from "@/lib/paths.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
 import { zh } from "@/lib/spacing.ts";
 
@@ -88,7 +89,11 @@ const MessageBody = memo(function MessageBody({
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = message.parts.flatMap((part, index) =>
-    renderPart(part, index, { self, mentions, memberName }),
+    renderPart(part, index, { self, mentions, memberName, parts: message.parts }),
+  );
+  // 跳到消息（`?message=`，见 `chat-pane.tsx`）用的锚点；绝对定位，不占消息之间的间距。
+  out.unshift(
+    <span key="anchor" id={messageAnchor(message.id)} aria-hidden className="absolute" />,
   );
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);

@@ -1,0 +1,140 @@
+/**
+ * 设计稿里成果（D2）的假数据：几份不同时间、不同类型的成果（含一份已删除群聊里的），和一段带文件卡片的假对话。
+ * 文件的内容取不到（设计稿没有 server），预览弹窗会显示「没有取到内容」，图片显示成破图，用来看样子足够了。
+ */
+import type { Deliverable, FileRef, Message } from "@minibot/protocol/api";
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+
+const file = (id: string, name: string, size: number, mime: string, preview?: FileRef["preview"]) =>
+  ({ id, name, size, mime, ...(preview && { preview }) }) satisfies FileRef;
+
+const REPORT = file("f-report", "disk-report-2026-12-18.md", 4_812, "text/markdown", "markdown");
+const CHART = file("f-chart", "内存曲线.png", 182_331, "image/png", "image");
+const DUMP = file(
+  "f-dump",
+  "slow-queries-一周导出（含明细与说明，给 DBA 看的版本）.csv",
+  2_640_112,
+  "text/csv",
+);
+const ARCHIVE = file("f-tar", "nginx-logs.tar.gz", 13_800_000, "application/gzip");
+const SCRIPT = file("f-script", "cleanup.sh", 1_204, "text/plain", "text");
+
+/**
+ * 全团队的假成果，最新的在前。
+ * @param now 现在，假成果的时间按它往前推
+ */
+export function designDeliverables(now: number): Deliverable[] {
+  return [
+    {
+      id: "d1",
+      botId: "bot-fs-26",
+      file: REPORT,
+      note: "磁盘和内存检查报告",
+      chatId: "c-bot-fs-26",
+      messageId: "m-deliver-demo",
+      createdAt: now - 20 * MIN,
+    },
+    {
+      id: "d2",
+      botId: "bot-fs-26",
+      file: CHART,
+      note: "近 24 小时内存",
+      chatId: "c-bot-fs-26",
+      messageId: "m-deliver-demo",
+      createdAt: now - 21 * MIN,
+    },
+    {
+      id: "d3",
+      botId: "bot-db-4",
+      file: DUMP,
+      chatId: "g-patrol",
+      messageId: "x",
+      createdAt: now - DAY,
+    },
+    {
+      id: "d4",
+      botId: "bot-backup-23",
+      file: ARCHIVE,
+      note: "上周的访问日志",
+      createdAt: now - 2 * DAY,
+    },
+    {
+      id: "d5",
+      botId: "bot-fs-26",
+      file: SCRIPT,
+      note: "清理临时文件的脚本",
+      chatId: "c-bot-fs-26",
+      messageId: "x",
+      createdAt: now - 12 * DAY,
+    },
+  ];
+}
+
+// 一次成功的 deliver 调用。
+const ok = (id: string, target: string) =>
+  ({ kind: "tool", id, tool: "deliver", target, state: "ok", output: "已交付" }) as const;
+
+/**
+ * 一条带文件卡片的假回复：报告和图片交付成功（只显示卡片），交付目录失败（显示那一行），还有一份后来被删了。
+ * @param chatId 放在哪个对话
+ * @param botId 哪个 Bot 的回复
+ */
+export function designDeliverMessage(chatId: string, botId: string, now: number): Message {
+  return {
+    id: "m-deliver-demo",
+    chatId,
+    author: { kind: "bot", id: botId },
+    createdAt: now - 20 * MIN,
+    parts: [
+      {
+        kind: "tool",
+        id: "t0",
+        tool: "bash",
+        target: "df -h && free -m",
+        state: "ok",
+        output: "…",
+      },
+      ok("t1", "~/.minibot/bots/b/outputs/disk-report-2026-12-18.md"),
+      ok("t2", "~/.minibot/bots/b/outputs/内存曲线.png"),
+      {
+        kind: "tool",
+        id: "t3",
+        tool: "deliver",
+        target: "/var/log/nginx",
+        state: "error",
+        output: "/var/log/nginx 是一个目录，不能直接交付。先打包成一个文件，再交付打包后的文件",
+      },
+      ok("t4", "~/old.log"),
+      { kind: "text", text: "磁盘 /data 用了 87%，内存正常。详情见报告。" },
+      {
+        kind: "deliverable",
+        deliverableId: "d1",
+        toolCallId: "t1",
+        file: REPORT,
+        note: "磁盘和内存检查报告",
+      },
+      {
+        kind: "deliverable",
+        deliverableId: "d2",
+        toolCallId: "t2",
+        file: CHART,
+        note: "近 24 小时内存",
+      },
+      {
+        kind: "deliverable",
+        deliverableId: "d0",
+        toolCallId: "t4",
+        file: file("f-old", "old.log", 900, "text/plain", "text"),
+        removed: true,
+      },
+    ],
+    run: {
+      id: "r-deliver-demo",
+      status: "succeeded",
+      startedAt: now - 21 * MIN,
+      endedAt: now - 20 * MIN,
+    },
+  };
+}
