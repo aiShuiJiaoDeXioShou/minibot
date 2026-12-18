@@ -9,13 +9,18 @@
  * 新的调用是新的 `callId`，已经执行过的创建会再执行一遍。
  */
 import { randomUUID } from "node:crypto";
-import type { Call, CallArgs, CallTool, Result, ResultImage } from "@minibot/protocol";
+import type { Call, CallArgs, CallTool, JobMcpTool, Result, ResultImage } from "@minibot/protocol";
 
-/** server 回的成功结果：给模型看的文字，和一起交给模型的图片（连接工具可能返回图片）。 */
-export type CallOutcome = { content: string; images?: ResultImage[] };
+/**
+ * server 回的成功结果：给模型看的文字，和一起交给模型的图片（连接工具可能返回图片）；
+ * `mcpTools` 是 `mcp` 改动了连接之后这个 Bot 现在能用的全部连接工具。
+ */
+export type CallOutcome = { content: string; images?: ResultImage[]; mcpTools?: JobMcpTool[] };
 
 // 一次调用最多等多久（毫秒），从发起开始算，断线等重连的时间也算在内。runner 重连的间隔最长 30 秒，这个时间够重连一次。
 const CALL_TIMEOUT_MS = 60_000;
+// 连接工具的调用由 server 去调外部服务，server 最多等 5 分钟（PRD X-6）；这里多等 30 秒，好收到 server 给的原因。
+const LONG_TIMEOUTS: Partial<Record<CallTool, number>> = { mcp_tool: 5 * 60_000 + 30_000 };
 
 // `sent` 表示这条 `call` 至少有一次交给了可用的连接；`finish` 结束等待并清理，只会生效一次。
 type Pending = { msg: Call; sent: boolean; finish(outcome: Result | Error): void };
@@ -23,11 +28,15 @@ type Pending = { msg: Call; sent: boolean; finish(outcome: Result | Error): void
 /**
  * 创建一张记着「还在等结果的调用」的表，一个 runner 进程一张，所有任务共用。
  * @param send 把 `call` 发给 server；连接可用并且已经发出时返回 `true`，否则返回 `false`，不抛错
- * @param timeoutMs 一次调用最多等多久，测试里用来缩短等待
+ * @param timeoutMs 一次调用最多等多久，测试里用来缩短等待；`mcp_tool` 另有更长的上限（`longTimeouts`）
+ * @param longTimeouts 个别种类的上限，测试里用来缩短等待
  */
-export function createCalls(send: (msg: Call) => boolean, timeoutMs = CALL_TIMEOUT_MS) {
+export function createCalls(
+  send: (msg: Call) => boolean,
+  timeoutMs = CALL_TIMEOUT_MS,
+  longTimeouts = LONG_TIMEOUTS,
+) {
   const pending = new Map<string, Pending>();
-  const seconds = Math.round(timeoutMs / 1000);
 
   return {
     /**
@@ -43,6 +52,8 @@ export function createCalls(send: (msg: Call) => boolean, timeoutMs = CALL_TIMEO
       args: CallArgs[T],
       signal?: AbortSignal,
     ): Promise<CallOutcome> {
+      const limit = longTimeouts[tool] ?? timeoutMs;
+      const seconds = Math.round(limit / 1000);
       return new Promise((done, fail) => {
         if (signal?.aborted) return fail(new Error("已停止"));
         const entry: Pending = {
@@ -58,6 +69,7 @@ export function createCalls(send: (msg: Call) => boolean, timeoutMs = CALL_TIMEO
               done({
                 content: outcome.content,
                 ...(outcome.images && { images: outcome.images }),
+                ...(outcome.mcpTools && { mcpTools: outcome.mcpTools }),
               });
             else fail(new Error(outcome.error));
           },
@@ -74,7 +86,7 @@ export function createCalls(send: (msg: Call) => boolean, timeoutMs = CALL_TIMEO
                   : `和 server 的连接断开，${seconds} 秒内没有恢复，这次操作没有执行。稍后再试`,
               ),
             ),
-          timeoutMs,
+          limit,
         );
         pending.set(entry.msg.callId, entry);
         entry.sent = send(entry.msg);

@@ -36,6 +36,8 @@ export type RunOptions = {
   prompt: string;
   /** 和 `prompt` 一起交给模型的图片（D7：图片附件，所选的模型支持图片输入时才有）。 */
   images?: { mime: string; data: string }[];
+  /** 每一轮请求模型之前调用：工具清单变了时返回新的全部工具，换上之后模型就能调用（D5：任务中途新加的连接）。 */
+  nextTools?(): ToolDef[] | undefined;
   /** 每条事件同步调用一次，按发生顺序。 */
   onEvent(event: JobEvent): void;
   /** 每次工具执行结束调用，等它完成后才继续下一步。 */
@@ -145,6 +147,11 @@ export function startAgent(o: RunOptions): AgentRun {
     },
     streamFn,
     transformContext,
+    // pi 在下一轮请求之前把新旧工具的差别写成一条系统消息告诉模型，这里只换掉能执行的工具。
+    prepareNextTurnWithContext: ({ context }) => {
+      const next = o.nextTools?.();
+      return next ? { context: { ...context, tools: next.map(toAgentTool) } } : undefined;
+    },
   });
 
   const toolArgs = new Map<string, unknown>();

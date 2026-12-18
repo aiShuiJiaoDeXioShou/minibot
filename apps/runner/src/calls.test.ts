@@ -114,3 +114,24 @@ test("超时：没发出去的说明没有执行，发出去的说明不确定",
   dropped.calls.resend();
   await assert.rejects(run, /没有回应.*不确定/);
 });
+
+test("连接工具的调用等得更久（按种类定上限），结果里的新工具清单原样带回", async () => {
+  const sent: Call[] = [];
+  const calls = createCalls((msg) => (sent.push(msg), true), 20, { mcp_tool: 200 });
+  const routine = calls.request("j1", "routine", { action: "list" });
+  const tool = calls.request("j1", "mcp_tool", { name: "mcp__a__b", arguments: {} });
+  await assert.rejects(routine, /server 在 0 秒内没有回应/);
+  await new Promise((r) => setTimeout(r, 50));
+  const mcpTools = [
+    {
+      name: "mcp__a__b",
+      connectionId: "c",
+      description: "",
+      parameters: {},
+      connection: "a",
+      tool: "b",
+    },
+  ];
+  calls.settle({ type: "result", callId: sent[1]!.callId, ok: true, content: "好", mcpTools });
+  assert.deepEqual(await tool, { content: "好", mcpTools });
+});

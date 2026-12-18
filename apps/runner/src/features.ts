@@ -35,6 +35,8 @@ export type Feature = {
   prompt?(ctx: FeatureContext): string;
   /** 任务开始前的准备，在读会话之后、调用模型之前；抛错时任务失败，错误信息写进回复。 */
   prepare?(ctx: FeatureContext): Promise<Prepared | void>;
+  /** 任务执行中它提供的工具变了没有（D5：新加了连接）；问过一次之后算作已知道，下次再变才再返回 `true`。 */
+  toolsChanged?(ctx: FeatureContext): boolean;
 };
 
 const FEATURES: Feature[] = [
@@ -49,6 +51,15 @@ const FEATURES: Feature[] = [
 /** 这次任务的全部工具：四个基本工具在前，之后按 `FEATURES` 的顺序。 */
 export function jobTools(ctx: FeatureContext): ToolDef[] {
   return [...tools, ...FEATURES.flatMap((feature) => feature.tools?.(ctx) ?? [])];
+}
+
+/**
+ * 任务执行中工具清单变了时，返回新的全部工具（`pi.ts` 在下一轮请求模型之前换上）；没变时返回 `undefined`。
+ * 每个功能都问一遍，不在第一个变了的功能那里停下，免得别的功能的变化被留到下一轮。
+ */
+export function changedTools(ctx: FeatureContext): ToolDef[] | undefined {
+  const changed = FEATURES.map((feature) => feature.toolsChanged?.(ctx) ?? false);
+  return changed.includes(true) ? jobTools(ctx) : undefined;
 }
 
 /** 系统提示词里各功能的段落，按 `FEATURES` 的顺序，空的去掉。 */

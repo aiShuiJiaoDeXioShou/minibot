@@ -27,7 +27,13 @@ import { runnerArgs } from "./launch.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { confirmMemory, prepareMemory, readMemory } from "./memory.ts";
 import { appendOplog } from "./oplog.ts";
-import { type FeatureContext, jobTools, prepare, promptSections } from "./features.ts";
+import {
+  changedTools,
+  type FeatureContext,
+  jobTools,
+  prepare,
+  promptSections,
+} from "./features.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { installRunnerService, REJECTED_EXIT_CODE } from "./service.ts";
@@ -148,6 +154,7 @@ async function runJob(job: Job, state: Running) {
     systemPrompt,
     session,
     tools: jobTools(ctx),
+    nextTools: () => changedTools(ctx),
     prompt: prepared.text ? `${job.prompt}\n\n${prepared.text}` : job.prompt,
     images: prepared.images,
     onEvent: (event) => emit(job.jobId, { type: "event", event }),
