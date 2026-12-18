@@ -5,15 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1797183376371,
+      "when": 1797561266881,
       "tag": "0000_init",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1797300595364,
-      "tag": "0001_password_resets",
       "breakpoints": true
     }
   ]
