@@ -46,16 +46,16 @@ function dropOldImages(messages: Msg[]): Msg[] {
     const content = (out[i] as { content?: unknown }).content;
     if (!Array.isArray(content)) continue;
     let changed = false;
-    const next = [...content]
-      .reverse()
-      .map((block: { type?: unknown }) => {
+    const next = (content as { type?: unknown }[])
+      .toReversed()
+      .map((block) => {
         if (block?.type !== "image") return block;
         seen += 1;
         if (seen <= KEPT_IMAGES) return block;
         changed = true;
         return { type: "text", text: DROPPED_IMAGE_TEXT };
       })
-      .reverse();
+      .toReversed();
     if (changed) out[i] = { ...out[i], content: next } as Msg;
   }
   return out;
