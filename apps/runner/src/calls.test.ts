@@ -15,28 +15,28 @@ function link(timeoutMs?: number) {
 
 test("发出 call，等到 result 后返回内容", async () => {
   const { state, calls } = link();
-  const run = calls.request("j1", { action: "list" });
+  const run = calls.request("j1", "routine", { action: "list" });
   assert.equal(state.sent.length, 1);
   const { callId, ...rest } = state.sent[0];
   assert.deepEqual(rest, { type: "call", jobId: "j1", tool: "routine", args: { action: "list" } });
   calls.settle({ type: "result", callId, ok: true, content: "没有例行任务" });
-  assert.equal(await run, "没有例行任务");
+  assert.equal((await run).content, "没有例行任务");
 });
 
 test("同时进行的调用各自对应自己的 result", async () => {
   const { state, calls } = link();
-  const first = calls.request("j1", { action: "list" });
-  const second = calls.request("j2", { action: "delete", id: "r1" });
+  const first = calls.request("j1", "routine", { action: "list" });
+  const second = calls.request("j2", "routine", { action: "delete", id: "r1" });
   assert.notEqual(state.sent[0].callId, state.sent[1].callId);
   calls.settle({ type: "result", callId: state.sent[1].callId, ok: true, content: "已删除" });
   calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "两条" });
-  assert.equal(await first, "两条");
-  assert.equal(await second, "已删除");
+  assert.equal((await first).content, "两条");
+  assert.equal((await second).content, "已删除");
 });
 
 test("server 回失败时抛错，错误信息是 server 给的原因", async () => {
   const { state, calls } = link();
-  const run = calls.request("j1", { action: "delete", id: "r9" });
+  const run = calls.request("j1", "routine", { action: "delete", id: "r9" });
   calls.settle({
     type: "result",
     callId: state.sent[0].callId,
@@ -49,7 +49,7 @@ test("server 回失败时抛错，错误信息是 server 给的原因", async ()
 test("任务被停止时不再等，之后到的 result 被丢掉", async () => {
   const { state, calls } = link();
   const abort = new AbortController();
-  const run = calls.request("j1", { action: "list" }, abort.signal);
+  const run = calls.request("j1", "routine", { action: "list" }, abort.signal);
   abort.abort();
   await assert.rejects(run, { message: "已停止" });
   calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "晚了" });
@@ -57,7 +57,7 @@ test("任务被停止时不再等，之后到的 result 被丢掉", async () => 
   calls.resend();
   assert.equal(state.sent.length, 1);
 
-  await assert.rejects(calls.request("j1", { action: "list" }, abort.signal), {
+  await assert.rejects(calls.request("j1", "routine", { action: "list" }, abort.signal), {
     message: "已停止",
   });
   assert.equal(state.sent.length, 1);
@@ -66,25 +66,25 @@ test("任务被停止时不再等，之后到的 result 被丢掉", async () => 
 test("断线时先不发，重新连上后发出并拿到结果", async () => {
   const { state, calls } = link();
   state.online = false;
-  const run = calls.request("j1", { action: "list" });
+  const run = calls.request("j1", "routine", { action: "list" });
   assert.equal(state.sent.length, 0);
   state.online = true;
   calls.resend();
   assert.equal(state.sent.length, 1);
   calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
-  assert.equal(await run, "一条");
+  assert.equal((await run).content, "一条");
 });
 
 test("发出后断线，重连时用同一个 callId 再发一遍", async () => {
   const { state, calls } = link();
-  const run = calls.request("j1", { action: "list" });
+  const run = calls.request("j1", "routine", { action: "list" });
   calls.resend();
   assert.equal(state.sent.length, 2);
   assert.deepEqual(state.sent[1], state.sent[0]);
   calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
   // server 对重发的那条也回了一次，第二条 result 被丢掉
   calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
-  assert.equal(await run, "一条");
+  assert.equal((await run).content, "一条");
   calls.resend();
   assert.equal(state.sent.length, 2);
 });
@@ -93,7 +93,7 @@ test("超时：没发出去的说明没有执行，发出去的说明不确定",
   const offline = link(30);
   offline.state.online = false;
   await assert.rejects(
-    offline.calls.request("j1", { action: "list" }),
+    offline.calls.request("j1", "routine", { action: "list" }),
     /连接断开.*这次操作没有执行/,
   );
   // 超时之后重新连上，不再补发
@@ -102,11 +102,14 @@ test("超时：没发出去的说明没有执行，发出去的说明不确定",
   assert.equal(offline.state.sent.length, 0);
 
   const silent = link(30);
-  await assert.rejects(silent.calls.request("j1", { action: "list" }), /没有回应.*不确定/);
+  await assert.rejects(
+    silent.calls.request("j1", "routine", { action: "list" }),
+    /没有回应.*不确定/,
+  );
 
   // 断线前发出过一次，重连一直没成功：仍然算不确定
   const dropped = link(30);
-  const run = dropped.calls.request("j1", { action: "list" });
+  const run = dropped.calls.request("j1", "routine", { action: "list" });
   dropped.state.online = false;
   dropped.calls.resend();
   await assert.rejects(run, /没有回应.*不确定/);

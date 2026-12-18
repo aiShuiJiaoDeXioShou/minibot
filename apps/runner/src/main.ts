@@ -3,7 +3,8 @@
  *
  * 断线后按 1 秒到 30 秒退避重连，执行中的任务不受影响。每个任务的 `event` 和 `done` 都先放进它自己的发件箱，
  * 收到 server 的 `welcome` 后补发对方没收到的部分，收到 `ack` 后才丢掉整个任务。被 server 拒绝（`REJECT_CODE`）时退出。
- * `routine` 工具的 `call` 不进发件箱，由 `calls.ts` 记着，同样在 `welcome` 之后重发。
+ * 由 server 执行的工具调用（`call`）不进发件箱，由 `calls.ts` 记着，同样在 `welcome` 之后重发。
+ * 每次任务有哪些工具、系统提示词里有哪些功能的段落、开始前要准备什么，都在 `features.ts` 里按功能登记。
  */
 import { arch, hostname, platform } from "node:os";
 import { parseArgs } from "node:util";
@@ -25,12 +26,11 @@ import { isSafeId, listBots, loadMachineId, readMemory, saveBotName } from "./ho
 import { runnerArgs } from "./launch.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
 import { appendOplog } from "./oplog.ts";
+import { type FeatureContext, jobTools, prepare, promptSections } from "./features.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import { routineTool } from "./routine.ts";
 import { installRunnerService, REJECTED_EXIT_CODE } from "./service.ts";
 import { openSession } from "./sessions.ts";
-import { tools } from "./tools.ts";
 
 const { values, tokens } = parseArgs({
   args: runnerArgs(),
@@ -110,17 +110,25 @@ function emit(
 
 async function runJob(job: Job, state: Running) {
   const ledgerBefore = await readLedger();
+  // shortcut: D1 改成用 `job.botMemory` 写机器上的记忆文件（同一个 Bot 还有别的任务在执行时不覆盖），现在仍然读本地文件。
   const memoryBefore = await readMemory(job.bot.id);
   await saveBotName(job.bot.id, job.bot.name);
   const session = await openSession(job.bot.id, job.sessionId);
+  const ctx: FeatureContext = {
+    job,
+    serverUrl,
+    call: (tool, args, signal) => calls.request(job.jobId, tool, args, signal),
+  };
+  const prepared = await prepare(ctx);
   if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
   const systemPrompt = buildSystemPrompt({
     machine: values.name,
     bot: job.bot,
-    memory: job.memory,
+    memory: job.teamMemory,
     ledger: ledgerBefore,
     botMemory: memoryBefore,
     bots: await listBots(),
+    sections: promptSections(ctx),
   });
   state.run = startAgent({
     serverUrl,
@@ -128,8 +136,9 @@ async function runJob(job: Job, state: Running) {
     model: job.model,
     systemPrompt,
     session,
-    tools: [...tools, routineTool((args, signal) => calls.request(job.jobId, args, signal))],
-    prompt: job.prompt,
+    tools: jobTools(ctx),
+    prompt: prepared.text ? `${job.prompt}\n\n${prepared.text}` : job.prompt,
+    images: prepared.images,
     onEvent: (event) => emit(job.jobId, { type: "event", event }),
     onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
   });

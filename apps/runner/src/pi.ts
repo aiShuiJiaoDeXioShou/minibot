@@ -34,6 +34,8 @@ export type RunOptions = {
   session: Session;
   tools: ToolDef[];
   prompt: string;
+  /** 和 `prompt` 一起交给模型的图片（D7：图片附件，所选的模型支持图片输入时才有）。 */
+  images?: { mime: string; data: string }[];
   /** 每条事件同步调用一次，按发生顺序。 */
   onEvent(event: JobEvent): void;
   /** 每次工具执行结束调用，等它完成后才继续下一步。 */
@@ -52,10 +54,21 @@ const toAgentTool = (def: ToolDef): AgentTool => ({
   label: def.name,
   description: def.description,
   parameters: def.parameters,
-  execute: async (_id, params, signal) => ({
-    content: [{ type: "text", text: await def.execute(params as Record<string, unknown>, signal) }],
-    details: undefined,
-  }),
+  execute: async (_id, params, signal) => {
+    const out = await def.execute(params as Record<string, unknown>, signal);
+    const { text, images = [] } = typeof out === "string" ? { text: out } : out;
+    return {
+      content: [
+        { type: "text", text },
+        ...images.map((image) => ({
+          type: "image" as const,
+          data: image.data,
+          mimeType: image.mime,
+        })),
+      ],
+      details: undefined,
+    };
+  },
 });
 
 // 工具结果、用户消息的内容可能是字符串，也可能是文字和图片的数组，这里只取文字。
@@ -164,7 +177,12 @@ export function startAgent(o: RunOptions): AgentRun {
   let aborted = false;
   const done = (async (): Promise<{ status: JobStatus; error?: string }> => {
     try {
-      await agent.prompt(o.prompt);
+      const images = o.images?.map((image) => ({
+        type: "image" as const,
+        data: image.data,
+        mimeType: image.mime,
+      }));
+      await agent.prompt(o.prompt, images);
     } catch (error) {
       return { status: aborted ? "cancelled" : "failed", error: (error as Error).message };
     }

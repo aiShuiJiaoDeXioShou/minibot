@@ -1,6 +1,7 @@
 /**
  * runner 在本机的数据目录：`MINIBOT_HOME`，默认 `~/.minibot`。机器 id 存在 `machine.json`，
- * 每个 Bot 的东西在 `bots/<botId>/`（会话、操作日志、`bot.json` 里的名称）。目录用 id 不用名称，Bot 改名后旧日志还在原处。
+ * 每个 Bot 的东西在 `bots/<botId>/`（会话、操作日志、`bot.json` 里的名称、取用过的技能 `skills/<name>/`）。目录用 id 不用名称，
+ * Bot 改名后旧日志还在原处。成员发来的附件在 `attachments/<messageId>/`，同一条消息 @ 了几个 Bot 时它们共用。
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -35,6 +36,15 @@ export async function loadMachineId(): Promise<string> {
     return id;
   }
 }
+
+/**
+ * 某个 Bot 取用的一条技能在机器上的目录（D4）：`bots/<botId>/skills/<name>/`。只是缓存，每次取用时按 server 上的重新写。
+ * 调用方先确认 `name` 符合技能名的规则（小写字母、数字和 `-`）。
+ */
+export const skillDir = (botId: string, name: string) => join(botDir(botId), "skills", name);
+
+/** 一条消息的附件下载到机器上的目录（D7）：`attachments/<messageId>/`。调用方先用 `isSafeId` 检查过 id。 */
+export const attachmentDir = (messageId: string) => join(dataDir, "attachments", messageId);
 
 /** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护。 */
 export const memoryPath = (botId: string) => join(botDir(botId), "memory.md");

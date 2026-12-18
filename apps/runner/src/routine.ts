@@ -7,6 +7,7 @@
  * 参数里没有「发到哪个对话」：server 按这次任务所在的对话决定（PRD R-2）。
  */
 import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
+import type { Feature } from "./features.ts";
 import type { ToolDef } from "./tools.ts";
 
 const parameters = {
@@ -120,3 +121,12 @@ export function routineTool(
     execute: async (params, signal) => call(toArgs(params), signal),
   };
 }
+
+/** `routine` 这条功能：每个任务一个 `routine` 工具，经 `call` 请 server 执行。说明写在固定的系统提示词里（`prompt.ts`）。 */
+export const routineFeature: Feature = {
+  tools: (ctx) => [
+    routineTool((args, signal) =>
+      ctx.call("routine", args, signal).then((outcome) => outcome.content),
+    ),
+  ],
+};

@@ -54,7 +54,7 @@ test("write 自动建目录，read 支持分段", async () => {
   await tool("write").execute({ path: file, content: "1\n2\n3" });
   assert.equal(await tool("read").execute({ path: file }), "1\n2\n3");
   assert.match(
-    await tool("read").execute({ path: file, offset: 2, limit: 1 }),
+    String(await tool("read").execute({ path: file, offset: 2, limit: 1 })),
     /^2\n\n（共 3 行，以上是第 2–2 行）/,
   );
 });

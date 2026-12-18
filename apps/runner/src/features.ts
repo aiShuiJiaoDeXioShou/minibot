@@ -1,0 +1,72 @@
+/**
+ * 每次任务给 Bot 的工具和系统提示词里的段落，按功能登记在一处（`FEATURES`）。`main.ts` 收到 `job` 后调用这里的三个函数：
+ * `prepare` 做任务开始前的准备（如下载附件），`jobTools` 拼出这次任务的全部工具，`promptSections` 拼出系统提示词里各功能的段落。
+ *
+ * 加一条功能：写一个文件导出一个 `Feature`，在 `FEATURES` 里加一行。`bash`、`read`、`write`、`edit` 四个基本工具不属于哪条功能，
+ * 总是排在最前面（`tools.ts`）。功能之间不互相引用。
+ */
+import type { CallArgs, CallTool, Job } from "@minibot/protocol";
+import { attachmentsFeature } from "./attachments.ts";
+import type { CallOutcome } from "./calls.ts";
+import { deliverFeature } from "./deliver.ts";
+import { mcpFeature } from "./mcp.ts";
+import { routineFeature } from "./routine.ts";
+import { skillFeature } from "./skill.ts";
+import { teamMemoryFeature } from "./team-memory.ts";
+import { type ToolDef, tools } from "./tools.ts";
+
+/** 一次任务里各功能能用到的东西。 */
+export type FeatureContext = {
+  job: Job;
+  /** server 的地址，不带结尾的 `/`；任务令牌的 HTTP 接口拼在它后面，令牌是 `job.token`。 */
+  serverUrl: string;
+  /** 请 server 执行一次工具调用（`call` / `result`），失败时抛错，错误信息是给模型看的。 */
+  call<T extends CallTool>(tool: T, args: CallArgs[T], signal?: AbortSignal): Promise<CallOutcome>;
+};
+
+/** `prepare` 的结果：追加在这次的用户消息后面的文字，和一起交给模型的图片。 */
+export type Prepared = { text?: string; images?: { mime: string; data: string }[] };
+
+/** 一条功能在 runner 这边的部分。三个函数都可以没有。 */
+export type Feature = {
+  /** 这次任务里它提供的工具。 */
+  tools?(ctx: FeatureContext): ToolDef[];
+  /** 系统提示词里它的那一段（Markdown，以 `## 标题` 开头）；返回空字符串时不加。 */
+  prompt?(ctx: FeatureContext): string;
+  /** 任务开始前的准备，在读会话之后、调用模型之前；抛错时任务失败，错误信息写进回复。 */
+  prepare?(ctx: FeatureContext): Promise<Prepared | void>;
+};
+
+const FEATURES: Feature[] = [
+  routineFeature,
+  deliverFeature,
+  skillFeature,
+  mcpFeature,
+  teamMemoryFeature,
+  attachmentsFeature,
+];
+
+/** 这次任务的全部工具：四个基本工具在前，之后按 `FEATURES` 的顺序。 */
+export function jobTools(ctx: FeatureContext): ToolDef[] {
+  return [...tools, ...FEATURES.flatMap((feature) => feature.tools?.(ctx) ?? [])];
+}
+
+/** 系统提示词里各功能的段落，按 `FEATURES` 的顺序，空的去掉。 */
+export function promptSections(ctx: FeatureContext): string[] {
+  return FEATURES.map((feature) => feature.prompt?.(ctx) ?? "").filter((text) => text.trim());
+}
+
+/**
+ * 按顺序执行各功能的准备，把结果合在一起：文字按顺序用空行隔开，图片按顺序排。
+ * @throws 某个功能的准备抛错时原样抛出，后面的不再执行
+ */
+export async function prepare(ctx: FeatureContext): Promise<Required<Prepared>> {
+  const texts: string[] = [];
+  const images: Required<Prepared>["images"] = [];
+  for (const feature of FEATURES) {
+    const result = await feature.prepare?.(ctx);
+    if (result?.text) texts.push(result.text);
+    if (result?.images) images.push(...result.images);
+  }
+  return { text: texts.join("\n\n"), images };
+}

@@ -1,5 +1,5 @@
 /**
- * 需要 server 执行的工具调用（目前只有 `routine`）：发一条 `call`，等对应的 `result`。连接由 `main.ts` 管，这里只通过传进来的 `send` 发消息。
+ * 需要 server 执行的工具调用（`routine`、`skill`、`mcp`、连接工具、`team_memory`）：发一条 `call`，等对应的 `result`。连接由 `main.ts` 管，这里只通过传进来的 `send` 发消息。
  *
  * 不走任务的事件发件箱。事件只发不等回复，断线后一律补发；调用要等一条按 `callId` 对应的回复，
  * 而且一旦放弃（超时、任务被停止）就不能再补发，否则模型已经被告知失败，server 却又执行了一次。
@@ -9,7 +9,10 @@
  * 新的调用是新的 `callId`，已经执行过的创建会再执行一遍。
  */
 import { randomUUID } from "node:crypto";
-import type { Call, Result, RoutineArgs } from "@minibot/protocol";
+import type { Call, CallArgs, CallTool, Result, ResultImage } from "@minibot/protocol";
+
+/** server 回的成功结果：给模型看的文字，和一起交给模型的图片（连接工具可能返回图片）。 */
+export type CallOutcome = { content: string; images?: ResultImage[] };
 
 // 一次调用最多等多久（毫秒），从发起开始算，断线等重连的时间也算在内。runner 重连的间隔最长 30 秒，这个时间够重连一次。
 const CALL_TIMEOUT_MS = 60_000;
@@ -29,22 +32,33 @@ export function createCalls(send: (msg: Call) => boolean, timeoutMs = CALL_TIMEO
   return {
     /**
      * 请 server 执行一次调用。
+     * @param tool 工具的种类，`args` 是它的参数（`CallArgs[tool]`）
      * @returns server 回的内容
      * @throws server 回了失败（错误信息是 server 给的原因）；`signal` 被取消；超时。错误信息都是给模型看的文字。
      *   超时分两种：一直没能发出去的肯定没有执行；发出去了却没等到回复的，有没有执行不确定，错误信息里会写明。
      */
-    request(jobId: string, args: RoutineArgs, signal?: AbortSignal): Promise<string> {
+    request<T extends CallTool>(
+      jobId: string,
+      tool: T,
+      args: CallArgs[T],
+      signal?: AbortSignal,
+    ): Promise<CallOutcome> {
       return new Promise((done, fail) => {
         if (signal?.aborted) return fail(new Error("已停止"));
         const entry: Pending = {
-          msg: { type: "call", jobId, callId: randomUUID(), tool: "routine", args },
+          // `tool` 和 `args` 由类型参数绑在一起，拼出来的一定是合法的 `Call`，只是 TypeScript 认不出这种对应。
+          msg: { type: "call", jobId, callId: randomUUID(), tool, args } as Call,
           sent: false,
           finish(outcome) {
             pending.delete(entry.msg.callId);
             clearTimeout(timer);
             signal?.removeEventListener("abort", onAbort);
             if (outcome instanceof Error) fail(outcome);
-            else if (outcome.ok) done(outcome.content);
+            else if (outcome.ok)
+              done({
+                content: outcome.content,
+                ...(outcome.images && { images: outcome.images }),
+              });
             else fail(new Error(outcome.error));
           },
         };
