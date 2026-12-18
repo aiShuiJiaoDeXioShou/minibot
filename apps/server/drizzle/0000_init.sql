@@ -92,6 +92,7 @@ CREATE TABLE "machines" (
 	"arch" text NOT NULL,
 	"runner_version" text NOT NULL,
 	"is_host" boolean DEFAULT false NOT NULL,
+	"credential_hash" text NOT NULL,
 	"ledger" text DEFAULT '' NOT NULL,
 	"ledger_synced_at" timestamp with time zone,
 	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,

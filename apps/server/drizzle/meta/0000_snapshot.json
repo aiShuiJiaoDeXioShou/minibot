@@ -1,5 +1,5 @@
 {
-  "id": "11bf1363-0f94-4d26-8e05-7bca04617018",
+  "id": "511873a0-9c5b-4c59-83e2-5ae24a1b8806",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -877,6 +877,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "credential_hash": {
+          "name": "credential_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "ledger": {
           "name": "ledger",
