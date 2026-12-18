@@ -2,7 +2,9 @@
 
 给微小企业用的机器运维 Bot 平台。每台机器上跑一个 runner，团队在网页上和 Bot 对话，让它们在各自的机器上排障、巡检、改配置。
 
-**没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限直接操作机器，所有成员权限相同，webhook 链接本身就是凭证。server 只提供 HTTP，放到公网要自己用反向代理加 HTTPS。只适合成员之间完全互信的小团队。
+Bot 是团队的成员：每个 Bot 一条全团队共用的对话，上下文和记忆由它自己管；可以换到别的机器上干活。它能给自己建例行任务（定时、webhook），把报告写成文件交给团队（成果），读成员随消息发来的附件，用团队让它装上的技能（Agent Skills 格式），经连接（MCP）调用外部服务，令牌由成员在对话里的凭证卡片上填、只存在 server 上。记忆、技能、连接都只在对话里让 Bot 改，网页上的「看板」只读。
+
+**没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限直接操作机器，所有成员权限相同，webhook 链接本身就是凭证，本机命令类型的连接以 server 的系统用户在 server 那台机器上运行。server 只提供 HTTP，放到公网要自己用反向代理加 HTTPS。只适合成员之间完全互信的小团队。
 
 需要 Node 22.19 或更高版本，server 还需要 PostgreSQL 16 或更高版本（自己安装并建一个空库）。
 
@@ -30,12 +32,14 @@ DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 
 打开 `http://localhost:3000`，创建第一个账号、接入一个模型、选默认模型，然后就可以和主机 Bot 对话。
 
+从 0.1.0 升级：数据库不兼容，要建一个新库（旧数据不保留），server 和所有 runner 要一起升级，步骤见部署文档的「升级」。
+
 常用环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`MINIBOT_URL`（server 对外的地址，其他机器和外部系统要经另一个地址访问 server 时必须设）、`MINIBOT_HOME`（数据目录，默认 `~/.minibot`）。
 
 ## 更多
 
 - 介绍、核心概念和当前状态：[README](https://github.com/aiShuiJiaoDeXioShou/minibot#readme)
-- 安装 PostgreSQL、环境变量、加机器、系统服务、HTTPS、webhook、升级和备份：[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)
+- 安装 PostgreSQL、环境变量、连接（MCP）和凭证、加机器、系统服务、HTTPS、webhook、升级和备份：[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)
 
 ## 许可证
 
