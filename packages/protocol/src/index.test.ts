@@ -60,6 +60,7 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
     mcpTools: [
       {
         name: "mcp__github__search",
+        connectionId: "c1",
         description: "搜索",
         parameters: { type: "object" },
         connection: "github",
@@ -171,6 +172,7 @@ test("parseRunnerMessage 接受 skill、mcp、mcp_tool、team_memory 的调用",
     ],
     ["mcp", { action: "list" }],
     ["mcp", { action: "update", name: "github", rename: "gh" }],
+    ["mcp", { action: "add", name: "gh", transport: http, secretHints: { T: "设置页" } }],
     ["mcp", { action: "disable", name: "github", owner: "team" }],
     ["mcp", { action: "request_secret", name: "github", secret: "TOKEN", hint: "设置页" }],
     ["mcp_tool", { name: "mcp__github__search", arguments: { q: "x" } }],
@@ -199,6 +201,7 @@ test("parseRunnerMessage 拒绝参数不对的 skill、mcp、mcp_tool、team_mem
     ["mcp", { action: "add", name: "x", transport: { kind: "stdio", command: "x", args: "a b" } }],
     ["mcp", { action: "request_secret", name: "x" }],
     ["mcp", { action: "remove" }],
+    ["mcp", { action: "add", name: "x", transport: { kind: "http", url: "x" }, secretHints: 1 }],
     ["mcp_tool", { name: "x" }],
     ["mcp_tool", { name: "x", arguments: [] }],
     ["team_memory", { action: "append", text: "" }],
@@ -227,6 +230,9 @@ test("parseServerMessage 校验 result：成功带 content，失败带 error", (
   assert.deepEqual(parseServerMessage(JSON.stringify(ok)), ok);
   const image = { ...ok, images: [{ mime: "image/png", data: "iVBORw0" }] };
   assert.deepEqual(parseServerMessage(JSON.stringify(image)), image);
+  const tool = { name: "mcp__gh__s", connectionId: "c", description: "", parameters: {} };
+  const tools = { ...ok, mcpTools: [{ ...tool, connection: "gh", tool: "s" }] };
+  assert.deepEqual(parseServerMessage(JSON.stringify(tools)), tools);
   const failed = { type: "result", callId: "c1", ok: false, error: "没有这条例行任务" };
   assert.deepEqual(parseServerMessage(JSON.stringify(failed)), failed);
 
@@ -240,6 +246,7 @@ test("parseServerMessage 校验 result：成功带 content，失败带 error", (
     { type: "result", ok: true, content: "x" },
     { type: "result", callId: "c1", ok: true, content: "x", images: [{ mime: "image/png" }] },
     { type: "result", callId: "c1", ok: true, content: "x", images: "x" },
+    { type: "result", callId: "c1", ok: true, content: "x", mcpTools: [{ name: "x" }] },
   ])
     assert.equal(parseServerMessage(JSON.stringify(bad)), undefined, JSON.stringify(bad));
   // call 只能由 runner 发，result 只能由 server 发

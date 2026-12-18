@@ -132,10 +132,17 @@ export type McpTransportArgs =
  * - `add`：新建并立即去连。引用了还没填的 `${secret:…}` 时状态是「等待凭证」，server 在回复里为每条加一张凭证卡片。
  * - `update`：只带要改的部分；`transport` 整个替换（要改请求头就把完整的 `transport` 再写一遍）。
  * - `request_secret`：再要一张卡片，用来换凭证。`secret` 是凭证的名称，`hint` 是一句去哪里拿。
- * - 新加或改过的连接提供的工具，从这个 Bot 的下一次任务起才能调用（这次任务的工具清单在下发时就定了）。
+ * - `secretHints`：`add`、`update` 时给新引用的凭证各写一句去哪里拿（键是凭证的名称），写在凭证卡片上。
+ * - 改动成功后 server 在 `result.mcpTools` 里带回这个 Bot 现在能用的全部连接工具，runner 在这次任务里换上。
  */
 export type McpArgs =
-  | { action: "add"; name: string; transport: McpTransportArgs; owner?: OwnerArg }
+  | {
+      action: "add";
+      name: string;
+      transport: McpTransportArgs;
+      owner?: OwnerArg;
+      secretHints?: Record<string, string>;
+    }
   | { action: "list" }
   | {
       action: "update";
@@ -143,6 +150,7 @@ export type McpArgs =
       owner?: OwnerArg;
       transport?: McpTransportArgs;
       rename?: string;
+      secretHints?: Record<string, string>;
     }
   | { action: "remove" | "enable" | "disable" | "reconnect"; name: string; owner?: OwnerArg }
   | { action: "request_secret"; name: string; owner?: OwnerArg; secret: string; hint?: string };
@@ -205,10 +213,12 @@ export type JobSkill = { name: string; description: string; owner: OwnerArg };
 
 /**
  * 这个 Bot 这次任务能用的一个连接（MCP）工具（D5）。`name` 是交给模型的名字（`mcpToolName` 生成，带连接的名称，不和别的工具重名）；
- * `description` 和 `parameters`（JSON Schema）取自 MCP 服务；`connection`、`tool` 是连接的名称和 MCP 服务给的原名，写进说明里给模型看。
+ * `description` 和 `parameters`（JSON Schema）取自 MCP 服务；`connection`、`tool` 是连接的名称和 MCP 服务给的原名，写进说明里给模型看；
+ * `connectionId` 是连接的 id，server 用它填工具调用的 `mcp` 字段，runner 不用。
  */
 export type JobMcpTool = {
   name: string;
+  connectionId: string;
   description: string;
   parameters: Record<string, unknown>;
   connection: string;
@@ -268,9 +278,17 @@ export type ResultImage = { mime: string; data: string };
  * MCP 工具的结果：文字部分拼成 `content`（server 截到 `RESULT_TEXT_MAX` 个字符，截掉的写明），图片放进 `images`
  * （最多 `RESULT_IMAGES_MAX` 张，每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的丢掉并在文字里写明）；
  * MCP 服务报告出错（`isError`）时是 `ok: false`，`error` 是它给的文字。
+ * `mcpTools` 只有 `mcp` 工具改动了连接时才有：这个 Bot 现在能用的全部连接工具，runner 在这次任务里换上（D5）。
  */
 export type Result =
-  | { type: "result"; callId: string; ok: true; content: string; images?: ResultImage[] }
+  | {
+      type: "result";
+      callId: string;
+      ok: true;
+      content: string;
+      images?: ResultImage[];
+      mcpTools?: JobMcpTool[];
+    }
   | { type: "result"; callId: string; ok: false; error: string };
 
 /** server 发给 runner 的消息。 */
@@ -442,13 +460,19 @@ const transport = tagged("kind", {
 });
 const named = shape({ name: filled, owner: optional(owner) });
 const mcpArgs = tagged("action", {
-  add: shape({ name: filled, transport, owner: optional(owner) }),
+  add: shape({
+    name: filled,
+    transport,
+    owner: optional(owner),
+    secretHints: optional(record),
+  }),
   list: any,
   update: shape({
     name: filled,
     owner: optional(owner),
     transport: optional(transport),
     rename: optional(filled),
+    secretHints: optional(record),
   }),
   remove: named,
   enable: named,
@@ -506,6 +530,15 @@ const runnerMessage = tagged("type", {
     callArgs[v.tool as CallTool](v.args),
 });
 
+const mcpTool = shape({
+  name: str,
+  connectionId: str,
+  description: str,
+  parameters: isObject,
+  connection: str,
+  tool: str,
+});
+
 const serverMessage = tagged("type", {
   welcome: shape({ acked: (v) => isObject(v) && Object.values(v).every(count) }),
   job: shape({
@@ -517,11 +550,7 @@ const serverMessage = tagged("type", {
     teamMemory: str,
     botMemory: str,
     skills: (v) => Array.isArray(v) && v.every(shape({ name: str, description: str, owner })),
-    mcpTools: (v) =>
-      Array.isArray(v) &&
-      v.every(
-        shape({ name: str, description: str, parameters: isObject, connection: str, tool: str }),
-      ),
+    mcpTools: (v) => Array.isArray(v) && v.every(mcpTool),
     attachments: (v) =>
       Array.isArray(v) &&
       v.every(shape({ id: str, messageId: str, name: str, size: count, mime: str })),
@@ -537,7 +566,8 @@ const serverMessage = tagged("type", {
       ? str(v.content) &&
         optional(
           (images) => Array.isArray(images) && images.every(shape({ mime: str, data: str })),
-        )(v.images)
+        )(v.images) &&
+        optional((tools) => Array.isArray(tools) && tools.every(mcpTool))(v.mcpTools)
       : v.ok === false && str(v.error)),
 });
 
