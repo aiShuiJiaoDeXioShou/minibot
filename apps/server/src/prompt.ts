@@ -177,7 +177,7 @@ export function replyText(
  */
 function machineChangeText(who: string, machine: string | undefined): string {
   return machine
-    ? `${who}把你换到了机器 ${machine} 上。原来那台机器上的会话和工作日志留在原处，你在这台机器上从一段新的上下文开始`
+    ? `${who}把你换到了机器 ${machine} 上。你在别的机器上的会话和工作日志留在那台机器上，这里的文件和那里的不同`
     : `${who}取消了你的机器，你现在没有机器，被唤醒时不能执行任务`;
 }
 

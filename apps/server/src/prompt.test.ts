@@ -237,7 +237,7 @@ test("换机器的事件行在背景里写成一句说明，写明是谁换的�
       undefined,
       memberName,
     ),
-    "（成员 小王把你换到了机器 backup-01 上。原来那台机器上的会话和工作日志留在原处，你在这台机器上从一段新的上下文开始）",
+    "（成员 小王把你换到了机器 backup-01 上。你在别的机器上的会话和工作日志留在那台机器上，这里的文件和那里的不同）",
   );
   assert.equal(
     replyText([{ kind: "machine-changed", memberId: "gone" }], undefined, memberName),
