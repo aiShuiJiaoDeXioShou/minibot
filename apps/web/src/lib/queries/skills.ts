@@ -1,4 +1,4 @@
-/** 技能的取法（D4，只读）。 */
+/** 技能的取法（D4，只读）：列表、一条的详情、一个文件的内容。`changed: skills` 作废 `keys.skills`，三种一起重新取。 */
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/lib/api.ts";
 import { keys } from "@/lib/keys.ts";
@@ -9,4 +9,16 @@ export const skillsQuery = queryOptions({
   queryFn: () => api("GET /api/skills"),
 });
 
-// shortcut: D4 加上一条技能的详情（`keys.skill`）和单个文件的内容（`keys.skillFile`）。
+/** 一条技能的详情：frontmatter 原文和 `SKILL.md` 的正文。 */
+export const skillQuery = (id: string) =>
+  queryOptions({
+    queryKey: keys.skill(id),
+    queryFn: () => api("GET /api/skills/:id", { params: { id } }),
+  });
+
+/** 技能里一个文件的内容，点开那一行时才取。 */
+export const skillFileQuery = (id: string, path: string) =>
+  queryOptions({
+    queryKey: keys.skillFile(id, path),
+    queryFn: () => api("GET /api/skills/:id/file", { params: { id }, query: { path } }),
+  });

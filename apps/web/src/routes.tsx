@@ -37,6 +37,7 @@ export const router = createBrowserRouter([
       { path: "board", element: <BoardPage tab="overview" /> },
       { path: "board/memory", element: <BoardPage tab="memory" /> },
       { path: "board/skills", element: <BoardPage tab="skills" /> },
+      { path: "board/skills/:skillId", element: <BoardPage tab="skills" /> },
       { path: "board/connections", element: <BoardPage tab="connections" /> },
       { path: "board/deliverables", element: <BoardPage tab="deliverables" /> },
       { path: "settings", element: <SettingsPage /> },

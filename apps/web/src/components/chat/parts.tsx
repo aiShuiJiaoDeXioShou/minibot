@@ -52,11 +52,11 @@ export function EventLine({ icon, children }: { icon?: IconName; children: React
   );
 }
 
-// shortcut: 新图标合进来后，skill 用 `skill`，mcp 和连接工具用 `plug`，team_memory 用 `memory`。
+// shortcut: 新图标合进来后，mcp 和连接工具用 `plug`，team_memory 用 `memory`。
 const TOOL_ICONS: Partial<Record<string, IconName>> = {
   bash: "terminal",
   routine: "clock",
-  skill: "file",
+  skill: "skill",
   mcp: "link",
   team_memory: "memory",
 };

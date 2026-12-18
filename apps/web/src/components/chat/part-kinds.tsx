@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 import { DeliverableCard, placeDeliverables } from "@/components/chat/deliverable-card.tsx";
 import { Bubble, EventLine, ToolCall } from "@/components/chat/parts.tsx";
 import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
+import { SkillEventLine } from "@/components/chat/skill-event.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { parseBlocks } from "@/lib/markdown.ts";
 import { routineEventText } from "@/lib/routines.ts";
+import { skillEventText } from "@/lib/skills.ts";
 import { zh } from "@/lib/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
@@ -47,7 +49,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // `routine` 工具成功保存了一条例行任务、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
+  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
   tool: (part, _key, { parts }) => {
     // `deliver` 成功了：这一行换成它交付的卡片。
     const cards = placeDeliverables(parts).byCall.get(part.id);
@@ -63,11 +65,9 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
         </EventLine>
       );
     const event = routineEventText(part);
-    return event ? (
-      <EventLine key={part.id}>{event}</EventLine>
-    ) : (
-      <ToolCall key={part.id} part={part} />
-    );
+    if (event) return <EventLine key={part.id}>{event}</EventLine>;
+    if (skillEventText(part)) return <SkillEventLine key={part.id} part={part} />;
+    return <ToolCall key={part.id} part={part} />;
   },
   deliverable: (part, key, { parts }) =>
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (

@@ -40,6 +40,8 @@ import { ResetPasswordView } from "@/views/reset-password.tsx";
 import { SettingsView } from "@/views/settings.tsx";
 import { commonTimezones } from "@/lib/timezones.ts";
 
+import { useDesignSkills } from "@/design/skills.ts";
+
 const BASE = "/design";
 const to = paths(BASE);
 const TIMEZONES = [
@@ -84,6 +86,7 @@ function useCandidates(): MentionCandidate[] {
 
 function DesignShell({ children }: { children: ReactNode }) {
   const s = useDesign();
+  useDesignSkills(s.bots);
   const now = useNow(false);
   const navigate = useNavigate();
   const [newBot, setNewBot] = useState(false);
@@ -280,8 +283,8 @@ function DesignMachines() {
   );
 }
 
-// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的；地址带 ?empty 时看空状态。
-// shortcut: 设计稿的看板「技能」「连接」等 D4、D5 接上后换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
+// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的；地址带 ?empty 时看空状态。
+// shortcut: 设计稿的看板「连接」等 D5 接上后换成假数据（假数据放在 `design/` 下自己的文件里）。
 function DesignBoard({ tab }: { tab: BoardTab }) {
   const s = useDesign();
   const { chats, timezone } = s;
@@ -472,6 +475,7 @@ export default function DesignApp() {
         <Route path="board" element={page(<DesignBoard tab="overview" />)} />
         <Route path="board/memory" element={page(<DesignBoard tab="memory" />)} />
         <Route path="board/skills" element={page(<DesignBoard tab="skills" />)} />
+        <Route path="board/skills/:skillId" element={page(<DesignBoard tab="skills" />)} />
         <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />
         <Route path="board/deliverables" element={page(<DesignBoard tab="deliverables" />)} />
         <Route path="settings" element={page(<DesignSettings />)} />

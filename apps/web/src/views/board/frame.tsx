@@ -31,7 +31,7 @@ export function BoardFrame({ children }: { children: ReactNode }) {
         <div className="max-w-full overflow-x-auto">
           <nav aria-label="看板" className="flex w-fit gap-0.5 rounded-full bg-muted p-0.75">
             {TABS.map(({ tab, label }) => (
-              <NavLink key={tab} end to={paths.board(tab)} className={tabClass}>
+              <NavLink key={tab} end={tab === "overview"} to={paths.board(tab)} className={tabClass}>
                 {label}
               </NavLink>
             ))}

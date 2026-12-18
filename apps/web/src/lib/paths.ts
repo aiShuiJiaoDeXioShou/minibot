@@ -41,6 +41,8 @@ export function paths(base: string) {
     /** 看板的某个标签；「概况」是 `/board` 本身。 */
     board: (tab: BoardTab = "overview") =>
       tab === "overview" ? `${base}/board` : `${base}/board/${tab}`,
+    /** 看板里一条技能的详情（D4）。 */
+    skill: (skillId: string) => `${base}/board/skills/${skillId}`,
     settings: `${base}/settings`,
   };
 }
