@@ -600,7 +600,9 @@ describe("skill 工具和接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("删除 Bot 时它自己的技能一起删，团队共享的留着", async () => {
+    events.length = 0;
     await web.delete(`/api/bots/${hostBot.id}`);
+    assert.ok(events.some((e) => e.type === "changed" && e.resource === "skills"));
     const left = (await web.get<Skill[]>("/api/skills")).body;
     assert.deepEqual(
       left.map((s) => s.name),

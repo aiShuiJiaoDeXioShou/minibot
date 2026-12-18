@@ -246,7 +246,8 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(runner.sent.at(-1), { type: "abort", jobId });
     // 停掉的任务立即结束，不再留在 hub 里。
     assert.equal(deps.hub.job(jobId), undefined);
-    assert.deepEqual(events, [
+    // 随 Bot 删掉的技能、连接、成果各自另发 `changed`，这里只看前两条。
+    assert.deepEqual(events.slice(0, 2), [
       { type: "changed", resource: "bots" },
       { type: "changed", resource: "chats" },
     ]);

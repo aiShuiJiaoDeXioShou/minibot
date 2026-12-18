@@ -209,6 +209,8 @@ export function botsApi({ db, hub, models, events, runs }: ApiDeps) {
     await db.delete(bots).where(eq(bots.id, id));
     events.publish({ type: "changed", resource: "bots" });
     events.publish({ type: "changed", resource: "chats" });
+    // 它自己的技能随 Bot 一起删了（外键级联），看板的「技能」要重新取（D4）。
+    events.publish({ type: "changed", resource: "skills" });
     return c.json({ ok: true } satisfies Ok);
   });
 
