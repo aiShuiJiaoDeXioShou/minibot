@@ -37,8 +37,18 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // `routine` 工具成功保存了一条例行任务时显示成事件行，别的工具调用显示成可以展开的一行。
+  // `routine` 工具成功保存了一条例行任务、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
   tool: (part) => {
+    if (
+      part.tool === "team_memory" &&
+      part.state === "ok" &&
+      (part.target === "append" || part.target === "replace")
+    )
+      return (
+        <EventLine key={part.id} icon="memory">
+          已更新团队记忆
+        </EventLine>
+      );
     const event = routineEventText(part);
     return event ? (
       <EventLine key={part.id}>{event}</EventLine>

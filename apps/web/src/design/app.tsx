@@ -13,6 +13,7 @@ import { NewBotDialog, NewChatDialog } from "@/components/create-dialogs.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "@/components/layout.tsx";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
 import { Sidebar } from "@/components/sidebar.tsx";
+import { designBoard } from "@/design/board.ts";
 import { Gallery } from "@/design/gallery.tsx";
 import { DesignReads } from "@/design/reads.tsx";
 import { actions, useDesign } from "@/design/store.ts";
@@ -254,14 +255,28 @@ function DesignMachines() {
   );
 }
 
-// shortcut: 设计稿的看板只有记忆是真内容，其余标签等 D2、D4、D5、D6 接上后跟着换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
+// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据；地址带 ?empty 时看空状态。
+// shortcut: 设计稿的看板「技能」「连接」「成果」等 D2、D4、D5 接上后换成假数据（各自的假数据放在 `design/` 下自己的文件里）。
 function DesignBoard({ tab }: { tab: BoardTab }) {
-  const { memory } = useDesign();
-  const size = new TextEncoder().encode(memory).length;
+  const s = useDesign();
+  const now = useNow(false);
+  const [params] = useSearchParams();
+  const empty = params.has("empty");
+  const board = designBoard(empty ? { ...s, bots: [], memory: "" } : s, now);
+  const bots = empty ? [] : board.bots;
   return (
     <BoardFrame>
-      {tab === "overview" && <BoardOverviewView />}
-      {tab === "memory" && <BoardMemoryView memory={{ text: memory, size }} />}
+      {tab === "overview" && (
+        <BoardOverviewView
+          overview={board.overview}
+          bots={bots}
+          machines={s.machines}
+          members={s.members}
+          chats={s.chats}
+          now={now}
+        />
+      )}
+      {tab === "memory" && <BoardMemoryView memory={board.memory} bots={bots} now={now} />}
       {tab === "skills" && <BoardSkillsView />}
       {tab === "connections" && <BoardConnectionsView />}
       {tab === "deliverables" && <BoardDeliverablesView />}

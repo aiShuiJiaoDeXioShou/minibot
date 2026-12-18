@@ -1,11 +1,19 @@
 /**
  * 看板页（D6）：一页只读的总览，五个标签各有自己的地址（`routes.tsx`）。这里只按标签取数据、交给 `views/board/` 下对应的界面。
+ * 「概况」除了 `GET /api/overview` 还要 Bot、机器、成员和对话列表（机器名和状态、交给它任务的成员、群聊的名称）；
+ * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/events.ts` 处理。
  */
 import { useQuery } from "@tanstack/react-query";
 import { LoadError, Loading } from "@/components/layout.tsx";
 import { errorText } from "@/lib/api.ts";
 import type { BoardTab } from "@/lib/paths.ts";
+import { membersQuery } from "@/lib/queries/account.ts";
+import { botsQuery } from "@/lib/queries/bots.ts";
+import { chatsQuery } from "@/lib/queries/chats.ts";
+import { machinesQuery } from "@/lib/queries/machines.ts";
 import { memoryQuery } from "@/lib/queries/memory.ts";
+import { overviewQuery } from "@/lib/queries/overview.ts";
+import { useNow } from "@/lib/use-now.ts";
 import { BoardConnectionsView } from "@/views/board/connections.tsx";
 import { BoardDeliverablesView } from "@/views/board/deliverables.tsx";
 import { BoardFrame } from "@/views/board/frame.tsx";
@@ -13,19 +21,56 @@ import { BoardMemoryView } from "@/views/board/memory.tsx";
 import { BoardOverviewView } from "@/views/board/overview.tsx";
 import { BoardSkillsView } from "@/views/board/skills.tsx";
 
-function MemoryTab() {
-  const memory = useQuery(memoryQuery);
-  if (!memory.data)
-    return memory.isError ? (
-      <LoadError
-        what="团队记忆"
-        error={errorText(memory.error)}
-        onRetry={() => void memory.refetch()}
-      />
+// 几份数据都取到了才显示；有一份出错就显示它的原因和「重试」（重试时把出错的几份都重新取）。
+function useAll<
+  T extends Record<string, { data?: unknown; error: unknown; refetch: () => unknown }>,
+>(queries: T) {
+  const list = Object.values(queries);
+  const failed = list.filter((q) => q.error);
+  return {
+    error: failed[0]?.error,
+    retry: () => failed.forEach((q) => void q.refetch()),
+  };
+}
+
+function OverviewTab() {
+  const now = useNow(false);
+  const overview = useQuery(overviewQuery);
+  const bots = useQuery(botsQuery);
+  const machines = useQuery(machinesQuery);
+  const members = useQuery(membersQuery);
+  const chats = useQuery(chatsQuery);
+  const all = useAll({ overview, bots, machines, members, chats });
+  if (!overview.data || !bots.data || !machines.data || !members.data || !chats.data)
+    return all.error ? (
+      <LoadError what="概况" error={errorText(all.error)} onRetry={all.retry} />
     ) : (
       <Loading />
     );
-  return <BoardMemoryView memory={memory.data} />;
+  return (
+    <BoardOverviewView
+      overview={overview.data}
+      bots={bots.data}
+      machines={machines.data}
+      members={members.data}
+      chats={chats.data}
+      now={now}
+    />
+  );
+}
+
+function MemoryTab() {
+  const now = useNow(false);
+  const memory = useQuery(memoryQuery);
+  const bots = useQuery(botsQuery);
+  const all = useAll({ memory, bots });
+  if (!memory.data || !bots.data)
+    return all.error ? (
+      <LoadError what="记忆" error={errorText(all.error)} onRetry={all.retry} />
+    ) : (
+      <Loading />
+    );
+  return <BoardMemoryView memory={memory.data} bots={bots.data} now={now} />;
 }
 
 /**
@@ -35,7 +80,7 @@ function MemoryTab() {
 export function BoardPage({ tab }: { tab: BoardTab }) {
   return (
     <BoardFrame>
-      {tab === "overview" && <BoardOverviewView />}
+      {tab === "overview" && <OverviewTab />}
       {tab === "memory" && <MemoryTab />}
       {tab === "skills" && <BoardSkillsView />}
       {tab === "connections" && <BoardConnectionsView />}

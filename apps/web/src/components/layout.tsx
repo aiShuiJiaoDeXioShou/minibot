@@ -68,7 +68,7 @@ export function Shell({
   );
 }
 
-/** 普通页面（机器、团队记忆、设置）：居中、最宽 1120px，上面是标题和右侧的操作，整页滚动。 */
+/** 普通页面（机器、看板、设置）：居中、最宽 1120px，上面是标题和右侧的操作，整页滚动。 */
 export function Page({
   title,
   description,

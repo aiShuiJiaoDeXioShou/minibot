@@ -492,11 +492,7 @@ export function SettingsView({
         )}
       </Section>
 
-      <Section
-        title="成员"
-        description="所有成员权限相同，都可以管理机器、Bot 和团队记忆。"
-        source={members}
-      >
+      <Section title="成员" description="所有成员权限相同，都可以管理机器和 Bot。" source={members}>
         {(data) => (
           <MemberFields
             members={data}

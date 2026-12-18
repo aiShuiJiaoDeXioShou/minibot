@@ -102,8 +102,7 @@ export function Sidebar({
   const logout = useAction(onLogout);
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
-    // shortcut: 新图标合进来后换成 `board`。
-    { to: paths.board(), label: "看板", icon: "memory" },
+    { to: paths.board(), label: "看板", icon: "board" },
     { to: paths.settings, label: "设置", icon: "settings" },
   ];
   return (

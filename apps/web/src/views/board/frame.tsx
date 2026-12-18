@@ -25,14 +25,20 @@ const tabClass =
 export function BoardFrame({ children }: { children: ReactNode }) {
   const paths = usePaths();
   return (
-    <Page title="看板" description="这里只能看。要改，到对话里告诉 Bot。">
-      <nav aria-label="看板" className="flex w-fit flex-wrap gap-0.5 rounded-full bg-muted p-0.75">
-        {TABS.map(({ tab, label }) => (
-          <NavLink key={tab} end to={paths.board(tab)} className={tabClass}>
-            {label}
-          </NavLink>
-        ))}
-      </nav>
+    <Page title="看板">
+      {/* 标题下面是分段控件，再下面是那一句话（DESIGN.md「看板」）。窄屏下分段控件横向滚动，不换行。 */}
+      <div className="-mt-2 flex flex-col gap-3">
+        <div className="max-w-full overflow-x-auto">
+          <nav aria-label="看板" className="flex w-fit gap-0.5 rounded-full bg-muted p-0.75">
+            {TABS.map(({ tab, label }) => (
+              <NavLink key={tab} end to={paths.board(tab)} className={tabClass}>
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+        <p className="text-label-md text-muted-foreground">这里只能看。要改，到对话里告诉 Bot。</p>
+      </div>
       {children}
     </Page>
   );
