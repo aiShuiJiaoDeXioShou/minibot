@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PROTOCOL_VERSION, parseRunnerMessage, parseServerMessage } from "./index.ts";
+import {
+  MCP_TOOL_NAME_MAX,
+  mcpToolName,
+  PROTOCOL_VERSION,
+  parseRunnerMessage,
+  parseServerMessage,
+} from "./index.ts";
 
 const hello = {
   type: "hello",
@@ -48,11 +54,32 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
     token: "x",
     bot: { id: "b1", name: "主机", prompt: "" },
     model: { provider: "deepseek", id: "deepseek-chat", contextWindow: 64000, api: "x" },
-    memory: "",
+    teamMemory: "",
+    botMemory: "# 记忆",
+    skills: [{ name: "log-check", description: "查日志", owner: "team" }],
+    mcpTools: [
+      {
+        name: "mcp__github__search",
+        description: "搜索",
+        parameters: { type: "object" },
+        connection: "github",
+        tool: "search",
+      },
+    ],
+    attachments: [{ id: "f1", messageId: "m1", name: "a.log", size: 3, mime: "text/plain" }],
     prompt: "看看磁盘",
   };
   assert.deepEqual(parseServerMessage(JSON.stringify(job)), job);
   assert.equal(parseServerMessage(JSON.stringify({ ...job, bot: { id: "b1" } })), undefined);
+  for (const bad of [
+    { ...job, botMemory: undefined },
+    { ...job, skills: [{ name: "x", description: "y", owner: "me" }] },
+    { ...job, mcpTools: [{ ...job.mcpTools[0], parameters: "{}" }] },
+    { ...job, attachments: [{ ...job.attachments[0], size: -1 }] },
+    { ...job, attachments: undefined },
+    { ...job, model: { ...job.model, input: "image" } },
+  ])
+    assert.equal(parseServerMessage(JSON.stringify(bad)), undefined);
   assert.deepEqual(parseServerMessage('{"type":"welcome","acked":{"j1":3}}'), {
     type: "welcome",
     acked: { j1: 3 },
@@ -60,8 +87,8 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
   assert.equal(parseServerMessage('{"type":"welcome","acked":{"j1":"3"}}'), undefined);
 });
 
-const call = (args: unknown) =>
-  JSON.stringify({ type: "call", jobId: "j1", callId: "c1", tool: "routine", args });
+const call = (args: unknown, tool = "routine") =>
+  JSON.stringify({ type: "call", jobId: "j1", callId: "c1", tool, args });
 
 test("parseRunnerMessage 接受 routine 的四种动作", () => {
   const cron = { cron: "0 9 * * 1-5", timezone: "Asia/Shanghai" };
@@ -124,13 +151,82 @@ test("parseRunnerMessage 拒绝字段不对的 call", () => {
 
   const ok = JSON.parse(call({ action: "list" }));
   assert.equal(parseRunnerMessage(JSON.stringify({ ...ok, tool: "bash" })), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...ok, tool: "toString" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...ok, callId: "" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...ok, jobId: undefined })), undefined);
+});
+
+test("parseRunnerMessage 接受 skill、mcp、mcp_tool、team_memory 的调用", () => {
+  const http = { kind: "http", url: "https://mcp.example.com", headers: { A: "${secret:T}" } };
+  const cases: [string, unknown][] = [
+    ["skill", { action: "install", uploadId: "u1" }],
+    ["skill", { action: "install", uploadId: "u1", owner: "team" }],
+    ["skill", { action: "list" }],
+    ["skill", { action: "remove", name: "log-check", owner: "bot" }],
+    ["skill", { action: "move", name: "log-check", to: "team" }],
+    ["mcp", { action: "add", name: "github", transport: http }],
+    [
+      "mcp",
+      { action: "add", name: "fs", transport: { kind: "stdio", command: "npx", args: ["x"] } },
+    ],
+    ["mcp", { action: "list" }],
+    ["mcp", { action: "update", name: "github", rename: "gh" }],
+    ["mcp", { action: "disable", name: "github", owner: "team" }],
+    ["mcp", { action: "request_secret", name: "github", secret: "TOKEN", hint: "设置页" }],
+    ["mcp_tool", { name: "mcp__github__search", arguments: { q: "x" } }],
+    ["team_memory", { action: "read" }],
+    ["team_memory", { action: "append", text: "改配置前先备份" }],
+    ["team_memory", { action: "replace", old: "旧", new: "" }],
+  ];
+  for (const [tool, args] of cases)
+    assert.deepEqual(parseRunnerMessage(call(args, tool)), {
+      type: "call",
+      jobId: "j1",
+      callId: "c1",
+      tool,
+      args,
+    });
+});
+
+test("parseRunnerMessage 拒绝参数不对的 skill、mcp、mcp_tool、team_memory 调用", () => {
+  const cases: [string, unknown][] = [
+    ["skill", { action: "use", name: "x" }],
+    ["skill", { action: "install" }],
+    ["skill", { action: "install", uploadId: "u1", owner: "me" }],
+    ["skill", { action: "move", name: "x" }],
+    ["mcp", { action: "add", name: "x", transport: { kind: "ws", url: "x" } }],
+    ["mcp", { action: "add", name: "x", transport: { kind: "http", url: "x", headers: { a: 1 } } }],
+    ["mcp", { action: "add", name: "x", transport: { kind: "stdio", command: "x", args: "a b" } }],
+    ["mcp", { action: "request_secret", name: "x" }],
+    ["mcp", { action: "remove" }],
+    ["mcp_tool", { name: "x" }],
+    ["mcp_tool", { name: "x", arguments: [] }],
+    ["team_memory", { action: "append", text: "" }],
+    ["team_memory", { action: "replace", old: "a" }],
+    ["team_memory", { action: "write", text: "x" }],
+  ];
+  for (const [tool, args] of cases)
+    assert.equal(
+      parseRunnerMessage(call(args, tool)),
+      undefined,
+      `${tool} ${JSON.stringify(args)}`,
+    );
+});
+
+test("mcpToolName 只留允许的字符，太长时截短并带上哈希", () => {
+  assert.equal(mcpToolName("github", "search_code", "x"), "mcp__github__search_code");
+  assert.equal(mcpToolName("我的 库", "a.b", "x"), "mcp________a_b");
+  const long = mcpToolName("c".repeat(40), "t".repeat(40), "0123456789abcdef");
+  assert.equal(long.length, MCP_TOOL_NAME_MAX);
+  assert.ok(long.endsWith("_01234567"));
+  assert.match(long, /^[A-Za-z0-9_-]+$/);
 });
 
 test("parseServerMessage 校验 result：成功带 content，失败带 error", () => {
   const ok = { type: "result", callId: "c1", ok: true, content: "已创建" };
   assert.deepEqual(parseServerMessage(JSON.stringify(ok)), ok);
+  const image = { ...ok, images: [{ mime: "image/png", data: "iVBORw0" }] };
+  assert.deepEqual(parseServerMessage(JSON.stringify(image)), image);
   const failed = { type: "result", callId: "c1", ok: false, error: "没有这条例行任务" };
   assert.deepEqual(parseServerMessage(JSON.stringify(failed)), failed);
 
@@ -142,6 +238,8 @@ test("parseServerMessage 校验 result：成功带 content，失败带 error", (
     { type: "result", callId: "c1", content: "x" },
     { type: "result", callId: "", ok: true, content: "x" },
     { type: "result", ok: true, content: "x" },
+    { type: "result", callId: "c1", ok: true, content: "x", images: [{ mime: "image/png" }] },
+    { type: "result", callId: "c1", ok: true, content: "x", images: "x" },
   ])
     assert.equal(parseServerMessage(JSON.stringify(bad)), undefined, JSON.stringify(bad));
   // call 只能由 runner 发，result 只能由 server 发

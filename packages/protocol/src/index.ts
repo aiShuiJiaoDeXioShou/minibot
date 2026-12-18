@@ -6,14 +6,19 @@
  * 每个任务已经收到哪一条，runner 只补发之后的。模型请求不走这里，走 HTTP 的 `/api/stream`。
  *
  * `call` 和 `result` 是一问一答，不带 `seq`：runner 重连后把还没等到 `result` 的 `call` 原样再发一遍，
- * server 按 `callId` 去重，同一次调用只执行一次。
+ * server 按 `callId` 去重，同一次调用只执行一次。由 server 执行的工具都走它：`routine`、`skill`、`mcp`、`team_memory`
+ * 和连接（MCP）提供的工具（`mcp_tool`）。
+ *
+ * 文件不走 WebSocket，走几个用任务令牌鉴权的 HTTP 接口（和 `/api/stream` 同一套，见本文件「任务令牌的 HTTP 接口」一节）：
+ * 交付成果、上传和取用技能、下载附件。runner 不为「交付了一个文件」「要一张凭证卡片」发事件：前者由 server 在收到上传时、
+ * 后者由 server 在处理 `mcp` 调用时，自己把对应的段落加进 Bot 的回复（`Part` 的 `deliverable`、`secret`）。
  *
  * 校验只管字段齐不齐、类型对不对。cron 写得对不对、时间是否已经过去这类要看内容的检查留给 server 的处理函数：
  * 那里能把原因回给模型，而这里校验不过的消息只会被丢掉。
  */
 
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** server 拒绝 runner 时用的关闭码：加入密钥不对、协议版本不同，或同一台机器有了新连接。runner 收到后退出，不重连。 */
 export const REJECT_CODE = 4001;
@@ -97,17 +102,85 @@ export type RoutineArgs =
     }
   | { action: "delete"; id: string };
 
+/** 技能和连接的归属，从 Bot 的角度说：`team` 是团队共享的，`bot` 是发起调用的这个 Bot 自己的。 */
+export type OwnerArg = "team" | "bot";
+
 /**
- * Bot 调用了需要 server 执行的工具，目前只有 `routine`。`callId` 由 runner 生成，每次调用不同；
- * 重连后补发的 `call` 带着原来的 `callId`。
+ * `skill` 工具里由 server 执行的动作（D4）。取用（`use`）不走 `call`：runner 直接经 HTTP 取这条技能的全部文件（`SKILL_PATH`）。
+ * - `install`：把先上传好的技能文件夹（`SKILL_UPLOAD_PATH` 返回的 `uploadId`）装成技能。server 按 Agent Skills 的规则校验，
+ *   不合规时失败并写明违反了哪条；同名同归属的已经存在时覆盖。`owner` 不写是 `bot`。
+ * - `list`：它能用的全部技能（团队共享的加它自己的），带归属。
+ * - `remove`、`move`：`owner` 是要操作的那一条的归属，不写时按同名时的优先级（先找它自己的，再找团队的）；`move` 的 `to` 是新的归属，
+ *   新归属下已经有同名的时失败。
+ */
+export type SkillArgs =
+  | { action: "install"; uploadId: string; owner?: OwnerArg }
+  | { action: "list" }
+  | { action: "remove"; name: string; owner?: OwnerArg }
+  | { action: "move"; name: string; owner?: OwnerArg; to: OwnerArg };
+
+/**
+ * 一条连接怎么连（D5）。请求头、环境变量的值可以写 `${secret:NAME}`（要成员填的凭证）、`${env:NAME}`（server 进程的环境变量）
+ * 或者直接写的值，server 保存原文、用到时才展开。
+ */
+export type McpTransportArgs =
+  | { kind: "http"; url: string; headers?: Record<string, string> }
+  | { kind: "stdio"; command: string; args?: string[]; env?: Record<string, string> };
+
+/**
+ * `mcp` 工具的参数（D5）。`name` 是连接的名称，同一归属下唯一；`owner` 的含义同 `SkillArgs`（`add` 不写是 `bot`）。
+ * - `add`：新建并立即去连。引用了还没填的 `${secret:…}` 时状态是「等待凭证」，server 在回复里为每条加一张凭证卡片。
+ * - `update`：只带要改的部分；`transport` 整个替换（要改请求头就把完整的 `transport` 再写一遍）。
+ * - `request_secret`：再要一张卡片，用来换凭证。`secret` 是凭证的名称，`hint` 是一句去哪里拿。
+ * - 新加或改过的连接提供的工具，从这个 Bot 的下一次任务起才能调用（这次任务的工具清单在下发时就定了）。
+ */
+export type McpArgs =
+  | { action: "add"; name: string; transport: McpTransportArgs; owner?: OwnerArg }
+  | { action: "list" }
+  | {
+      action: "update";
+      name: string;
+      owner?: OwnerArg;
+      transport?: McpTransportArgs;
+      rename?: string;
+    }
+  | { action: "remove" | "enable" | "disable" | "reconnect"; name: string; owner?: OwnerArg }
+  | { action: "request_secret"; name: string; owner?: OwnerArg; secret: string; hint?: string };
+
+/**
+ * 调用连接（MCP）提供的一个工具（D5）。`name` 是 `job.mcpTools` 里的 `name`（交给模型的名字），server 按这次任务下发的清单
+ * 找到是哪条连接的哪个工具；`arguments` 原样交给 MCP 服务。
+ */
+export type McpToolArgs = { name: string; arguments: Record<string, unknown> };
+
+/**
+ * `team_memory` 工具的参数（D6）。`append` 在末尾另起一段追加；`replace` 把 `old` 换成 `new`，`old` 必须在全文里恰好出现一次
+ * （和 `edit` 工具的规则一样），`new` 可以是空字符串（删掉那一段）。
+ */
+export type TeamMemoryArgs =
+  | { action: "read" }
+  | { action: "append"; text: string }
+  | { action: "replace"; old: string; new: string };
+
+/** 每种由 server 执行的工具和它的参数。`call` 的 `tool` 是这里的键。 */
+export type CallArgs = {
+  routine: RoutineArgs;
+  skill: SkillArgs;
+  mcp: McpArgs;
+  mcp_tool: McpToolArgs;
+  team_memory: TeamMemoryArgs;
+};
+
+/** 由 server 执行的工具。 */
+export type CallTool = keyof CallArgs;
+
+/**
+ * Bot 调用了需要 server 执行的工具。`callId` 由 runner 生成，每次调用不同；重连后补发的 `call` 带着原来的 `callId`。
+ * `tool` 和 `args` 一一对应（见 `CallArgs`）。
  */
 export type Call = {
-  type: "call";
-  jobId: string;
-  callId: string;
-  tool: "routine";
-  args: RoutineArgs;
-};
+  [T in CallTool]: { type: "call"; jobId: string; callId: string; tool: T; args: CallArgs[T] };
+}[CallTool];
 
 /** runner 发给 server 的消息。 */
 export type RunnerMessage = Hello | EventMessage | Done | Call;
@@ -117,16 +190,51 @@ export type Welcome = { type: "welcome"; acked: Record<string, number> };
 
 /**
  * 模型的元数据，取自 server 上 pi 的模型目录，去掉了 `headers`。runner 原样交给 pi，
- * 自己只读 `contextWindow`；转发时 server 按 `provider` 和 `id` 重新查一次，不信任这里的其他字段。
+ * 自己只读 `contextWindow` 和 `input`（`input` 里有 `image` 表示这个模型支持图片输入，D7 据此决定图片附件给不给模型看）；
+ * 转发时 server 按 `provider` 和 `id` 重新查一次，不信任这里的其他字段。
  */
-export type JobModel = { provider: string; id: string; contextWindow: number } & Record<
-  string,
-  unknown
->;
+export type JobModel = {
+  provider: string;
+  id: string;
+  contextWindow: number;
+  input?: string[];
+} & Record<string, unknown>;
+
+/** 这个 Bot 能用的一条技能（D4），只有名称和说明，写进系统提示词；正文等它用 `skill` 的 `use` 时再取。 */
+export type JobSkill = { name: string; description: string; owner: OwnerArg };
 
 /**
- * 一次任务。`token` 用于 `/api/stream` 鉴权，任务结束后失效；`prompt` 是 server 拼好的用户消息
- * （对话里的新消息加上这次的指令）；`sessionId` 决定 runner 接着哪个会话文件：相同的接着同一段上下文；`memory` 是团队记忆全文。
+ * 这个 Bot 这次任务能用的一个连接（MCP）工具（D5）。`name` 是交给模型的名字（`mcpToolName` 生成，带连接的名称，不和别的工具重名）；
+ * `description` 和 `parameters`（JSON Schema）取自 MCP 服务；`connection`、`tool` 是连接的名称和 MCP 服务给的原名，写进说明里给模型看。
+ */
+export type JobMcpTool = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  connection: string;
+  tool: string;
+};
+
+/**
+ * 触发这次任务的那条消息里的一个附件（D7）。runner 用 `ATTACHMENT_PATH` 下载到 `attachments/<messageId>/<name>`，
+ * 在交给模型的那条消息里写明路径。
+ */
+export type JobAttachment = {
+  id: string;
+  messageId: string;
+  name: string;
+  size: number;
+  mime: string;
+};
+
+/**
+ * 一次任务。`token` 用于 `/api/stream` 和「任务令牌的 HTTP 接口」鉴权，任务结束后失效；`prompt` 是 server 拼好的用户消息
+ * （对话里的新消息加上这次的指令）；`sessionId` 决定 runner 接着哪个会话文件：相同的接着同一段上下文。
+ * - `teamMemory`：团队记忆全文。
+ * - `botMemory`：这个 Bot 的记忆全文，主本在 server（D1）。runner 把它写成机器上的 `bots/<botId>/memory.md`；
+ *   同一个 Bot 在这台机器上还有别的任务在执行时不覆盖（本地的更新），任务结束时有变化就在 `done.memory` 里报回全文。
+ * - `skills`：它能用的全部技能的名称和说明（D4）；`mcpTools`：它这次能用的连接工具（D5）；
+ *   `attachments`：触发这次任务的消息里的附件（D7，作为背景带上的旧消息里的附件不在这里）。都可以是空数组。
  */
 export type Job = {
   type: "job";
@@ -135,7 +243,11 @@ export type Job = {
   token: string;
   bot: { id: string; name: string; prompt: string };
   model: JobModel;
-  memory: string;
+  teamMemory: string;
+  botMemory: string;
+  skills: JobSkill[];
+  mcpTools: JobMcpTool[];
+  attachments: JobAttachment[];
   prompt: string;
 };
 
@@ -148,13 +260,107 @@ export type Abort = { type: "abort"; jobId: string };
 /** server 已收到任务的 `done`，runner 可以丢掉这个任务的缓存。 */
 export type Ack = { type: "ack"; jobId: string };
 
-/** 对一次 `call` 的回复。`content` 和 `error` 都是给模型看的文字，runner 原样作为工具结果。 */
+/** 工具结果里的一张图片（MCP 工具可能返回图片）。`data` 是 base64，`mime` 如 `image/png`。 */
+export type ResultImage = { mime: string; data: string };
+
+/**
+ * 对一次 `call` 的回复。`content` 和 `error` 都是给模型看的文字，runner 原样作为工具结果。
+ * MCP 工具的结果：文字部分拼成 `content`（server 截到 `RESULT_TEXT_MAX` 个字符，截掉的写明），图片放进 `images`
+ * （最多 `RESULT_IMAGES_MAX` 张，每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的丢掉并在文字里写明）；
+ * MCP 服务报告出错（`isError`）时是 `ok: false`，`error` 是它给的文字。
+ */
 export type Result =
-  | { type: "result"; callId: string; ok: true; content: string }
+  | { type: "result"; callId: string; ok: true; content: string; images?: ResultImage[] }
   | { type: "result"; callId: string; ok: false; error: string };
 
 /** server 发给 runner 的消息。 */
 export type ServerMessage = Welcome | Job | Steer | Abort | Ack | Result;
+
+// ---- 任务令牌的 HTTP 接口（runner → server） ----
+//
+// 和 `/api/stream` 一样用任务令牌鉴权：请求头 `Authorization: Bearer <job.token>`，任务结束后令牌失效。
+// 失败时状态码不是 2xx，响应体是 `{ "error": "原因" }`，原因是一句给模型看的中文，runner 原样作为工具的失败结果：
+// 401 令牌无效或任务已结束；400 请求不对；404 没有这个东西；413 超过大小上限。
+
+/** 单个文件（成果、附件）的大小上限，字节。 */
+export const FILE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** 一条消息最多带几个附件。 */
+export const ATTACHMENTS_MAX = 10;
+
+/**
+ * 交付一份成果（D2）：`POST`，请求体是文件的原始内容。请求头：`X-File-Name` 文件名（`encodeURIComponent` 编码，1～255 个字符）、
+ * `X-Tool-Call-Id` 这次 `deliver` 工具调用的 id（server 把卡片放在这次工具调用之后）、可选的 `X-Note` 一句说明（同样编码，最多 500 个字符）、
+ * `Content-Type`（runner 按扩展名猜，猜不出写 `application/octet-stream`）。超过 `FILE_MAX_BYTES` 时 413。
+ * 成功时响应 `DeliverResponse`。
+ */
+export const DELIVER_PATH = "/api/runner/deliver";
+
+/** 交付成功时的响应。 */
+export type DeliverResponse = { id: string; name: string; size: number };
+
+/** 技能里单个文件的大小上限，字节。 */
+export const SKILL_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** 一条技能全部文件加起来的大小上限，字节。 */
+export const SKILL_MAX_BYTES = 20 * 1024 * 1024;
+
+/** 一条技能最多几个文件。 */
+export const SKILL_FILES_MAX = 500;
+
+/**
+ * 一条技能的全部文件，上传和取用都用这个 JSON。`path` 是相对技能文件夹的路径，用 `/` 分隔，不能有 `..`、不能是绝对路径；
+ * `executable` 是有没有执行权限（脚本要保持可执行）；`data` 是 base64 编码的内容。必须有 `SKILL.md`。
+ */
+export type SkillBundle = { files: { path: string; executable: boolean; data: string }[] };
+
+/**
+ * 上传一个技能文件夹（D4 的 `install` 第一步）：`POST`，请求体是 `SkillBundle`。超过 `SKILL_FILE_MAX_BYTES`、`SKILL_MAX_BYTES`、
+ * `SKILL_FILES_MAX` 时 413，写明超的是哪一项。这一步只存下内容、不校验技能的规则；成功时响应 `{ "uploadId": "…" }`，
+ * 再用 `skill` 的 `install` 调用（`call`）装上。上传的内容只在这次任务里有效。
+ */
+export const SKILL_UPLOAD_PATH = "/api/runner/skill-uploads";
+
+/**
+ * 取用一条技能（D4 的 `use`）：`GET <SKILL_PATH>/<name>`，可带查询参数 `owner=team|bot`，不带时按同名时的优先级（先它自己的）。
+ * 这个 Bot 用不到这条技能时 404。成功时响应 `SkillBundle`，runner 把它写进 `bots/<botId>/skills/<name>/`（先清空），
+ * 把 `SKILL.md` 的正文和这个目录的路径交给模型。
+ */
+export const SKILL_PATH = "/api/runner/skills";
+
+/**
+ * 下载一个附件（D7）：`GET <ATTACHMENT_PATH>/<id>`，只能下载这次任务 `job.attachments` 里的，别的 404。
+ * 成功时响应体是文件的原始内容。
+ */
+export const ATTACHMENT_PATH = "/api/runner/attachments";
+
+/** MCP 工具交给模型时的名字前缀（D5）。 */
+export const MCP_TOOL_PREFIX = "mcp__";
+
+/** MCP 工具交给模型的名字最多几个字符。各家模型接口对工具名的限制里最严的是 64 个字符、只能有字母数字 `_` `-`。 */
+export const MCP_TOOL_NAME_MAX = 64;
+
+/** `result.content` 最多几个字符（MCP 工具的结果可能很长）。 */
+export const RESULT_TEXT_MAX = 100_000;
+
+/** `result.images` 最多几张。 */
+export const RESULT_IMAGES_MAX = 4;
+
+/** `result.images` 里每张图片（解码后）的上限，字节。 */
+export const RESULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * 连接（MCP）的一个工具交给模型时的名字：`mcp__<连接名>__<工具名>`。两段里字母、数字、`_`、`-` 以外的字符换成 `_`；
+ * 整个名字超过 `MCP_TOOL_NAME_MAX` 时截短，末尾换成原名的 8 位哈希（`hash` 由调用方给，server 用 sha256 的前 8 位十六进制），
+ * 这样截短后也不会重名。同一个 Bot 能用的工具里，Bot 自己的连接和团队共享的连接同名时，只给它自己的那条（和技能一样）。
+ * @param hash 对 `连接名\n工具名` 求的哈希，只在需要截短时用到
+ */
+export function mcpToolName(connection: string, tool: string, hash: string): string {
+  const clean = (text: string) => text.replace(/[^A-Za-z0-9_-]/g, "_");
+  const full = `${MCP_TOOL_PREFIX}${clean(connection)}__${clean(tool)}`;
+  if (full.length <= MCP_TOOL_NAME_MAX) return full;
+  return `${full.slice(0, MCP_TOOL_NAME_MAX - 9)}_${hash.slice(0, 8)}`;
+}
 
 type Check = (value: unknown) => boolean;
 
@@ -166,6 +372,8 @@ const filled: Check = (v) => typeof v === "string" && v.trim() !== "";
 const bool: Check = (v) => typeof v === "boolean";
 const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
 const any: Check = () => true;
+const strings: Check = (v) => Array.isArray(v) && v.every(str);
+const record: Check = (v) => isObject(v) && Object.values(v).every(str);
 const optional =
   (check: Check): Check =>
   (v) =>
@@ -215,6 +423,54 @@ const routineArgs = tagged("action", {
   delete: shape({ id: filled }),
 });
 
+const owner = oneOf("team", "bot");
+const skillArgs = tagged("action", {
+  install: shape({ uploadId: filled, owner: optional(owner) }),
+  list: any,
+  remove: shape({ name: filled, owner: optional(owner) }),
+  move: shape({ name: filled, owner: optional(owner), to: owner }),
+});
+
+const transport = tagged("kind", {
+  http: shape({ url: filled, headers: optional(record) }),
+  stdio: shape({ command: filled, args: optional(strings), env: optional(record) }),
+});
+const named = shape({ name: filled, owner: optional(owner) });
+const mcpArgs = tagged("action", {
+  add: shape({ name: filled, transport, owner: optional(owner) }),
+  list: any,
+  update: shape({
+    name: filled,
+    owner: optional(owner),
+    transport: optional(transport),
+    rename: optional(filled),
+  }),
+  remove: named,
+  enable: named,
+  disable: named,
+  reconnect: named,
+  request_secret: shape({
+    name: filled,
+    owner: optional(owner),
+    secret: filled,
+    hint: optional(str),
+  }),
+});
+
+const teamMemoryArgs = tagged("action", {
+  read: any,
+  append: shape({ text: filled }),
+  replace: shape({ old: filled, new: str }),
+});
+
+const callArgs: Record<CallTool, Check> = {
+  routine: routineArgs,
+  skill: skillArgs,
+  mcp: mcpArgs,
+  mcp_tool: shape({ name: filled, arguments: isObject }),
+  team_memory: teamMemoryArgs,
+};
+
 const runnerMessage = tagged("type", {
   hello: shape({
     protocol: count,
@@ -237,7 +493,12 @@ const runnerMessage = tagged("type", {
     ledger: optional(str),
     memory: optional(str),
   }),
-  call: shape({ jobId: str, callId: filled, tool: oneOf("routine"), args: routineArgs }),
+  call: (v) =>
+    shape({ jobId: str, callId: filled })(v) &&
+    isObject(v) &&
+    typeof v.tool === "string" &&
+    Object.hasOwn(callArgs, v.tool) &&
+    callArgs[v.tool as CallTool](v.args),
 });
 
 const serverMessage = tagged("type", {
@@ -247,8 +508,18 @@ const serverMessage = tagged("type", {
     sessionId: str,
     token: str,
     bot: shape({ id: str, name: str, prompt: str }),
-    model: shape({ provider: str, id: str, contextWindow: count }),
-    memory: str,
+    model: shape({ provider: str, id: str, contextWindow: count, input: optional(strings) }),
+    teamMemory: str,
+    botMemory: str,
+    skills: (v) => Array.isArray(v) && v.every(shape({ name: str, description: str, owner })),
+    mcpTools: (v) =>
+      Array.isArray(v) &&
+      v.every(
+        shape({ name: str, description: str, parameters: isObject, connection: str, tool: str }),
+      ),
+    attachments: (v) =>
+      Array.isArray(v) &&
+      v.every(shape({ id: str, messageId: str, name: str, size: count, mime: str })),
     prompt: str,
   }),
   steer: shape({ jobId: str, text: str }),
@@ -257,7 +528,12 @@ const serverMessage = tagged("type", {
   result: (v) =>
     isObject(v) &&
     filled(v.callId) &&
-    (v.ok === true ? str(v.content) : v.ok === false && str(v.error)),
+    (v.ok === true
+      ? str(v.content) &&
+        optional(
+          (images) => Array.isArray(images) && images.every(shape({ mime: str, data: str })),
+        )(v.images)
+      : v.ok === false && str(v.error)),
 });
 
 function parse<T>(json: string, check: Check): T | undefined {
