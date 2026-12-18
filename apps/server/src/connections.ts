@@ -298,6 +298,8 @@ type Live = {
   client?: McpClient;
   tools: McpToolInfo[];
   hidden: Set<string>;
+  /** 最近一次去连时的名称，只用来写日志。 */
+  name?: string;
   gen: number;
   attempt: number;
   retry?: NodeJS.Timeout;
@@ -411,7 +413,7 @@ export function createConnections(deps: {
     if (!state || state.gen !== gen || state.status !== "connected") return;
     drop(state);
     const text = scrub(reason, state.hidden);
-    console.log(`连接 ${id} 断开了：${text}`);
+    console.log(`连接 ${state.name ?? id} 断开了：${text}`);
     set(state, "error", `连接断开：${text}`);
     retryLater(id, state, gen);
   }
@@ -470,6 +472,7 @@ export function createConnections(deps: {
       return outcomeOf(state);
     }
     state.hidden = hidden;
+    state.name = row.name;
     set(state, "connecting");
     try {
       const options = {
