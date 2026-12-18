@@ -1,8 +1,9 @@
-# 发版：推一个 v<版本号> 的标签就运行。先跑 ci.yml 的全部检查，通过后把 npm 包发布到 npm，
-# 把三个平台的 runner 可执行文件放到 GitHub 的发布页上。
+# 发版：推一个 v<版本号> 的标签就运行。先跑 ci.yml 的全部检查，通过后把安装包（minibot.tgz）和
+# 三个平台的 runner 可执行文件放到 GitHub 的发布页上。用户从发布页安装：npm install -g <minibot.tgz 的地址>。
 #
-# 发布 npm 包不用令牌：用的是 npm 的可信发布（trusted publishing），npm 那边登记了「这个仓库的 release.yml 可以发布这个包」，
-# 所以这个文件不能改名；改了名要到 npm 上重新登记（npm trust）。
+# 发布到 npm 默认不做：npm 那边的可信发布（trusted publishing）还没登记。登记好之后（npm 上写明
+# 「这个仓库的 release.yml 可以发布这个包」，所以这个文件不能改名），把仓库变量 NPM_PUBLISH 设成 true，
+# 之后的发版就会同时发布到 npm，不用令牌。
 #
 # 手动运行（workflow_dispatch）是演练：除了真正发布到 npm 和建 GitHub 发布以外的步骤都会跑。
 name: release
@@ -65,19 +66,28 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP/pack"
           ls -l "$RUNNER_TEMP/pack"
 
-      - name: 发布到 npm
+      # 把打好的包装到一个临时目录里跑一下：用户从发布页安装的就是这个文件。
+      - name: 安装打好的包并运行
         run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --dry-run
-          else
-            npm publish "$RUNNER_TEMP"/pack/*.tgz --access public
-          fi
+          version=$(node -p "require('./apps/cli/package.json').version")
+          npm install -g --prefix "$RUNNER_TEMP/prefix" "$RUNNER_TEMP"/pack/*.tgz
+          test "$("$RUNNER_TEMP/prefix/bin/minibot" runner --version)" = "$version"
 
-      - name: 建 GitHub 发布并上传 runner 可执行文件
+      - name: 发布到 npm（演练）
+        if: env.DRY_RUN == 'true'
+        run: npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --dry-run
+
+      - name: 发布到 npm
+        if: env.DRY_RUN != 'true' && vars.NPM_PUBLISH == 'true'
+        run: npm publish "$RUNNER_TEMP"/pack/*.tgz --access public
+
+      # 发布页上的文件名不带版本号，这样 releases/latest/download/minibot.tgz 永远指向最新的一版。
+      - name: 建 GitHub 发布并上传安装包和 runner 可执行文件
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "minibot ${GITHUB_REF_NAME#v}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" apps/runner/dist/minibot-runner-* --clobber
+          cp "$RUNNER_TEMP"/pack/*.tgz "$RUNNER_TEMP/minibot.tgz"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/minibot.tgz" apps/runner/dist/minibot-runner-* --clobber
