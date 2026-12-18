@@ -27,6 +27,9 @@ export class McpError extends Error {}
 /** 再连也是同样结果的错误（如服务返回了重定向）：要等连接的设置改了才有用，调用方不用按退避重试。 */
 export class McpSettingsError extends McpError {}
 
+/** 鉴权失败（HTTP 401、403）：凭证不对或已失效，再连一次也一样，要等凭证换了。 */
+export class McpAuthError extends McpError {}
+
 /** MCP 服务提供的一个工具。`inputSchema` 是参数的 JSON Schema，已经确认是一个对象。 */
 export type McpToolInfo = {
   name: string;
@@ -251,7 +254,7 @@ export async function connectHttp(
     const text = (await readCapped(response.body).catch(() => "")).trim().slice(0, 300);
     const detail = text ? `：${text}` : "";
     if (response.status === 401 || response.status === 403)
-      throw new McpError(`鉴权失败（HTTP ${response.status}）${detail}`);
+      throw new McpAuthError(`鉴权失败（HTTP ${response.status}）${detail}`);
     if (response.status === 404 && sessionId)
       throw new McpError("MCP 服务的会话已失效（HTTP 404），需要重新连接");
     throw new McpError(`MCP 服务返回 HTTP ${response.status}${detail}`);

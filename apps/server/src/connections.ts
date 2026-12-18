@@ -10,7 +10,9 @@
  *   记在这条连接的 `hidden` 里：MCP 服务的报错、工具结果交给模型或网页、写进日志之前都先把它们抹成 `***`（`scrub`）。
  * - 每次去连都给这条连接换一个新的代号（`gen`）：改设置、填凭证、重连同时发生时，只有最后一次的结果算数，旧的连上了也立刻断开。
  * - 连上之后断开（命令退出，或者远程服务定时 `ping` 不通、调用时连不上）按 1～60 秒退避自动重连；连不上也一样重试，
- *   只有缺凭证、停用、`${env:…}` 引用的变量不存在或不让引用、服务返回重定向这几种不重试，等设置变了再连。
+ *   只有缺凭证、停用、`${env:…}` 引用的变量不存在或不让引用、服务返回重定向、鉴权失败这几种不重试，
+ *   等设置或凭证变了（或 `reconnect`）再连。
+ *   鉴权失败不重试：凭证填错或失效时每分钟再试一次也不会好，还可能让服务把这个令牌限流或锁住。
  * - 本机命令的进程只拿到 `PATH`、`HOME` 和这条连接写明的环境变量（PRD X-1）。
  * - 凭证卡片是消息里的一段（`Part` 的 `secret`）。任务还在执行时卡片在 hub 的内存里，改它用 `hub.replacePart`；
  *   任务结束后在 `messages` 表里，按 jsonb 包含查出来改，并发 `part` 事件。
@@ -38,6 +40,7 @@ import type { CallReply, CallSource, Hub } from "./hub.ts";
 import {
   connectHttp,
   connectStdio,
+  McpAuthError,
   type McpCallResult,
   type McpClient,
   McpSettingsError,
@@ -528,6 +531,10 @@ export function createConnections(deps: {
       if (state.gen !== gen) return outcomeOf(state);
       const reason = scrub((error as Error).message, hidden);
       console.log(`连接 ${row.name} 连不上：${reason}`);
+      if (error instanceof McpAuthError) {
+        set(state, "error", `${reason}。凭证不对或已失效，不再自动重连：换了凭证或设置后再连`);
+        return outcomeOf(state);
+      }
       set(state, "error", reason);
       // 服务返回重定向这类要改了地址才有用的，不重试，等设置变了再连。
       if (!(error instanceof McpSettingsError)) retryLater(id, state, gen);

@@ -561,6 +561,33 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     );
   });
 
+  test("鉴权失败（凭证填错）时不再每分钟重连，换了凭证再连", async () => {
+    const job = await ask("接一个凭证会填错的服务");
+    await mcp(
+      {
+        action: "add",
+        name: "wrongkey",
+        transport: {
+          kind: "http",
+          url: fake.url,
+          headers: { Authorization: "Bearer ${secret:WRONG_KEY}" },
+        },
+      },
+      job.jobId,
+    );
+    await finish(job.jobId);
+    const { id } = await find("wrongkey");
+    await web.put(`/api/connections/${id}/secrets/WRONG_KEY`, { value: "not-the-token" });
+    await until(async () => (await find("wrongkey")).status === "error");
+    assert.match((await find("wrongkey")).error ?? "", /鉴权失败（HTTP 401）.*不再自动重连/);
+    // 退避的第一次重试在 1 秒后、第二次在 3 秒后：等过这两次，服务没有再收到请求。
+    const tries = fake.authorizations.length;
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.equal(fake.authorizations.length, tries);
+    await web.put(`/api/connections/${id}/secrets/WRONG_KEY`, { value: TOKEN });
+    await until(async () => (await find("wrongkey")).status === "connected");
+  });
+
   test("删除 Bot：它自己的连接被级联删掉，进程里的连接也断开", async () => {
     assert.ok((await list()).some((c) => c.owner.kind === "bot" && c.owner.botId === other.id));
     await web.delete(`/api/bots/${other.id}`);
