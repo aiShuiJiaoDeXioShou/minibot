@@ -112,8 +112,9 @@ export function AttachmentChip({
 /** 文件拖进对话区时盖在上面的一层：内缩 8px 的一圈描边，正中是图标和一句说明。 */
 export function DropOverlay() {
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 bg-accent/80 p-2">
-      <div className="flex h-full flex-col items-center justify-center gap-2 rounded-2xl border border-brand px-6 text-center">
+    // 底下先垫一层不透明的背景色：`accent` 本身是半透明的悬停色，直接盖上去会透出下面的消息。
+    <div className="pointer-events-none absolute inset-0 z-20 bg-background p-2">
+      <div className="flex h-full flex-col items-center justify-center gap-2 rounded-2xl border border-brand bg-accent px-6 text-center">
         <Icon name="attach" />
         <p className="text-label-lg">松开就附上。一条消息最多 10 个，单个不超过 20 MB。</p>
       </div>
