@@ -7,7 +7,8 @@
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { PgDatabase } from "drizzle-orm/pg-core";
+import { type SQL, sql as fragment } from "drizzle-orm";
+import type { AnyPgColumn, PgDatabase } from "drizzle-orm/pg-core";
 import { drizzle, type PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -18,6 +19,14 @@ export type Db = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
 
 /** 一个已经检查过、迁移完的数据库。`close` 关掉全部连接，之后 `db` 不能再用。 */
 export type Database = { db: Db; close: () => Promise<void> };
+
+/**
+ * 按字节顺序排一列文字（`order by … collate "C"`）。库的默认排序规则随操作系统和建库时的区域设置变
+ * （Linux 上 `en_US.UTF-8` 会忽略大小写和连字符，macOS 上不会），名称、路径这类要有固定顺序的列用它。
+ */
+export function byBytes(column: AnyPgColumn): SQL {
+  return fragment`${column} collate "C"`;
+}
 
 /** 数据库没准备好：`message` 是给部署的人看的中文说明，写了原因和怎么办。启动时遇到它就打印并退出。 */
 export class DatabaseSetupError extends Error {}

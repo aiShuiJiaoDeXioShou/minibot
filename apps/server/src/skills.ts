@@ -28,7 +28,7 @@ import type { Owner, Skill, SkillDetail, SkillFile, SkillFileContent } from "@mi
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { parseDocument } from "yaml";
 import { pgErrorCode } from "./api/http.ts";
-import type { Db } from "./db.ts";
+import { byBytes, type Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import type { CallReply, CallSource } from "./hub.ts";
 import { bots, skillFiles, skills } from "./schema.ts";
@@ -349,7 +349,7 @@ export async function jobSkills(db: Db, botId: string): Promise<JobSkill[]> {
     .select({ name: skills.name, description: skills.description, ownerBotId: skills.ownerBotId })
     .from(skills)
     .where(usableBy(botId))
-    .orderBy(asc(skills.name));
+    .orderBy(byBytes(skills.name));
   return preferOwn(rows).map((row) => ({
     name: row.name,
     description: row.description,
@@ -390,7 +390,7 @@ export async function skillBundle(
     .select()
     .from(skillFiles)
     .where(eq(skillFiles.skillId, row.id))
-    .orderBy(asc(skillFiles.path));
+    .orderBy(byBytes(skillFiles.path));
   return {
     files: files.map((file) => ({
       path: file.path,
@@ -415,7 +415,7 @@ export async function listSkills(db: Db, id?: string): Promise<Skill[]> {
       sql`${skills.ownerBotId} is not null`,
       asc(bots.createdAt),
       asc(skills.ownerBotId),
-      asc(skills.name),
+      byBytes(skills.name),
     );
   if (rows.length === 0) return [];
   const files = await db
@@ -432,7 +432,7 @@ export async function listSkills(db: Db, id?: string): Promise<Skill[]> {
         rows.map((row) => row.skill.id),
       ),
     )
-    .orderBy(asc(skillFiles.path));
+    .orderBy(byBytes(skillFiles.path));
   const bySkill = new Map<string, SkillFile[]>();
   for (const file of files) {
     const list = bySkill.get(file.skillId) ?? [];
@@ -620,7 +620,7 @@ export function createSkills({ db, events }: { db: Db; events: Events }) {
       })
       .from(skills)
       .where(usableBy(source.botId))
-      .orderBy(asc(skills.name));
+      .orderBy(byBytes(skills.name));
     if (rows.length === 0) return "还没有你能用的技能。";
     const usable = preferOwn(rows);
     const hidden = rows.filter((row) => !usable.includes(row));

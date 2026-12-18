@@ -32,7 +32,7 @@ import {
 import type { Connection, ConnectionStatus, Message, Owner, Part } from "@minibot/protocol/api";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { pgErrorCode } from "./api/http.ts";
-import type { Db } from "./db.ts";
+import { byBytes, type Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import type { CallReply, CallSource, Hub } from "./hub.ts";
 import {
@@ -858,7 +858,7 @@ export function createConnections(deps: {
       .select()
       .from(connections)
       .where(or(isNull(connections.ownerBotId), eq(connections.ownerBotId, botId)))
-      .orderBy(asc(connections.name));
+      .orderBy(byBytes(connections.name));
     if (rows.length === 0) return "你还没有能用的连接。";
     const filled = await db
       .select({ connectionId: connectionSecrets.connectionId, name: connectionSecrets.name })
@@ -924,7 +924,7 @@ export function createConnections(deps: {
           or(isNull(connections.ownerBotId), eq(connections.ownerBotId, botId)),
         ),
       )
-      .orderBy(asc(connections.name));
+      .orderBy(byBytes(connections.name));
     const own = new Set(rows.filter((r) => r.ownerBotId !== null).map((r) => r.name));
     const picked = rows.filter((r) => r.ownerBotId !== null || !own.has(r.name));
     const entries: { row: Row; tool: McpToolInfo }[] = [];
@@ -1024,7 +1024,7 @@ export function createConnections(deps: {
           sql`${connections.ownerBotId} is not null`,
           asc(bots.createdAt),
           asc(connections.ownerBotId),
-          asc(connections.name),
+          byBytes(connections.name),
         );
       const secrets = await db
         .select({
