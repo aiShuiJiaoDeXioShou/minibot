@@ -200,10 +200,11 @@ npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做�
 不想克隆仓库的，直接装发布好的包（需要 Node 22.19 或更高版本，不需要 pnpm）。安装包放在 GitHub 的发布页上，文件名是 `minibot.tgz`：
 
 ```sh
-npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+npm install -g ./minibot.tgz
 ```
 
-这条命令装的是最新的一版。要装指定的版本，把地址里的 `latest/download` 换成 `download/v<版本号>`，如 `…/releases/download/v0.2.0/minibot.tgz`。安装时 npm 还要从 npm 仓库下载依赖，机器要能访问 GitHub 和 npm 仓库。npm 上的 `@linghe28322/minibot` 还停在 0.1.0：`npm install -g @linghe28322/minibot` 装到的是旧版本，和 0.2 的 server、runner 不能一起用。
+先下载再安装，是因为新版的 npm（12 起）默认不让直接从网址安装（报 `Refusing to fetch`）；装完后 `minibot.tgz` 可以删掉。这样装的是最新的一版。要装指定的版本，把地址里的 `latest/download` 换成 `download/v<版本号>`，如 `…/releases/download/v0.2.0/minibot.tgz`。安装时 npm 还要从 npm 仓库下载依赖，机器要能访问 GitHub 和 npm 仓库。npm 上的 `@linghe28322/minibot` 还停在 0.1.0：`npm install -g @linghe28322/minibot` 装到的是旧版本，和 0.2 的 server、runner 不能一起用。
 
 装好后命令是 `minibot`：`minibot server`、`minibot runner …`、`minibot auth …`、`minibot reset-password …`。
 
@@ -390,7 +391,7 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 
 server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上不能更换（设置页显示一行说明）；要换就改 server 的环境变量后重启 server。
 
-那个弹窗里有两条命令，都可以直接用：一条下载可执行文件（`curl … minibot-runner`，机器上不用装 Node），一条是 `npm i -g …/minibot.tgz`（从发布页装，见 [2.2](#22-用-npm-安装)）之后 `minibot runner …`（机器上已经有 Node 的）。下面分别说明这两种方式，以及从源码运行的写法。
+那个弹窗里有两条命令，都可以直接用：一条下载可执行文件（`curl … minibot-runner`，机器上不用装 Node），一条是先 `curl` 下载 `minibot.tgz`、再 `npm i -g ./minibot.tgz`（从发布页装，见 [2.2](#22-用-npm-安装)），之后 `minibot runner …`（机器上已经有 Node 的）。下面分别说明这两种方式，以及从源码运行的写法。
 
 ### 4.2 方式一：用 Node 运行（机器上要有 Node 22.19+）
 
@@ -858,7 +859,7 @@ sudo systemctl restart minibot-server      # 没装成服务的，结束旧进�
 
 数据库迁移在 server 启动时自动执行。
 
-用 `pnpm pack` 装成全局命令的，在新的源码上重新 `pnpm pack`、`npm install -g ./linghe28322-minibot-<版本>.tgz`，再重启。用 npm 装的：再执行一次 `npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz`，再重启。
+用 `pnpm pack` 装成全局命令的，在新的源码上重新 `pnpm pack`、`npm install -g ./linghe28322-minibot-<版本>.tgz`，再重启。用 npm 装的：把 [2.2](#22-用-npm-安装) 的两条命令再执行一次，再重启。
 
 runner：
 

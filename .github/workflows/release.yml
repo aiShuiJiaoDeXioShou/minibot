@@ -1,5 +1,5 @@
 # 发版：推一个 v<版本号> 的标签就运行。先跑 ci.yml 的全部检查，通过后把安装包（minibot.tgz）和
-# 三个平台的 runner 可执行文件放到 GitHub 的发布页上。用户从发布页安装：npm install -g <minibot.tgz 的地址>。
+# 三个平台的 runner 可执行文件放到 GitHub 的发布页上。用户从发布页下载 minibot.tgz 后安装：npm install -g ./minibot.tgz。
 #
 # 发布到 npm 默认不做：npm 那边的可信发布（trusted publishing）还没登记。登记好之后（npm 上写明
 # 「这个仓库的 release.yml 可以发布这个包」，所以这个文件不能改名），把仓库变量 NPM_PUBLISH 设成 true，

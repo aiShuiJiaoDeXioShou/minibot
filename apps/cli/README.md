@@ -26,11 +26,12 @@ minibot reset-password <邮箱>
 ## 最短的启动方式
 
 ```sh
-npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+npm install -g ./minibot.tgz
 DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 ```
 
-0.2 起安装包放在 GitHub 的发布页上，上面这条命令装的是最新的一版；npm 上的 `@linghe28322/minibot` 可能不是最新的。
+0.2 起安装包放在 GitHub 的发布页上，上面两条命令装的是最新的一版（先下载再安装：新版的 npm 默认不让直接从网址安装）；npm 上的 `@linghe28322/minibot` 可能不是最新的。
 
 打开 `http://localhost:3000`，创建第一个账号、接入一个模型、选默认模型，然后就可以和主机 Bot 对话。
 

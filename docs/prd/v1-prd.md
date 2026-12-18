@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | 0.2（0.1.0 之后的下一版；文件名沿用 v1） |
-| 状态 | 0.2 的七条功能（D1 ～ D7）已实现，整体联调通过，版本号 0.2.0，待发布 |
+| 状态 | 0.2 已发布（0.2.1，2026-12-19，在 GitHub 的发布页上；npm 上还是 0.1.0） |
 | 日期 | 2026-12-18 |
 | 架构图 | [04-v1-mvp-arch.html](../architecture/04-v1-mvp-arch.html) |
 
@@ -57,6 +57,7 @@
 | 2026-12-18 | 0.2 发布前的安全加固。每台机器有自己的机器凭证：加入密钥只用于新机器第一次加入，之后机器用「机器 id + 机器凭证」连接，更换加入密钥不影响已经加入的机器，移除机器后它的凭证作废，要重新加入得先删掉机器上的 `machine.json`（D-5、N-1）；主机 runner 用 server 每次启动时生成的主机加入密钥加入，是不是主机以 server 记的为准（D-8）。新文件 server 的 `machine-auth.ts`、runner 的 `reject.ts`，`machines` 表加 `credential_hash`。另外：`${env:…}` 不能取 server 自己用的环境变量（X-4）；远程连接不跟随重定向（X-7）；本机命令类型的连接只有在主机上干活的 Bot 能添加和改命令（X-1）；runner 只能上报自己机器上的任务；一次任务最多交付 50 个文件（F-2）；runner 的一条消息最大 16 MB，握手里的机器 id、名称、系统、架构、版本不超过 200 个字符（6.3 节）。第 8 节补上相应的风险 |
 | 2026-12-18 | 0.2 的整体联调（七条功能合在一起、真实浏览器、真实模型，结果见 6.1 节）和联调中修掉的问题：`job` 加可选的 `machineName`，系统提示词里的机器名用成员在网页上改过的名称（6.3 节）；系统提示词里职责说明、团队记忆、Bot 记忆、台账的原文放进标签（6.2 节）；别的 Bot 的例行任务 @ 了它时，写明是谁的例行任务、只做要它做的那部分（R-5），通知标题也写明归属（C-14）；看板的「到对话里填写」和凭证卡片的通知能滚到卡片（C-14）；连接鉴权失败不再自动重连（X-7）；读回会话时只带最近 4 张图片（6.2 节）；同一台机器上几个任务同时取用同一条团队技能不再失败。文档改对的两处：附件的文件要等上传满 24 小时才清（C-9、F-1）；最后改团队记忆的 Bot 被删后看板只显示时间（K-1）。版本号改为 0.2.0，发布流程演练通过 |
 | 2026-12-18 | 0.2.0 从 GitHub 的发布页发布，不发到 npm：npm 账号的两步验证过不去，登记不了自动发布。安装包 `minibot.tgz` 和 runner 的可执行文件一起放在发布页上，server 的安装命令和网页上加机器的 npm 命令都改成从发布页装（D-1、6.1 节「发布物」）；`release.yml` 里发布到 npm 这一步由仓库变量 `NPM_PUBLISH` 控制，默认不做 |
+| 2026-12-19 | 0.2.1：安装命令改成先下载 `minibot.tgz` 再 `npm install -g ./minibot.tgz`。0.2.0 发出后核对时发现 npm 12 默认不让直接从网址安装（`allow-remote` 默认是 `none`，报 `Refusing to fetch`），0.2.0 的网页上加机器的 npm 命令在新版 npm 上用不了。文档和网页上的命令一起改了 |
 
 ## 产品原则
 
@@ -139,7 +140,7 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| D-1 | 用户自行安装 PostgreSQL 16+，然后 `npm i -g <发布页上 minibot.tgz 的地址> && DATABASE_URL=postgres://… minibot server`（0.2 起安装包放在 GitHub 的发布页上，见 6.1 节「发布物」）；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`）。环境变量 `HOST` 可以让 server 只监听一个地址（放在反向代理后面时设成 `127.0.0.1`）。npm 包已于 2026-12-15 发布（0.1.0）；也可以从源码构建后运行，步骤见 `docs/deploy.md` | P0 |
+| D-1 | 用户自行安装 PostgreSQL 16+，然后从发布页下载 `minibot.tgz`，`npm i -g ./minibot.tgz && DATABASE_URL=postgres://… minibot server`（0.2 起安装包放在 GitHub 的发布页上，见 6.1 节「发布物」）；`--install-service` 注册为系统服务。模型在首次访问时在网页里配（D-4）。server 不在浏览器访问它所用的地址上时（例如机器要经另一个地址连它），用环境变量 `MINIBOT_URL` 写明它对外的地址，加机器的命令和 webhook 链接都用它；没设时按请求推断（认反向代理带来的 `X-Forwarded-Proto`、`X-Forwarded-Host`）。环境变量 `HOST` 可以让 server 只监听一个地址（放在反向代理后面时设成 `127.0.0.1`）。npm 包已于 2026-12-15 发布（0.1.0）；也可以从源码构建后运行，步骤见 `docs/deploy.md` | P0 |
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
@@ -330,7 +331,7 @@
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | 两样：npm 格式的安装包（包名 `@linghe28322/minibot`，命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`）。0.2 起放在 GitHub 的发布页上，文件名 `minibot.tgz`，用 `npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz` 安装；npm 上只有 0.1.0（npm 账号的两步验证过不去，登记不了自动发布，账号恢复后把仓库变量 `NPM_PUBLISH` 设成 `true`，之后的发版同时发布到 npm）。发版：改 `apps/cli` 和 `apps/runner` 的版本号，推一个 `v<版本号>` 的标签，`release.yml` 跑完检查后建发布页并上传；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
+| 发布物 | 两样：npm 格式的安装包（包名 `@linghe28322/minibot`，命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`）。0.2 起放在 GitHub 的发布页上，文件名 `minibot.tgz`，先下载再安装：`curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz`，然后 `npm install -g ./minibot.tgz`（npm 12 起默认不让直接从网址安装）；npm 上只有 0.1.0（npm 账号的两步验证过不去，登记不了自动发布，账号恢复后把仓库变量 `NPM_PUBLISH` 设成 `true`，之后的发版同时发布到 npm）。发版：改 `apps/cli` 和 `apps/runner` 的版本号，推一个 `v<版本号>` 的标签，`release.yml` 跑完检查后建发布页并上传；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
