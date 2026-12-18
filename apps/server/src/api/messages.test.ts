@@ -688,13 +688,16 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     );
     assert.match(
       own.prompt,
-      /\n\n【这次的消息】例行任务「每日巡检」在群聊「巡检」里触发了（.+），按下面的指令执行：\n\n查磁盘和昨晚的备份，叫上 @备份助手$/,
+      /\n\n【这次的消息】你的例行任务「每日巡检」在群聊「巡检」里触发了（.+），按下面的指令执行：\n\n查磁盘和昨晚的备份，叫上 @备份助手$/,
     );
-    // 指令里 @ 到的 Bot 和被成员 @ 时一样：接着它在这个群聊里的上下文，没有交接。
+    // 指令里 @ 到的 Bot 和被成员 @ 时一样：接着它在这个群聊里的上下文，没有交接；写明是谁的例行任务、只做要它做的那部分。
     const mentioned = lastJob(fileServer);
     assert.equal(mentioned.sessionId, group.id);
     assert.ok(!mentioned.prompt.includes("【交接】"));
-    assert.match(mentioned.prompt, /\n\n【这次的消息】例行任务「每日巡检」在群聊「巡检」里触发了/);
+    assert.match(
+      mentioned.prompt,
+      /\n\n【这次的消息】Bot 主机 的例行任务「每日巡检」在群聊「巡检」里触发了（.+）。下面的指令是写给它的，里面 @ 了你：只做指令里要你做的那部分/,
+    );
 
     // 这次触发的指令、两条回复、两个任务都带着同一个触发标记。
     const [instruction, ownReply, mentionedReply] = (await page(group.id)).messages.slice(-3);
@@ -732,7 +735,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.match(later.prompt, /Bot 备份助手（.+）：\n（任务失败：模型超时）\n/);
     assert.match(
       later.prompt,
-      /例行任务「每日巡检」（.+）：\n查磁盘和昨晚的备份，叫上 @备份助手\n/,
+      /你的例行任务「每日巡检」（.+）：\n查磁盘和昨晚的备份，叫上 @备份助手\n/,
     );
     assert.ok(!later.prompt.includes("日志没有异常。"));
     onHost.say(later.jobId, "磁盘 41%，备份助手那边失败了。");
