@@ -834,6 +834,20 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
           .filter(({ message }) => message.authorKind === "member")
           .map(({ message }) => message.id),
       );
+      // 上面查库的这段时间里，任务可能刚好结束、落库并从 `live` 里清掉：手里这一行还是执行中的样子，内存里又已经没有它了，
+      // 直接用会把一条已经结束的回复报成执行中。这样的行重新读一次（库里已经是最终的内容）。
+      const stale = shown
+        .filter(({ run }) => run?.status === "running" && !live.has(run.id))
+        .map(({ message }) => message.id);
+      if (stale.length > 0) {
+        const fresh = await db
+          .select({ message: messages, run: runs })
+          .from(messages)
+          .leftJoin(runs, eq(runs.id, messages.runId))
+          .where(inArray(messages.id, stale));
+        const byId = new Map(fresh.map((row) => [row.message.id, row]));
+        for (const [index, row] of shown.entries()) shown[index] = byId.get(row.message.id) ?? row;
+      }
       return {
         messages: shown.map(({ message, run }) => present(message, run, attached.get(message.id))),
         hasMore: rows.length > limit,
