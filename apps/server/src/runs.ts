@@ -592,9 +592,14 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
 
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
     grantAttachments(hub, id, context.attachments);
+    const [machine] = await db
+      .select({ name: machines.name })
+      .from(machines)
+      .where(eq(machines.id, machineId));
     hub.startJob(
       {
         machineId,
+        ...(machine && { machineName: machine.name }),
         sessionId,
         bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
         model,

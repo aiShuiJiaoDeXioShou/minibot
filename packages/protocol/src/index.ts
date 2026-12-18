@@ -274,12 +274,15 @@ export type JobAttachment = {
  *   同一个 Bot 在这台机器上还有别的任务在执行时不覆盖（本地的更新），任务结束时有变化就在 `done.memory` 里报回全文。
  * - `skills`：它能用的全部技能的名称和说明（D4）；`mcpTools`：它这次能用的连接工具（D5）；
  *   `attachments`：触发这次任务的消息里的附件（D7，作为背景带上的旧消息里的附件不在这里）。都可以是空数组。
+ * - `machineName`：这台机器在 server 上的名称（成员在网页上改过的名字，对话里的「换到了 …」用的也是它）。
+ *   runner 写进系统提示词；没有这个字段时用 runner 自己的 `--name`。
  */
 export type Job = {
   type: "job";
   jobId: string;
   sessionId: string;
   token: string;
+  machineName?: string;
   bot: { id: string; name: string; prompt: string };
   model: JobModel;
   teamMemory: string;

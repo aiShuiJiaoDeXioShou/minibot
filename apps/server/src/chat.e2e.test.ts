@@ -16,7 +16,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type { Bot, Machine, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
@@ -77,7 +77,16 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
       models: [{ id: "e2e", contextWindow: 100_000 }],
     });
     models.registerNativeProvider(faux.provider);
-    faux.setResponses(Array.from({ length: 20 }, () => (context) => respond(context.messages)));
+    // 每次请求模型时的系统提示词，按先后。
+    const systemPrompts: string[] = [];
+    faux.setResponses(
+      Array.from({ length: 20 }, () => (context) => {
+        // runner 的 pi 把系统提示词规范化成了 `messages` 里的第一条 `system` 消息。
+        const system = context.messages.find((m) => (m.role as string) === "system");
+        systemPrompts.push(system ? textOf(system as PiMessage) : "");
+        return respond(context.messages);
+      }),
+    );
     const deps: ApiDeps = await testDeps(t.db, { models });
 
     const app = new Hono();
@@ -159,10 +168,15 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     ]);
     assert.deepEqual(deps.hub.running(), []);
 
+    // 成员在网页上给机器改了名，Bot 的系统提示词里用的是这个名字，不是 runner 启动时的 `--name`。
+    const [machine] = (await web.get<Machine[]>("/api/machines")).body as [Machine];
+    assert.equal((await web.patch(`/api/machines/${machine.id}`, { name: "web-01" })).status, 200);
+    assert.match(systemPrompts.at(-1)!, /运行在机器「主机」/);
     events.length = 0;
     await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么" });
     await until(runEnded);
     await deps.runs.settled();
+    assert.match(systemPrompts.at(-1)!, /运行在机器「web-01」/);
     const next = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },

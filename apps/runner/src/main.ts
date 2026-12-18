@@ -155,7 +155,7 @@ async function runJob(job: Job, state: Running) {
   const prepared = await prepare(ctx);
   if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
   const systemPrompt = buildSystemPrompt({
-    machine: values.name,
+    machine: job.machineName ?? values.name,
     bot: job.bot,
     memory: job.teamMemory,
     ledger: ledgerBefore,
