@@ -58,7 +58,7 @@ function useDir(): ConversationDirectory {
       members: new Map(s.members.map((m) => [m.id, m])),
       offline: new Set(
         s.bots
-          .filter((b) => !s.machines.find((m) => m.id === b.machineId)?.online)
+          .filter((b) => b.machineId && !s.machines.find((m) => m.id === b.machineId)?.online)
           .map((b) => b.id),
       ),
     }),
@@ -70,6 +70,7 @@ function useCandidates(): MentionCandidate[] {
   const s = useDesign();
   return s.bots.map((b) => {
     const machine = s.machines.find((m) => m.id === b.machineId);
+    if (!b.machineId) return { name: b.name, botId: b.id, detail: "没有机器", online: true };
     return {
       name: b.name,
       botId: b.id,
@@ -173,12 +174,14 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           key={bot.id}
           bot={bot}
           machine={machine}
+          machines={s.machines}
           providers={s.providers}
           defaultModel={s.defaultModel}
           takenNames={new Set(s.bots.filter((b) => b.id !== bot.id).map((b) => b.name))}
           routineCount={routines.length}
           now={now}
           onSave={(draft) => actions.updateBot(bot.id, draft)}
+          onMove={(machineId) => actions.moveBot(bot.id, machineId)}
           onDelete={() => {
             actions.deleteBot(bot.id);
             return navigate(to.home);

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
 import type { Bot, Machine } from "@minibot/protocol/api";
+import { botLook } from "@/lib/bot-machine.ts";
 import { usePaths } from "@/lib/paths.ts";
 import { zh } from "@/lib/spacing.ts";
 
@@ -26,7 +27,7 @@ export function BotFrame({
 }
 
 /**
- * 顶栏。头像的神态跟着机器是否在线和 `bot.running`；没有机器（D1）时和离线一样。
+ * 顶栏。头像的神态跟着机器是否在线和 `bot.running`；没有机器（D1）时是空闲的神态。
  * @param props.machine 它所在的机器；没有机器时不传
  * @param props.routineCount 写在「例行任务」后面的数量；还不知道有几条时不传，就不写数量
  */
@@ -43,17 +44,13 @@ export function BotHeader({
   const online = machine?.online ?? false;
   return (
     <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 md:px-5">
-      <BotAvatar
-        id={bot.id}
-        size={28}
-        mood={!online ? "offline" : bot.running ? "working" : "idle"}
-      />
+      <BotAvatar id={bot.id} size={28} mood={botLook(machine, bot.running).mood} />
       <div className="min-w-0">
         <h1 className="truncate text-title">{bot.name}</h1>
         <p className="truncate text-label-sm text-muted-foreground">
           {machine ? (
             <>
-              {zh`住在${machine.name}`} · {online ? machine.os : "离线"}
+              {zh`在${machine.name}上`} · {online ? machine.os : "离线"}
             </>
           ) : (
             "没有机器"

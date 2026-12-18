@@ -126,13 +126,14 @@ function RenameDialog({
   );
 }
 
-// 移除确认里的说明（PRD N-1）：会一起删掉哪些 Bot；在线的机器会被断开、runner 退出；之后重新启动 runner 是一台新机器。
+// 移除确认里的说明（PRD N-1、DESIGN.md「移除机器的确认」）：上面的 Bot 会变成没有机器、什么会保留；
+// 在线的机器会被断开、runner 退出，执行中的任务记为失败；之后重新启动 runner 是一台新机器。
 function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] }) {
   return (
     <AlertDialogDescription>
       {bots.length > 0
-        ? `它上面的 ${bots.length} 个 Bot（${bots.map((b) => `「${b.name}」`).join("")}）连同它们的对话和例行任务会一起删除，不能恢复。`
-        : "它上面还没有 Bot。"}
+        ? `它上面的 ${bots.length} 个 Bot（${bots.map((b) => `「${b.name}」`).join("")}）会变成「没有机器」，对话、记忆、例行任务、技能、连接、成果都保留，之后可以在它们的「设置」里换到别的机器。`
+        : "它上面没有 Bot。"}
       {machine.online &&
         "它现在在线：server 会断开它，那台机器上的 runner 随即退出，正在执行的任务记为失败。"}
       机器本地的台账、操作日志和工作日志不受影响。之后在那台机器上重新启动 runner，它会作为一台没有
@@ -323,13 +324,12 @@ export function MachinesView({
                 onClick={() => onNewBot(selected.id)}
               >
                 <Icon name="plus" />
-                新建 Bot
+                在这台机器上新建 Bot
               </Button>
             </CardHeader>
             {botsOn(selected.id).length === 0 && (
               <p className="text-body-sm text-muted-foreground">
-                这台机器上还没有 Bot，所以侧栏里没有它。新建一个
-                Bot，就能在对话里让它在这台机器上干活。
+                这台机器上还没有 Bot 在干活。在这里新建一个，或者在别的 Bot 的「设置」里把它换过来。
               </p>
             )}
             <ul className="flex flex-col">

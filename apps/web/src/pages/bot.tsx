@@ -121,6 +121,7 @@ function SettingsTab({
   const bots = useQuery(botsQuery);
   const providers = useQuery(providersQuery);
   const settings = useQuery(settingsQuery);
+  const machines = useQuery(machinesQuery);
   const updateBot = useUpdateBot();
   const deleteBot = useDeleteBot();
   if (!providers.data || !settings.data) {
@@ -140,12 +141,14 @@ function SettingsTab({
       key={bot.id}
       bot={bot}
       machine={machine}
+      machines={machines.data ?? []}
       providers={providers.data}
       defaultModel={settings.data.defaultModel}
       takenNames={new Set(bots.data?.filter((b) => b.id !== bot.id).map((b) => b.name))}
       routineCount={routineCount}
       now={now}
       onSave={(draft) => updateBot.mutateAsync({ id: bot.id, ...botPatch(bot, draft) })}
+      onMove={(machineId) => updateBot.mutateAsync({ id: bot.id, machineId })}
       onDelete={async () => {
         await deleteBot.mutateAsync(bot.id);
         await navigate(paths.home);

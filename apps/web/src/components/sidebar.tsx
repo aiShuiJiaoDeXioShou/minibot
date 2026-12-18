@@ -13,12 +13,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { FieldHint } from "@/components/ui/input.tsx";
 import { formatTime } from "@/lib/format.ts";
 import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
+import { botLook } from "@/lib/bot-machine.ts";
 import { usePaths } from "@/lib/paths.ts";
 import { useAction } from "@/lib/use-action.ts";
 import { cn } from "@/lib/utils.ts";
 
 /**
- * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1），按离线显示；
+ * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1）：空闲的神态、不画在线圆点；
  * `lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有；`unread` 是它的对话里有没有我没看过的消息（D3）。
  */
 export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number; unread?: boolean };
@@ -123,16 +124,13 @@ export function Sidebar({
           </Button>
         </div>
       )}
-      {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 在一台机器上新建一个。</Hint>}
+      {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 新建一个。</Hint>}
       {bots?.map(({ bot, machine, lastAt, unread }) => {
         const online = machine?.online ?? false;
+        const look = botLook(machine, bot.running);
         return (
           <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
-            <BotAvatar
-              id={bot.id}
-              mood={!online ? "offline" : bot.running ? "working" : "idle"}
-              presence={online ? "online" : "offline"}
-            />
+            <BotAvatar id={bot.id} mood={look.mood} presence={look.presence} />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate text-title">{bot.name}</span>

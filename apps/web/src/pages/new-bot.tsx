@@ -24,7 +24,7 @@ export function NewBot({
 }) {
   const paths = usePaths();
   const navigate = useNavigate();
-  // 这几样没取到时弹窗照样能开：机器为空就选不了、建不了，模型为空就只能用默认模型，创建时 server 会说明原因。
+  // 这几样没取到时弹窗照样能开：机器为空就只能先不安排，模型为空就只能用默认模型，创建时 server 会说明原因。
   const machines = useQuery(machinesQuery);
   const bots = useQuery(botsQuery);
   const providers = useQuery(providersQuery);
@@ -39,8 +39,12 @@ export function NewBot({
       providers={providers.data ?? []}
       defaultModel={settings.data?.defaultModel}
       takenNames={new Set(bots.data?.map((b) => b.name))}
-      onCreate={async ({ model, ...draft }) => {
-        const bot = await createBot.mutateAsync(model ? { ...draft, model } : draft);
+      onCreate={async ({ model, machineId: on, ...draft }) => {
+        const bot = await createBot.mutateAsync({
+          ...draft,
+          ...(model && { model }),
+          ...(on && { machineId: on }),
+        });
         await navigate(paths.bot(bot.id));
       }}
     />

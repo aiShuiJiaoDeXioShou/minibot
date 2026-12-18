@@ -1,7 +1,7 @@
 /**
- * Bot 页的「设置」标签（PRD P-2、N-3、N-4、K-3）：名称、职责说明、选用的模型；所在机器只显示（D1 接上换机器）；
+ * Bot 页的「设置」标签（PRD P-2、N-3、N-4、N-6、K-3）：名称、职责说明、选用的模型；所在的机器（换机器、取消安排，执行中不能换）；
  * Bot 记忆只读；它自己的技能（D4）和连接（D5）只读，各在自己的文件里。表单的草稿是本地状态，点「保存」才交出去；
- * 保存和删除的结果在按钮旁原地显示。
+ * 保存、换机器和删除的结果在按钮旁原地显示。
  */
 import { type SubmitEvent, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
@@ -19,6 +19,8 @@ import {
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
+import { MachineSelect } from "@/components/machine-select.tsx";
+import { botLook, NO_MACHINE } from "@/lib/bot-machine.ts";
 import { formatTime } from "@/lib/format.ts";
 import { nameProblem } from "@/lib/bot-form.ts";
 import { modelAvailable } from "@/lib/providers.ts";
@@ -30,35 +32,106 @@ import { BotSkillsSection } from "@/views/bot-skills.tsx";
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
 export type BotDraft = { name: string; prompt: string; model: string | undefined };
 
+// 「所在的机器」：选一台（或先不安排）再点「换过去」。执行中不能换（server 也会拒绝，409）。
+function MachineCard({
+  bot,
+  machines,
+  onMove,
+}: {
+  bot: Bot;
+  machines: readonly Machine[];
+  onMove: (machineId: string | null) => Promise<unknown> | void;
+}) {
+  const current = bot.machineId ?? NO_MACHINE;
+  // 选的那一项记着选的时候它在哪：之后它被换走了（别的成员换的），选择回到它现在所在的机器。
+  const [picked, setPicked] = useState<{ value: string; from: string }>();
+  const choice = picked?.from === current ? picked.value : current;
+  // 换好后的那句话，只在它还在那台机器上时显示。
+  const [moved, setMoved] = useState<{ to: string; text: string }>();
+  const move = useAction(onMove);
+  const busy = bot.running || move.pending;
+  const submit = async () => {
+    if (choice === current || busy) return;
+    const target = choice === NO_MACHINE ? null : choice;
+    const name = machines.find((m) => m.id === target)?.name;
+    if (await move.run(target))
+      setMoved({ to: choice, text: name ? `已换到 ${name}` : "已取消它的机器" });
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>所在的机器</CardTitle>
+      </CardHeader>
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <MachineSelect
+            id="bot-machine"
+            machines={machines}
+            value={choice}
+            disabled={bot.running}
+            onChange={(value) => {
+              setPicked({ value, from: current });
+              move.reset();
+            }}
+          />
+        </div>
+        <Button
+          variant="outline"
+          disabled={choice === current || busy}
+          onClick={() => void submit()}
+        >
+          换过去
+        </Button>
+      </div>
+      {move.error ? (
+        <FieldHint error>没有换：{move.error}</FieldHint>
+      ) : moved?.to === current && choice === current ? (
+        <FieldHint>{moved.text}</FieldHint>
+      ) : null}
+      <p className="text-label-sm text-muted-foreground">
+        {bot.running
+          ? "它正在执行任务，等它做完再换。"
+          : "换过去后，对话、记忆、例行任务、技能、连接、成果都跟着它；它在原来那台机器上的工作日志留在原处，在新机器上从一段新的上下文开始。"}
+      </p>
+    </Card>
+  );
+}
+
 /**
  * 表单草稿只在第一次渲染时从 `bot` 取值：切换到另一个 Bot 时，外层要给 `key={bot.id}` 让它重新开始。
  * @param props.machine 它所在的机器；没有机器（D1）时不传
+ * @param props.machines 可以换过去的机器
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.takenNames 其他 Bot 已经用掉的名称（名称全团队唯一）
  * @param props.routineCount 删除确认里说明会一起删掉几条例行任务；还不知道有几条时不传
  * @param props.now 显示 Bot 记忆的同步时间用的当前时刻
  * @param props.onSave 保存。返回 Promise 时等它结束才显示「已保存」，被拒绝时显示它的原因
+ * @param props.onMove 换机器，参数是机器 id，`null` 是取消安排；约定同 `onSave`
  * @param props.onDelete 删除，约定同 `onSave`；成功后由外层跳走
  */
 export function BotSettingsView({
   bot,
   machine,
+  machines,
   providers,
   defaultModel,
   takenNames,
   routineCount = 0,
   now,
   onSave,
+  onMove,
   onDelete,
 }: {
   bot: Bot;
   machine?: Machine;
+  machines: readonly Machine[];
   providers: readonly Provider[];
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
   routineCount?: number;
   now: number;
   onSave: (draft: BotDraft) => Promise<unknown> | void;
+  onMove: (machineId: string | null) => Promise<unknown> | void;
   onDelete: () => Promise<unknown> | void;
 }) {
   const [draft, setDraft] = useState<BotDraft>({
@@ -89,7 +162,7 @@ export function BotSettingsView({
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-5">
             <div className="flex items-center gap-4">
-              <BotAvatar id={bot.id} size={56} mood={machine?.online ? "idle" : "offline"} />
+              <BotAvatar id={bot.id} size={56} mood={botLook(machine, false).mood} />
               <p className="text-body-sm text-muted-foreground">
                 头像由 Bot 自动生成，改名后不变。
               </p>
@@ -103,13 +176,6 @@ export function BotSettingsView({
                 onChange={(e) => edit({ name: e.target.value })}
               />
               {nameError && <FieldHint error>{nameError}</FieldHint>}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-label-md text-muted-foreground">所在机器</span>
-              {/* shortcut: D1 在这里换成选机器（含「先不安排」），执行中不能换。 */}
-              <span className="text-body-sm">
-                {machine ? `${machine.name} · ${machine.os}` : "没有机器"}
-              </span>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="bot-prompt">职责说明</Label>
@@ -150,6 +216,7 @@ export function BotSettingsView({
             </div>
           </form>
         </Card>
+        <MachineCard bot={bot} machines={machines} onMove={onMove} />
         <Card>
           <CardHeader>
             <CardTitle>Bot 记忆</CardTitle>
@@ -160,8 +227,7 @@ export function BotSettingsView({
             </span>
           </CardHeader>
           <p className="text-label-sm text-muted-foreground">
-            机器本地的 <code className="font-mono">~/.minibot/bots/{bot.id}/memory.md</code>
-            ，由它自己在任务里维护，每次任务都会读到。这里只能看，不能改。
+            它自己在任务里记下、自己维护，每次任务都会读到，换机器时跟着它走。这里只能看。要改，到「对话」里告诉它。
           </p>
           {bot.memory.trim() ? (
             <Markdown text={bot.memory} />

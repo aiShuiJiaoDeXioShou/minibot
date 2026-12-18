@@ -13,6 +13,8 @@ import {
 import { EmptyState } from "@/components/layout.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
+import { Link } from "react-router";
+import { usePaths } from "@/lib/paths.ts";
 import { useAction } from "@/lib/use-action.ts";
 import { zh } from "@/lib/spacing.ts";
 
@@ -47,6 +49,7 @@ export function BotChatView({
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
   const send = useAction(onSend);
+  const paths = usePaths();
   const footer = (
     <div className="flex flex-col gap-2">
       {!machine && (
@@ -75,28 +78,32 @@ export function BotChatView({
       ownId={lastOwnId(messages, dir.meId)}
     >
       {messages.length === 0 ? (
-        <EmptyState
-          botId={bot.id}
-          mood={machine?.online ? "idle" : "offline"}
-          title={zh`跟${bot.name}说点什么`}
-        >
-          {/* shortcut: D1 换成「告诉它负责什么、要注意什么，它会自己记住。」 */}
-          {machine
-            ? zh`它住在${machine.name}上，能直接在这台机器上执行命令、看日志、改配置。`
-            : "它还没有安排机器，到「设置」里给它选一台。"}
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {SUGGESTIONS.map((text) => (
-              <Button
-                key={text}
-                variant="outline"
-                size="sm"
-                disabled={send.pending}
-                onClick={() => void send.run(text)}
-              >
-                {text}
-              </Button>
-            ))}
-          </div>
+        <EmptyState botId={bot.id} title={bot.name}>
+          <p>告诉它负责什么、要注意什么，它会自己记住。</p>
+          {!machine && (
+            <p>
+              它还没有机器，到
+              <Link to={paths.botSettings(bot.id)} className="text-foreground underline">
+                「设置」
+              </Link>
+              里给它选一台才能干活。
+            </p>
+          )}
+          {machine && (
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {SUGGESTIONS.map((text) => (
+                <Button
+                  key={text}
+                  variant="outline"
+                  size="sm"
+                  disabled={send.pending}
+                  onClick={() => void send.run(text)}
+                >
+                  {text}
+                </Button>
+              ))}
+            </div>
+          )}
         </EmptyState>
       ) : (
         <Conversation messages={messages} variant="bot" dir={dir} now={now} onStop={onStop} />

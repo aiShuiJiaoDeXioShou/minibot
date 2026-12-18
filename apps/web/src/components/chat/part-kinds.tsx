@@ -9,10 +9,18 @@ import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx"
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { parseBlocks } from "@/lib/markdown.ts";
 import { routineEventText } from "@/lib/routines.ts";
+import { zh } from "@/lib/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
-/** 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），以及要高亮的 `@名称`。 */
-export type PartContext = { self: boolean; mentions: ReadonlySet<string> };
+/**
+ * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，
+ * 以及按 id 查成员的名称（换机器的事件行写是谁换的，查不到时是 `undefined`）。
+ */
+export type PartContext = {
+  self: boolean;
+  mentions: ReadonlySet<string>;
+  memberName: (id: string) => string | undefined;
+};
 
 type PartView<K extends Part["kind"]> = (
   part: Extract<Part, { kind: K }>,
@@ -59,10 +67,14 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   deliverable: (part, key) => <DeliverableCard key={key} part={part} />,
   secret: (part, key) => <SecretCard key={key} part={part} />,
   "secret-filled": (part, key) => <SecretFilledLine key={key} part={part} />,
-  // shortcut: D1 写上是哪个成员换的（「小王把它换到了 backup-01」「小王取消了它的机器」），前面带 `machine` 图标。
-  "machine-changed": (part, key) => (
-    <EventLine key={key}>{part.machine ? `换到了 ${part.machine}` : "取消了它的机器"}</EventLine>
-  ),
+  "machine-changed": (part, key, { memberName }) => {
+    const who = memberName(part.memberId) ?? "已离开的成员";
+    return (
+      <EventLine key={key} icon="machine">
+        {part.machine ? zh`${who}把它换到了${part.machine}` : zh`${who}取消了它的机器`}
+      </EventLine>
+    );
+  },
 };
 
 /**

@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "@/design/fixtures.ts";
+import { withMachineFixtures } from "@/design/machine-fixtures.ts";
 import { formatTime } from "@/lib/format.ts";
 import { parseInline } from "@/lib/markdown.ts";
 import type {
@@ -55,7 +56,7 @@ function derive(s: State): State {
   };
 }
 
-let state: State = derive({ ...seed(), login: undefined });
+let state: State = derive({ ...withMachineFixtures(seed()), login: undefined });
 const listeners = new Set<() => void>();
 const set = (patch: (s: State) => Partial<State>) => {
   state = derive({ ...state, ...patch(state) });
@@ -361,17 +362,49 @@ export const actions = {
       ),
     }));
   },
-  createBot(draft: { machineId: string; name: string; prompt: string; model: string | undefined }) {
+  createBot(draft: {
+    machineId: string | undefined;
+    name: string;
+    prompt: string;
+    model: string | undefined;
+  }) {
     const id = newId("bot");
     const chatId = `c-${id}`;
+    const { machineId, ...rest } = draft;
     set((s) => ({
-      bots: [...s.bots, { id, chatId, memory: "", running: false, ...draft }],
+      bots: [
+        ...s.bots,
+        { id, chatId, memory: "", running: false, ...rest, ...(machineId && { machineId }) },
+      ],
       chats: [...s.chats, { id: chatId, kind: "bot", botId: id, unread: false }],
     }));
     return id;
   },
   updateBot(botId: string, draft: { name: string; prompt: string; model: string | undefined }) {
     set((s) => ({ bots: s.bots.map((b) => (b.id === botId ? { ...b, ...draft } : b)) }));
+  },
+  // 换机器（D1）：在它的对话里加一行事件，和 server 一样。
+  moveBot(botId: string, machineId: string | null) {
+    set((s) => {
+      const bot = s.bots.find((b) => b.id === botId);
+      if (!bot) return {};
+      const machine = s.machines.find((m) => m.id === machineId)?.name;
+      const line: Message = {
+        id: newId("m"),
+        chatId: bot.chatId,
+        author: { kind: "bot", id: botId },
+        createdAt: Date.now(),
+        parts: [{ kind: "machine-changed", memberId: s.meId, ...(machine && { machine }) }],
+      };
+      return {
+        bots: s.bots.map((b) => {
+          if (b.id !== botId) return b;
+          const { machineId: _old, ...rest } = b;
+          return machineId ? { ...rest, machineId } : rest;
+        }),
+        messages: [...s.messages, line],
+      };
+    });
   },
   deleteBot(botId: string) {
     set((s) => ({

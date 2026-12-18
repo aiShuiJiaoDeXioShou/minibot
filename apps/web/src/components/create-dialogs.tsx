@@ -16,23 +16,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select.tsx";
+import { MachineSelect } from "@/components/machine-select.tsx";
+import { initialMachine, NO_MACHINE } from "@/lib/bot-machine.ts";
 import { nameProblem } from "@/lib/bot-form.ts";
 import { useAction } from "@/lib/use-action.ts";
 import type { Machine, Provider } from "@minibot/protocol/api";
 
-/** 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型。 */
+/** 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型；`machineId` 为 `undefined` 表示先不安排。 */
 type NewBotDraft = {
-  machineId: string;
   name: string;
   prompt: string;
   model: string | undefined;
+  machineId: string | undefined;
 };
 
 function NewBotForm({
@@ -53,45 +48,34 @@ function NewBotForm({
   onClose: () => void;
 }) {
   const create = useAction(onCreate);
-  const [draft, setDraft] = useState<NewBotDraft>({
-    machineId: machineId ?? machines[0]?.id ?? "",
+  const [draft, setDraft] = useState({
     name: "",
     prompt: "",
-    model: undefined,
+    model: undefined as string | undefined,
+    machine: initialMachine(machines, machineId),
   });
   const name = draft.name.trim();
   // 还没填名称时不报「不能为空」，只是不能提交。
   const nameError = name ? nameProblem(takenNames, name) : undefined;
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name || nameError || !draft.machineId || create.pending) return;
-    if (await create.run({ ...draft, name })) onClose();
+    if (!name || nameError || create.pending) return;
+    const { machine, ...rest } = draft;
+    const created = await create.run({
+      ...rest,
+      name,
+      machineId: machine === NO_MACHINE ? undefined : machine,
+    });
+    if (created) onClose();
   };
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>新建 Bot</DialogTitle>
         <DialogDescription>
-          它住在一台机器上，以那台机器 runner 的身份执行命令。新建后自带一个对话。
+          Bot 是团队的成员，在你给它选的机器上干活，以后可以换。新建后自带一个对话。
         </DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="new-bot-machine">所在机器</Label>
-        <Select value={draft.machineId} onValueChange={(v) => setDraft({ ...draft, machineId: v })}>
-          <SelectTrigger id="new-bot-machine">
-            <SelectValue placeholder="选一台机器" />
-          </SelectTrigger>
-          <SelectContent>
-            {machines.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-                {!m.online && "（离线）"}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldHint>建好后不能换机器。</FieldHint>
-      </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="new-bot-name">名称</Label>
         <div className="flex items-center gap-3">
@@ -112,7 +96,7 @@ function NewBotForm({
         <Label htmlFor="new-bot-prompt">职责说明</Label>
         <Textarea
           id="new-bot-prompt"
-          placeholder="例如：负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。"
+          placeholder="可以先空着，之后在对话里告诉它。例如：负责 /opt/backup 下的备份脚本和每晚的备份任务。"
           value={draft.prompt}
           onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
         />
@@ -127,16 +111,24 @@ function NewBotForm({
           defaultModel={defaultModel}
           onChange={(model) => setDraft({ ...draft, model })}
         />
+        <FieldHint>从 server 上已接入的模型里选，不选就用团队的默认模型。</FieldHint>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="new-bot-machine">在哪台机器上干活</Label>
+        <MachineSelect
+          id="new-bot-machine"
+          machines={machines}
+          value={draft.machine}
+          onChange={(machine) => setDraft({ ...draft, machine })}
+        />
+        <FieldHint>以后可以在它的「设置」里换。</FieldHint>
       </div>
       {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button
-          type="submit"
-          disabled={!name || Boolean(nameError) || !draft.machineId || create.pending}
-        >
+        <Button type="submit" disabled={!name || Boolean(nameError) || create.pending}>
           新建 Bot
         </Button>
       </DialogFooter>
@@ -146,7 +138,7 @@ function NewBotForm({
 
 /**
  * 新建 Bot 的弹窗。头像在填名字时实时预览；建好后头像由 Bot 的 id 决定，可能和预览不同。
- * @param props.machineId 预先选中的机器（从机器页某一行点进来时）
+ * @param props.machineId 预先选中的机器（从机器页某一行点进来时）；不给时选主机
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.onCreate 创建。返回 Promise 时等它结束才关弹窗，被拒绝时显示它的原因
  */

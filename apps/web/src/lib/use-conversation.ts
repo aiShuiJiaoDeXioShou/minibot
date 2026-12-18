@@ -36,9 +36,9 @@ export function useConversation(chatId: string) {
       meId,
       bots: new Map(bots.data?.map((b) => [b.id, b])),
       members: new Map(members.data?.map((m) => [m.id, m])),
-      // 没有机器的 Bot 也按离线显示（D1）。
+      // 没有机器的 Bot 不算离线（D1）：它没睡，只是没地方干活，头像是空闲的神态。
       offline: new Set(
-        bots.data?.filter((b) => !b.machineId || !online.has(b.machineId)).map((b) => b.id),
+        bots.data?.filter((b) => b.machineId && !online.has(b.machineId)).map((b) => b.id),
       ),
     };
   }, [meId, bots.data, members.data, machines.data]);
@@ -47,6 +47,8 @@ export function useConversation(chatId: string) {
     () =>
       (bots.data ?? []).map((b) => {
         const machine = machines.data?.find((m) => m.id === b.machineId);
+        // 没有机器的写「没有机器」，不再加「离线」（`online` 只决定后面写不写「· 离线」和头像的神态）。
+        if (!b.machineId) return { name: b.name, botId: b.id, detail: "没有机器", online: true };
         return {
           name: b.name,
           botId: b.id,
