@@ -96,6 +96,7 @@ export function firstParagraph(parts: readonly Part[]): string {
  * 一次任务结束（或例行任务没能执行，只有一条提示）的通知。
  * @param input.botName 回复它的 Bot 的名称
  * @param input.routineName 例行任务触发的那次才有：例行任务的名称
+ * @param input.routineOwner 例行任务属于别的 Bot（它的指令 @ 了这个 Bot）时，那个 Bot 的名称
  * @param input.chatName 群聊的名称；在 Bot 自己的对话里时没有
  * @param input.reply 那条回复，`run` 已经结束；只有提示、没有任务时 `run` 没有
  * @returns 任务还没结束时返回 `undefined`
@@ -103,6 +104,7 @@ export function firstParagraph(parts: readonly Part[]): string {
 export function runNotice(input: {
   botName: string;
   routineName?: string;
+  routineOwner?: string;
   chatName?: string;
   reply: Message;
 }): NotifyContent | undefined {
@@ -112,7 +114,9 @@ export function runNotice(input: {
   let title =
     input.routineName === undefined
       ? input.botName
-      : zh`${input.botName}的例行任务「${input.routineName}」`;
+      : input.routineOwner === undefined
+        ? zh`${input.botName}的例行任务「${input.routineName}」`
+        : zh`${input.botName} · ${input.routineOwner}的例行任务「${input.routineName}」`;
   if (input.chatName !== undefined) title += `（${input.chatName}）`;
   const head = run
     ? `${STATUS_WORD[run.status as keyof typeof STATUS_WORD]} · ${formatDuration((run.endedAt ?? run.startedAt) - run.startedAt)}`

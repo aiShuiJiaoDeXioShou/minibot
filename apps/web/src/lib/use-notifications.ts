@@ -116,6 +116,10 @@ async function contentFor(
     return runNotice({
       botName: botName(reply.author.id),
       ...(trigger?.author.kind === "routine" && { routineName: trigger.author.name }),
+      ...(trigger?.author.kind === "routine" &&
+        trigger.author.botId !== reply.author.id && {
+          routineOwner: botName(trigger.author.botId),
+        }),
       ...(chatName(reply.chatId) !== undefined && { chatName: chatName(reply.chatId) }),
       reply,
     });

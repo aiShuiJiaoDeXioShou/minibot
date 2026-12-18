@@ -82,6 +82,12 @@ test("任务结束的通知：标题是 Bot 的名称，内容是状态、耗时
     }),
   });
   assert.equal(routine?.title, "file-server 的例行任务「每日巡检」");
+  // 别的 Bot 的例行任务 @ 了它：写明例行任务是谁的。
+  assert.equal(
+    runNotice({ botName: "主机", routineName: "巡检", routineOwner: "db-01", reply: reply() })
+      ?.title,
+    "主机 · db-01 的例行任务「巡检」",
+  );
   assert.equal(routine?.body, "失败 · 1 分 04 秒");
   assert.equal(
     runNotice({ botName: "主机", chatName: "值班", reply: reply() })?.title,
