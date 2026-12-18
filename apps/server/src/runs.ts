@@ -24,8 +24,24 @@
  *   接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
 import { randomUUID } from "node:crypto";
-import type { Author, Message, MessagePage, Part, Run, RunStatus } from "@minibot/protocol/api";
+import type { JobAttachment } from "@minibot/protocol";
+import type {
+  Author,
+  FileRef,
+  Message,
+  MessagePage,
+  Part,
+  Run,
+  RunStatus,
+} from "@minibot/protocol/api";
 import { and, desc, eq, inArray, isNull, notInArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  attach,
+  attachmentNote,
+  attachmentsOf,
+  grantAttachments,
+  jobAttachments,
+} from "./attachments.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { type Hub, type JobState, type PartChange, storable } from "./hub.ts";
@@ -104,6 +120,11 @@ export type DispatchInput = {
    * 只在指令里找，免得请求里碰巧写了 `@Bot名` 就唤醒别的 Bot。
    */
   mentionsIn?: string;
+  /**
+   * D7：成员这条消息带的附件，`POST /api/uploads` 得到的文件 id，按显示的顺序。调用方已经用 `checkAttachments` 校验过；
+   * 和消息存在同一个事务里，期间被别的消息抢先用掉或者被清掉时整条消息不存，抛出数据库的错（`23505` / `23503`）。
+   */
+  attachments?: readonly string[];
 };
 
 /**
@@ -224,7 +245,8 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
   }
 
   // 数据库里的一行消息（和它的任务）变成接口里的 `Message`；任务还在 `live` 里时，回复和状态用内存里的。
-  function present(row: MessageRow, run: RunRow | null): Message {
+  // `attached` 是这条消息的附件（D7），由调用方查好传进来。
+  function present(row: MessageRow, run: RunRow | null, attached?: FileRef[]): Message {
     const current = run ? live.get(run.id) : undefined;
     return {
       id: row.id,
@@ -233,6 +255,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       author: authorOf(row),
       createdAt: row.createdAt.getTime(),
       parts: current ? [...current.job.parts] : row.parts,
+      ...(attached && attached.length > 0 && { attachments: attached }),
       ...(run && {
         run: current
           ? liveRun(current)
@@ -388,6 +411,8 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     timezone: string;
     teamMemory: string;
     defaultModel: string | null;
+    /** 这条消息的附件，插话时交给 runner；开始任务时由 `jobContext` 另外查。 */
+    attachments: JobAttachment[];
   };
 
   // 这个对话里、这次的消息之前，这个 Bot 在 `sessionId` 这段上下文里还没读过的消息。`machineId` 是它现在所在的机器。
@@ -490,14 +515,22 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       return !steered;
     });
 
+    const fromMembers = rows.filter((row) => row.message.authorKind === "member");
     const names = await memberNames(
       rows.flatMap(({ message }) =>
         message.authorKind === "member"
           ? [message.authorId]
           : message.parts.flatMap((part) =>
-              part.kind === "machine-changed" ? [part.memberId] : [],
+              part.kind === "machine-changed" || part.kind === "secret-filled"
+                ? [part.memberId]
+                : [],
             ),
       ),
+    );
+    // 背景里的附件只写文件名，不下载（PRD C-12）。
+    const attached = await attachmentsOf(
+      db,
+      fromMembers.map((row) => row.message.id),
     );
     const said: Spoken[] = [];
     const here = { sessionId, machineId };
@@ -506,7 +539,9 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       const text =
         message.authorKind === "bot"
           ? replyText(shown.parts, shown.run?.status, (id) => names.get(id))
-          : plainText(shown.parts);
+          : [plainText(shown.parts), attachmentNote(attached.get(message.id) ?? [])]
+              .filter((piece) => piece.trim() !== "")
+              .join("\n");
       if (text.trim() === "") continue;
       const who = whoSaid(message, names, allBots, bot, run, here);
       said.push({ who, at: shown.createdAt, text });
@@ -556,6 +591,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     events.publish({ type: "message", message: present(message, run) });
 
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
+    grantAttachments(hub, id, context.attachments);
     hub.startJob(
       {
         machineId,
@@ -629,7 +665,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     const said: Spoken = {
       who: whoSaid(trigger, names, wake.allBots, bot),
       at: trigger.createdAt.getTime(),
-      text: wake.text,
+      text: wake.text || (wake.attachments.length > 0 ? "（只发了附件，没有文字）" : ""),
     };
     if (maySteer) {
       const busy = [...live.values()].find(
@@ -639,8 +675,11 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
           run.job.sessionId === sessionId &&
           !run.endedAt,
       );
-      if (busy && hub.steer(busy.id, steerText(said, wake.timezone)))
-        return { botId: bot.id, outcome: "steered" };
+      if (busy) {
+        grantAttachments(hub, busy.id, wake.attachments);
+        if (hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments))
+          return { botId: bot.id, outcome: "steered" };
+      }
     }
 
     const ref = bot.model ?? wake.defaultModel;
@@ -679,22 +718,30 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     if (!chat) return undefined;
     const { author } = input;
     const text = storable(input.text);
-    const [trigger] = await db
-      .insert(messages)
-      .values({
-        channelId: chat.id,
-        authorKind: author.kind,
-        authorId: author.kind === "routine" ? author.botId : author.id,
-        ...(author.kind === "routine" && {
-          routineId: author.id,
-          routineName: author.name,
-          routineVia: author.via,
-        }),
-        fireId: input.fireId,
-        parts: [{ kind: "text", text }],
-      })
-      .returning();
-    const message = present(trigger!, null);
+    const fileIds = input.attachments ?? [];
+    const trigger = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          channelId: chat.id,
+          authorKind: author.kind,
+          authorId: author.kind === "routine" ? author.botId : author.id,
+          ...(author.kind === "routine" && {
+            routineId: author.id,
+            routineName: author.name,
+            routineVia: author.via,
+          }),
+          fireId: input.fireId,
+          parts: [{ kind: "text", text }],
+        })
+        .returning();
+      await attach(tx, row!.id, fileIds);
+      return row!;
+    });
+    const attached = fileIds.length
+      ? ((await attachmentsOf(db, [trigger.id])).get(trigger.id) ?? [])
+      : [];
+    const message = present(trigger, null, attached);
     events.publish({ type: "message", message });
 
     const allBots: BotRow[] = await db
@@ -718,12 +765,13 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     const wake: Wake = {
       chat,
       allBots,
-      trigger: trigger!,
+      trigger,
       input,
       text,
       timezone: settings.defaultTimezone,
       teamMemory: settings.teamMemory,
       defaultModel: settings.defaultModel,
+      attachments: fileIds.length ? await jobAttachments(db, trigger.id) : [],
     };
     for (const botId of ids) {
       const bot = allBots.find((candidate) => candidate.id === botId);
@@ -779,11 +827,15 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
         .where(and(eq(messages.channelId, chatId), before ? position("<", before) : undefined))
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(limit + 1);
+      const shown = rows.slice(0, limit).toReversed();
+      const attached = await attachmentsOf(
+        db,
+        shown
+          .filter(({ message }) => message.authorKind === "member")
+          .map(({ message }) => message.id),
+      );
       return {
-        messages: rows
-          .slice(0, limit)
-          .toReversed()
-          .map(({ message, run }) => present(message, run)),
+        messages: shown.map(({ message, run }) => present(message, run, attached.get(message.id))),
         hasMore: rows.length > limit,
       };
     },

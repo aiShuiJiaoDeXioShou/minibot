@@ -32,6 +32,7 @@ import {
   type CallTool,
   type Hello,
   type Job,
+  type JobAttachment,
   type JobEvent,
   type JobMcpTool,
   type JobModel,
@@ -673,13 +674,19 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
 
     /**
      * 插话：把 `text` 作为用户消息交给执行中的任务。
+     * @param attachments 这条插话的消息里的附件（D7），runner 下载后在插话后面写明路径；没有时不带这个字段
      * @returns 是否发出去了；任务不存在、已结束或机器不在线时是 `false`，什么都不做
      */
-    steer(jobId: string, text: string): boolean {
+    steer(jobId: string, text: string, attachments: readonly JobAttachment[] = []): boolean {
       const job = jobs.get(jobId);
       const runner = job && runners.get(job.machineId);
       if (!runner) return false;
-      send(runner.ws, { type: "steer", jobId, text });
+      send(runner.ws, {
+        type: "steer",
+        jobId,
+        text,
+        ...(attachments.length > 0 && { attachments: [...attachments] }),
+      });
       return true;
     },
 
