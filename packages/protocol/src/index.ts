@@ -349,6 +349,8 @@ export const RESULT_IMAGES_MAX = 4;
 /** `result.images` 里每张图片（解码后）的上限，字节。 */
 export const RESULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
+const clean = (text: string) => text.replace(/[^A-Za-z0-9_-]/g, "_");
+
 /**
  * 连接（MCP）的一个工具交给模型时的名字：`mcp__<连接名>__<工具名>`。两段里字母、数字、`_`、`-` 以外的字符换成 `_`；
  * 整个名字超过 `MCP_TOOL_NAME_MAX` 时截短，末尾换成原名的 8 位哈希（`hash` 由调用方给，server 用 sha256 的前 8 位十六进制），
@@ -356,7 +358,6 @@ export const RESULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
  * @param hash 对 `连接名\n工具名` 求的哈希，只在需要截短时用到
  */
 export function mcpToolName(connection: string, tool: string, hash: string): string {
-  const clean = (text: string) => text.replace(/[^A-Za-z0-9_-]/g, "_");
   const full = `${MCP_TOOL_PREFIX}${clean(connection)}__${clean(tool)}`;
   if (full.length <= MCP_TOOL_NAME_MAX) return full;
   return `${full.slice(0, MCP_TOOL_NAME_MAX - 9)}_${hash.slice(0, 8)}`;
