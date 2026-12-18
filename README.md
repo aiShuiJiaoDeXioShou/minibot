@@ -12,7 +12,7 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 > - 所有成员权限相同：任何成员都能让任何 Bot 在它的机器上做任何事。
 > - webhook 链接本身就是凭证：拿到链接的人或系统都能唤醒对应的 Bot，没有签名校验，也不限流。
 > - 主机上的 Bot 和 server 是同一个系统用户，读得到 server 的模型凭证（`<数据目录>/pi/auth.json`）和 server 进程的环境变量。
-> - 本机命令类型的连接（MCP）在 **server 那台机器上**、以 server 的系统用户运行。任何 Bot 都能让 server 执行它加的命令，不论 Bot 自己在哪台机器上。
+> - 本机命令类型的连接（MCP）在 **server 那台机器上**、以 server 的系统用户运行。只有在主机上干活的 Bot 能加这类连接，而主机上的 Bot 本来就能在 server 那台机器上执行任何命令。
 > - 成员在凭证卡片上填的令牌、密码明文存在数据库的 `connection_secrets` 表里，不加密。
 > - server 只提供 HTTP。放到公网上而不加 HTTPS 时，登录密码、加入密钥、模型的 API key 都是明文传输。HTTPS 要用反向代理自己加，见[部署文档](docs/deploy.md#6-放到公网反向代理加-https)。
 >
@@ -39,7 +39,7 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 技能、连接和报告也都是在对话里说：
 
 - **装一条技能**：「把 https://github.com/… 这个仓库里的 pg-slow-query 装成技能，所有 Bot 都能用。」Bot 用 `git clone` 拉下来，用 `skill` 工具装成团队共享的技能。技能的格式和 Claude、Codex 用的 Agent Skills 相同（一个带 `SKILL.md` 的文件夹）。
-- **接一个连接**：「接上我们的 GitHub 的 MCP 服务，以后有告警就在 ops 仓库里开 issue。」Bot 用 `mcp` 工具加好连接，令牌写成 `${secret:GITHUB_TOKEN}`，回复里出现一张凭证卡片；任何成员在卡片上填好令牌，server 随即连上。令牌直接存到 server，不进对话、模型看不到、也不到任何一台机器上。
+- **接一个连接**：「接上我们的 GitHub 的 MCP 服务，以后有告警就在 ops 仓库里开 issue。」Bot 用 `mcp` 工具加好连接，令牌写成 `${secret:GITHUB_TOKEN}`，回复里出现一张凭证卡片；任何成员在卡片上填好令牌，server 随即连上。令牌直接存到 server，不进对话、模型看不到、也不到任何一台机器上。本机命令类型的连接（在 server 那台机器上运行一条命令）只有主机上的 Bot 能加，要在主机上的 Bot 的对话里说。
 - **交一份报告**：「把这周的巡检结果整理成一份报告给我。」Bot 把报告写成文件，用 `deliver` 交付，回复里只说结论，对话里出现一张可以预览和下载的文件卡片。
 
 ## 核心概念
@@ -81,7 +81,7 @@ DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot minibot server
 
 server 那台机器的环境变量里已经有模型的 key（如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`），或者事先用 `minibot auth login` 存过凭证时，会跳过接入这一步，只选默认模型。
 
-加其他机器：在网页的「设置」里查看加入密钥，然后在那台机器上运行 runner，见[部署文档的「加机器」](docs/deploy.md#4-加机器)。
+加其他机器：在网页的「设置」里查看加入密钥，然后在那台机器上运行 runner，见[部署文档的「加机器」](docs/deploy.md#4-加机器)。加入密钥只在机器第一次加入时用：加入后 server 发给这台机器一份它自己的机器凭证，存在那台机器的 `~/.minibot/machine.json`，以后用它连接，所以更换加入密钥不影响已经加入的机器。在网页上移除的机器要重新加入，先删掉这个文件，见[部署文档的「移除机器和重新加入」](docs/deploy.md#48-移除机器和重新加入)。
 
 ## 架构
 
