@@ -32,6 +32,7 @@ import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
 import { createTeamMemory } from "./team-memory.ts";
 import { createRuns } from "./runs.ts";
+import { createSkills } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
 
 const adminUrl = process.env.DATABASE_URL;
@@ -179,10 +180,11 @@ export async function testDeps(
     onLedger: persist.ledger,
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
-    calls: callHandlers(() => ({ routines, teamMemory })),
+    calls: callHandlers(() => ({ routines, skills, teamMemory })),
   });
   const models = over.models ?? (await testModels());
   const runs = createRuns({ db, hub, models, events });
+  const skills = createSkills({ db, events });
   const routines = createRoutines({
     db,
     runs,

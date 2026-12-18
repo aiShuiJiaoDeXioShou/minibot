@@ -30,6 +30,7 @@ import { createPersist } from "./persist.ts";
 import { createTeamMemory } from "./team-memory.ts";
 import { createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
+import { createSkills } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
 import { mountSockets } from "./sockets.ts";
 
@@ -69,9 +70,10 @@ const hub = createHub(joinKey.current, {
   onLedger: persist.ledger,
   onMemory: persist.memory,
   onLateMemory: persist.lateMemory,
-  calls: callHandlers(() => ({ routines, teamMemory })),
+  calls: callHandlers(() => ({ routines, skills, teamMemory })),
 });
 const runs = createRuns({ db, hub, models, events });
+const skills = createSkills({ db, events });
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;

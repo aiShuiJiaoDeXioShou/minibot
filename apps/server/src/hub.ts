@@ -41,7 +41,7 @@ import {
   type ServerMessage,
   parseRunnerMessage,
 } from "@minibot/protocol";
-import type { BuiltinTool, Part, ToolName } from "@minibot/protocol/api";
+import type { BuiltinTool, Owner, Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
 import type { StreamGrant } from "./llm.ts";
 
@@ -118,12 +118,21 @@ export type HubListener = {
 /**
  * 一次 `call` 的处理结果。`content` 是给模型看的内容；`images` 是一起交给模型的图片（MCP 工具的结果）。
  * `routine` 只有 `routine` 工具用：这次创建、修改或删除的那条例行任务，名称是操作之后的（删除的是删除前的），
- * 对话里那条工具调用才能写明是哪一条；查看列表时没有。
+ * 对话里那条工具调用才能写明是哪一条；查看列表时没有。`skill` 只有 `skill` 工具用：这次改动了哪条技能（D4），
+ * hub 在那次工具调用结束时把它填进工具调用的 `skill` 字段。
  */
 export type CallReply = {
   content: string;
   images?: ResultImage[];
   routine?: { id: string; name: string };
+  skill?: SkillChange;
+};
+
+/** `skill` 工具改动了哪条技能（D4），和工具调用里的 `skill` 字段一样。 */
+export type SkillChange = {
+  action: "install" | "update" | "move" | "remove";
+  name: string;
+  owner: Owner;
 };
 
 /** `routine` 处理函数的结果，和别的工具一样是 `CallReply`。 */
@@ -195,6 +204,25 @@ function routineRef(args: unknown): RoutineRef | undefined {
   return undefined;
 }
 
+// `skill` 工具调用的参数里认得出是哪条技能的部分（D4）：`install` 是文件夹的名字（规则要求它和技能同名），
+// `remove`、`move` 是技能的名称。参数是模型填的，按 runner 的写法（`apps/runner/src/skill.ts`）取，认不出的不记。
+type SkillRef = { action: "install" | "remove" | "move"; name: string };
+
+const folderName = (path: string) =>
+  path
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .pop() ?? "";
+
+function skillRef(args: unknown): SkillRef | undefined {
+  const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const path = trimmed(a.path);
+  const name = trimmed(a.name);
+  if (a.action === "install" && path) return { action: "install", name: folderName(path) };
+  if ((a.action === "remove" || a.action === "move") && name) return { action: a.action, name };
+  return undefined;
+}
+
 // 工具调用显示成什么（`Part` 里 `target` 的说明）：bash 是命令，read、write、edit、deliver 是路径，routine 是例行任务的名称
 // （没有名称的操作用 id），skill、mcp 是动作加名称，team_memory 是动作，连接工具是空的。参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
@@ -211,13 +239,15 @@ function toolTarget(tool: ToolName, args: unknown): string {
       ? pick("command")
       : tool === "routine"
         ? pick("name", "id")
-        : tool === "skill" || tool === "mcp"
-          ? joined("action", "name")
-          : tool === "team_memory"
-            ? pick("action")
-            : tool.startsWith("mcp__")
-              ? ""
-              : pick("path");
+        : tool === "skill" && a.action === "install" && typeof a.path === "string"
+          ? `install ${folderName(a.path)}`
+          : tool === "skill" || tool === "mcp"
+            ? joined("action", "name")
+            : tool === "team_memory"
+              ? pick("action")
+              : tool.startsWith("mcp__")
+                ? ""
+                : pick("path");
   return storable(target ?? "");
 }
 
@@ -244,6 +274,10 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
   // `call` 里的 `callId` 和工具调用的 id 不是一回事，只能这样经例行任务的 id 对上。任务结束时整个删掉。
   const routineRefs = new Map<string, Map<string, RoutineRef>>();
   const routineNames = new Map<string, Map<string, string>>();
+  // `skill` 工具调用认出的技能（工具调用 id → 技能），和 `skill` 调用成功后报上来、还没对上工具调用的改动（D4）。
+  // 和 `routine` 一样是先有 `result` 后有 `tool_end`：`install` 按文件夹名、`remove` 和 `move` 按名称对上。任务结束时整个删掉。
+  const skillRefs = new Map<string, Map<string, SkillRef>>();
+  const skillChanges = new Map<string, SkillChange[]>();
 
   // 调用每一处登记的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
   function notify(call: (listener: HubListener) => void) {
@@ -269,6 +303,20 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     const part: Part = { kind: "text", text: storable(last.text) };
     job.parts[index] = part;
     changed(job, { index, part });
+  }
+
+  // 取出和这次 `skill` 工具调用对得上的那条改动：`install` 对 `install` 或 `update`（覆盖），别的对同一个动作；名称要一样。
+  function takeSkillChange(jobId: string, ref: SkillRef | undefined): SkillChange | undefined {
+    const changes = skillChanges.get(jobId);
+    if (!ref || !changes) return undefined;
+    const index = changes.findIndex(
+      (c) =>
+        c.name === ref.name &&
+        (ref.action === "install"
+          ? c.action === "install" || c.action === "update"
+          : c.action === ref.action),
+    );
+    return index < 0 ? undefined : changes.splice(index, 1)[0];
   }
 
   function onEvent(job: JobState, event: JobEvent) {
@@ -297,6 +345,12 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         routineRefs.set(job.id, refs);
         refs.set(event.id, ref);
       }
+      const skill = event.name === "skill" ? skillRef(event.args) : undefined;
+      if (skill) {
+        const refs = skillRefs.get(job.id) ?? new Map<string, SkillRef>();
+        skillRefs.set(job.id, refs);
+        refs.set(event.id, skill);
+      }
       const part: Part = {
         kind: "tool",
         id: event.id,
@@ -315,6 +369,10 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
       // 创建时 id 是 server 生成的，参数里没有，名称就用参数里的（server 不改写名称，只检查）。
       const name =
         ref?.action === "create" ? ref.name : ref && routineNames.get(job.id)?.get(ref.id);
+      const skill = event.ok
+        ? takeSkillChange(job.id, skillRefs.get(job.id)?.get(event.id))
+        : undefined;
+      skillRefs.get(job.id)?.delete(event.id);
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
@@ -322,6 +380,7 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
         ...(event.output.length > OUTPUT_LIMIT &&
           TRUNCATION_MARK.test(event.output) && { truncated: true }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
+        ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
       };
       job.parts[index] = part;
       changed(job, { index, part });
@@ -336,6 +395,8 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     calls.delete(job.id);
     routineRefs.delete(job.id);
     routineNames.delete(job.id);
+    skillRefs.delete(job.id);
+    skillChanges.delete(job.id);
     closeText(job);
     job.parts.forEach((part, index) => {
       if (part.kind !== "tool" || part.state !== "running") return;
@@ -398,6 +459,11 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
               const names = routineNames.get(jobId) ?? new Map<string, string>();
               routineNames.set(jobId, names);
               names.set(reply.routine.id, reply.routine.name);
+            }
+            if (reply.skill && jobs.has(jobId)) {
+              const changes = skillChanges.get(jobId) ?? [];
+              skillChanges.set(jobId, changes);
+              changes.push(reply.skill);
             }
             return {
               ok: true,

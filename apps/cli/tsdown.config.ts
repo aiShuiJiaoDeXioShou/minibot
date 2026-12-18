@@ -17,6 +17,8 @@ export default defineConfig({
       "drizzle-orm",
       "postgres",
       "croner",
+      // 技能的 SKILL.md 开头的 YAML frontmatter（D4）。
+      "yaml",
       // runner 的内核：打包时去掉用不到的代码（包括各家模型厂商的 SDK）。
       "@earendil-works/pi-agent-core",
       "@earendil-works/pi-ai",

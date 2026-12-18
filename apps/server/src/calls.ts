@@ -7,10 +7,11 @@
  */
 import type { CallHandlers } from "./hub.ts";
 import type { Routines } from "./routines.ts";
+import type { Skills } from "./skills.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 处理函数用到的模块。各条功能接上时在这里加它们的模块（技能、连接、团队记忆）。 */
-export type CallDeps = { routines: Routines; teamMemory: TeamMemory };
+export type CallDeps = { routines: Routines; skills: Skills; teamMemory: TeamMemory };
 
 /**
  * 建 `call` 的处理函数表。
@@ -19,7 +20,7 @@ export type CallDeps = { routines: Routines; teamMemory: TeamMemory };
 export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     routine: (source, args) => deps().routines.handle(source, args),
-    // shortcut: D4 接上 `skill`（skills.ts）。
+    skill: (source, args) => deps().skills.handle(source, args),
     // shortcut: D5 接上 `mcp`、`mcp_tool`（connections.ts）。
     team_memory: (source, args) => deps().teamMemory.handle(source, args),
   };
