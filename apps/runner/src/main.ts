@@ -22,9 +22,10 @@ import {
 // 版本号取自本包的 package.json：Node 直接读它，tsdown 和 bun build 在构建时把它打进产物，三种运行方式得到同一个值。
 import pkg from "../package.json" with { type: "json" };
 import { createCalls } from "./calls.ts";
-import { isSafeId, listBots, loadMachineId, readMemory, saveBotName } from "./home.ts";
+import { isSafeId, listBots, loadMachineId, saveBotName } from "./home.ts";
 import { runnerArgs } from "./launch.ts";
 import { ensureLedger, readLedger } from "./ledger.ts";
+import { confirmMemory, prepareMemory, readMemory } from "./memory.ts";
 import { appendOplog } from "./oplog.ts";
 import { type FeatureContext, jobTools, prepare, promptSections } from "./features.ts";
 import { type AgentRun, startAgent } from "./pi.ts";
@@ -74,12 +75,18 @@ const machineId = await loadMachineId();
 await ensureLedger();
 
 type Running = {
+  botId: string;
   outbox: (EventMessage | Done)[];
   seq: number;
   run?: AgentRun;
   // 任务还在准备（读会话、台账）时收到的插话和停止，准备好后再处理。
   early: string[];
   aborted: boolean;
+  // 已经发出 `done`，只等 `ack`。
+  ended: boolean;
+  // 开始时记着的「已同步」的记忆，和 `done` 里报回的记忆：收到 `ack` 时交给 `confirmMemory`。
+  memorySynced?: string;
+  memoryReported?: string;
 };
 const jobs = new Map<string, Running>();
 // 进程收到了终止信号，正在退出。这时被停掉的任务不是成员点的「停止」，上报成失败并写明原因。
@@ -104,14 +111,18 @@ function emit(
   const job = jobs.get(jobId);
   if (!job) return;
   const full = { ...msg, jobId, seq: ++job.seq } as EventMessage | Done;
+  if (full.type === "done") job.ended = true;
   job.outbox.push(full);
   if (ready) send(full);
 }
 
 async function runJob(job: Job, state: Running) {
   const ledgerBefore = await readLedger();
-  // shortcut: D1 改成用 `job.botMemory` 写机器上的记忆文件（同一个 Bot 还有别的任务在执行时不覆盖），现在仍然读本地文件。
-  const memoryBefore = await readMemory(job.bot.id);
+  const busy = [...jobs].some(
+    ([id, other]) => id !== job.jobId && other.botId === job.bot.id && !other.ended,
+  );
+  const memoryAtStart = await prepareMemory(job.bot.id, job.botMemory, busy);
+  state.memorySynced = memoryAtStart.synced;
   await saveBotName(job.bot.id, job.bot.name);
   const session = await openSession(job.bot.id, job.sessionId);
   const ctx: FeatureContext = {
@@ -126,7 +137,7 @@ async function runJob(job: Job, state: Running) {
     bot: job.bot,
     memory: job.teamMemory,
     ledger: ledgerBefore,
-    botMemory: memoryBefore,
+    botMemory: memoryAtStart.text,
     bots: await listBots(),
     sections: promptSections(ctx),
   });
@@ -148,18 +159,27 @@ async function runJob(job: Job, state: Running) {
     ? { status: "failed" as const, error: "runner 被结束，任务中断" }
     : finished;
   const ledger = await readLedger();
+  // 和下发的主本比：开始时保留了本地没报回的修改时，即使这次没改也要报回。
   const memory = await readMemory(job.bot.id);
+  if (memory !== job.botMemory) state.memoryReported = memory;
   emit(job.jobId, {
     type: "done",
     ...result,
     ...(ledger !== ledgerBefore ? { ledger } : {}),
-    ...(memory !== memoryBefore ? { memory } : {}),
+    ...(memory !== job.botMemory ? { memory } : {}),
   });
 }
 
 function startJob(job: Job) {
   if (jobs.has(job.jobId)) return;
-  const state: Running = { outbox: [], seq: 0, early: [], aborted: false };
+  const state: Running = {
+    botId: job.bot.id,
+    outbox: [],
+    seq: 0,
+    early: [],
+    aborted: false,
+    ended: false,
+  };
   jobs.set(job.jobId, state);
   if (!isSafeId(job.bot.id) || !isSafeId(job.sessionId))
     return emit(job.jobId, {
@@ -195,8 +215,14 @@ async function onMessage(text: string) {
     const job = jobs.get(msg.jobId);
     if (job) job.aborted = true;
     job?.run?.abort();
-  } else if (msg.type === "ack") jobs.delete(msg.jobId);
-  else if (msg.type === "result") calls.settle(msg);
+  } else if (msg.type === "ack") {
+    const job = jobs.get(msg.jobId);
+    jobs.delete(msg.jobId);
+    if (job?.memoryReported !== undefined)
+      confirmMemory(job.botId, job.memorySynced, job.memoryReported).catch((error: Error) =>
+        console.error(`runner: 记下 Bot ${job.botId} 已同步的记忆失败：${error.message}`),
+      );
+  } else if (msg.type === "result") calls.settle(msg);
 }
 
 async function connect() {

@@ -100,6 +100,11 @@ export type HubListener = {
   onLedger?: (machineId: string, ledger: string) => void;
   /** runner 在 `done` 里带回 Bot 记忆时调用（这次任务改了它才会带）。 */
   onMemory?: (botId: string, memory: string) => void;
+  /**
+   * runner 为一个这里已经不认识的任务（server 重启过、被 `stopJobs` 停掉的）报 `done` 并带回 Bot 记忆时调用。
+   * 不知道是哪个 Bot，由调用方按任务 id 去库里查（D1：机器上改过的记忆不丢）。
+   */
+  onLateMemory?: (jobId: string, memory: string) => void;
   /** 执行中的任务的回复有变化时调用，`job.parts` 已经是变化之后的。任务结束之后不再调用。 */
   onPart?: (job: JobState, change: PartChange) => void;
   /**
@@ -419,7 +424,11 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     if (msg.type === "done") {
       // 不认识的任务（server 重启过、已经被停止）也要 ack，否则 runner 一直留着它的缓存。
       send(ws, { type: "ack", jobId: msg.jobId });
-      if (!job) return;
+      if (!job) {
+        const { memory } = msg;
+        if (memory !== undefined) notify((l) => l.onLateMemory?.(msg.jobId, memory));
+        return;
+      }
       job.seq = msg.seq;
       finish(job, msg.status, msg.error);
       const { ledger, memory } = msg;

@@ -9,19 +9,23 @@
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
  * - `running` 来自 hub，Bot 记忆由 `persist.ts` 在任务结束时写入，接口只读。
- * - `machineId` 可以没有（D1）：新建时不写就是「先不安排」。
- *   shortcut: D1 在 `PATCH` 里接上换机器和取消安排（`UpdateBotBody.machineId`），现在这个字段被忽略。
+ * - `machineId` 可以没有（D1）：新建时不写就是「先不安排」；`PATCH` 里写别的机器是换机器，写 `null` 是取消安排。
+ * - 换机器排在 `runs.ts` 的派发队列里执行（`runs.exclusive`）：判断「它有没有正在执行的任务」和改 `machine_id` 之间，
+ *   不会有消息按旧的机器开出任务；在这之后排到的消息按新的机器处理。有任务在执行时 409，请求里别的字段也不改。
+ *   换成功后在它自己的对话里替它发一条只有 `machine-changed` 一段的消息，不唤醒它。写的机器和现在的一样时不算换，不发这一行。
+ *   会话的接续在 `runs.ts` 里按「Bot + 会话 + 机器」判断，这里不用管。
  */
-import type { Bot, CreateBotBody, Ok, UpdateBotBody } from "@minibot/protocol/api";
+import type { Bot, CreateBotBody, Message, Ok, Part, UpdateBotBody } from "@minibot/protocol/api";
 import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "../db.ts";
 import type { Hub } from "../hub.ts";
 import type { Models } from "../llm.ts";
-import { bots, channels } from "../schema.ts";
+import { bots, channels, machines, messages } from "../schema.ts";
 import {
   type ApiDeps,
   type ApiEnv,
+  currentMember,
   HttpError,
   jsonBody,
   modelRef,
@@ -53,7 +57,15 @@ async function parseCreate(body: Record<string, unknown>, models: Models): Promi
 }
 
 async function parseUpdate(body: Record<string, unknown>, models: Models): Promise<UpdateBotBody> {
+  const { machineId } = body;
+  if (
+    machineId !== undefined &&
+    machineId !== null &&
+    (typeof machineId !== "string" || machineId === "")
+  )
+    throw new HttpError(400, "机器要写成机器的 id，取消安排时写 null");
   return {
+    ...(machineId !== undefined && { machineId }),
     ...(body.name !== undefined && { name: botName(body) }),
     ...(body.prompt !== undefined && { prompt: botPrompt(body) }),
     ...(body.model !== undefined && {
@@ -126,17 +138,64 @@ export function botsApi({ db, hub, models, events, runs }: ApiDeps) {
 
   api.patch("/bots/:id", async (c) => {
     const id = c.req.param("id");
+    const memberId = currentMember(c).id;
     const body = await parseUpdate(await jsonBody(c), models);
-    // 一个字段都没写时不更新（空的 `set` 是一条不合法的 SQL），直接返回现在的样子。
-    if (Object.keys(body).length > 0) {
-      const updated = await db
-        .update(bots)
-        .set(body)
-        .where(eq(bots.id, id))
-        .returning({ id: bots.id })
+    const result = await runs.exclusive(async () => {
+      const [current] = await db
+        .select({ machineId: bots.machineId, chatId: channels.id })
+        .from(bots)
+        .innerJoin(channels, eq(channels.botId, bots.id))
+        .where(eq(bots.id, id));
+      if (!current) throw new HttpError(404, "没有这个 Bot");
+      const { machineId, ...rest } = body;
+      const moving = machineId !== undefined && machineId !== current.machineId;
+      if (moving && hub.running().some((job) => job.botId === id))
+        throw new HttpError(409, "它正在执行任务，等它做完或者先停止，再换机器");
+      let machine: string | undefined;
+      if (moving && machineId !== null) {
+        const [row] = await db
+          .select({ name: machines.name })
+          .from(machines)
+          .where(eq(machines.id, machineId));
+        if (!row) throw new HttpError(404, "没有这台机器");
+        machine = row.name;
+      }
+      const set = moving ? { ...rest, machineId } : rest;
+      // 一个字段都没写时不更新（空的 `set` 是一条不合法的 SQL）。
+      if (Object.keys(set).length === 0) return { changed: false };
+      const note = await db
+        .transaction(async (tx) => {
+          const updated = await tx
+            .update(bots)
+            .set(set)
+            .where(eq(bots.id, id))
+            .returning({ id: bots.id });
+          if (updated.length === 0) throw new HttpError(404, "没有这个 Bot");
+          if (!moving) return undefined;
+          const part: Part = {
+            kind: "machine-changed",
+            memberId,
+            ...(machine !== undefined && { machine }),
+          };
+          const [row] = await tx
+            .insert(messages)
+            .values({ channelId: current.chatId, authorKind: "bot", authorId: id, parts: [part] })
+            .returning();
+          return row!;
+        })
         .catch((error: unknown) => rejected(error, body.name));
-      if (updated.length === 0) throw new HttpError(404, "没有这个 Bot");
-      events.publish({ type: "changed", resource: "bots" });
+      return { changed: true, note };
+    });
+    if (result.changed) events.publish({ type: "changed", resource: "bots" });
+    if (result.note) {
+      const message: Message = {
+        id: result.note.id,
+        chatId: result.note.channelId,
+        author: { kind: "bot", id },
+        createdAt: result.note.createdAt.getTime(),
+        parts: result.note.parts,
+      };
+      events.publish({ type: "message", message });
     }
     return c.json((await botById(id)) satisfies Bot);
   });

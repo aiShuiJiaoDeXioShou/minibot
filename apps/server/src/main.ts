@@ -68,6 +68,7 @@ const hub = createHub(joinKey.current, {
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
   onMemory: persist.memory,
+  onLateMemory: persist.lateMemory,
   calls: callHandlers(() => ({ routines, teamMemory })),
 });
 const runs = createRuns({ db, hub, models, events });

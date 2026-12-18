@@ -144,7 +144,7 @@ async function until(check: () => boolean, ms = 10_000) {
   }
 }
 
-function start(botId: string, prompt: string, sessionId = "t1") {
+function start(botId: string, prompt: string, sessionId = "t1", botMemory = "") {
   const machineId = hub.machines()[0].machineId;
   const bot = { id: botId, name: botId, prompt: "" };
   return hub.startJob({
@@ -153,7 +153,7 @@ function start(botId: string, prompt: string, sessionId = "t1") {
     bot,
     model,
     teamMemory: "",
-    botMemory: "",
+    botMemory,
     skills: [],
     mcpTools: [],
     attachments: [],
@@ -212,9 +212,18 @@ test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里�
   assert.equal(state(id)?.status, "succeeded", state(id)?.error);
   assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
 
-  const next = start("bot-m", "[M2] 还记得吗", "t9");
+  // 下一个任务带着 server 存下的主本，没改就不再报回。
+  const next = start("bot-m", "[M2] 还记得吗", "t9", "老板喜欢简短的回复");
   await until(finished(next));
   assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
+  assert.equal(memories.length, 1);
+
+  // 主本在 server（D1）：这台机器上从没写过记忆的 Bot（刚换过来），下发的记忆写成本地文件，系统提示词里带着它。
+  const moved = start("bot-n", "[M2] 还记得吗", "t10", "老板喜欢简短的回复");
+  await until(finished(moved));
+  assert.deepEqual(lastText(moved), { kind: "text", text: "记得" });
+  const written = join(home, "bots", "bot-n", "memory.md");
+  assert.equal(readFileSync(written, "utf8"), "老板喜欢简短的回复");
   assert.equal(memories.length, 1);
 });
 

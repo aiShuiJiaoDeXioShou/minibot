@@ -140,14 +140,26 @@ export function unusableModelNotice(reason: string): string {
 
 /**
  * 一条 Bot 的回复在别的 Bot 的背景里写成什么：只取文字和 server 替它说的话，不带工具调用和它们的输出（PRD C-6）。
+ * 换机器的事件行（D1）写成一句说明，让 Bot 知道自己换了地方。
  * 没有文字时按任务状态写一句说明；已经完成却没有文字的返回空字符串，调用方不把它放进背景。
  * @param status 这条回复对应的任务的状态；没有任务（机器离线时的提示）时不传
+ * @param memberName 按 id 查成员的名称，写换机器的是谁；查不到时写「一位成员」
  */
-export function replyText(parts: readonly Part[], status?: RunStatus): string {
+export function replyText(
+  parts: readonly Part[],
+  status?: RunStatus,
+  memberName?: (id: string) => string | undefined,
+): string {
   const text = parts
-    .map((part) =>
-      part.kind === "text" ? part.text : part.kind === "notice" ? `（${part.text}）` : "",
-    )
+    .map((part) => {
+      if (part.kind === "text") return part.text;
+      if (part.kind === "notice") return `（${part.text}）`;
+      if (part.kind === "machine-changed") {
+        const who = memberName?.(part.memberId);
+        return `（${machineChangeText(who ? `成员 ${who}` : "一位成员", part.machine)}）`;
+      }
+      return "";
+    })
     .filter((piece) => piece.trim() !== "")
     .join("\n\n");
   if (status === "running" || status === "lost")
@@ -156,6 +168,17 @@ export function replyText(parts: readonly Part[], status?: RunStatus): string {
   if (status === "failed") return "（任务失败，没有回复）";
   if (status === "cancelled") return "（任务被停止，没有回复）";
   return "";
+}
+
+/**
+ * 换机器的事件行写给模型看的那句话（D1）。
+ * @param who 换的人，如「成员 小王」
+ * @param machine 换到的机器的名称；没有就是取消了它的机器
+ */
+function machineChangeText(who: string, machine: string | undefined): string {
+  return machine
+    ? `${who}把你换到了机器 ${machine} 上。原来那台机器上的会话和工作日志留在原处，你在这台机器上从一段新的上下文开始`
+    : `${who}取消了你的机器，你现在没有机器，被唤醒时不能执行任务`;
 }
 
 function clip(text: string): string {

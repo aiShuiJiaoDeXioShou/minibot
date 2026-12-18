@@ -1,8 +1,8 @@
 /**
  * 把 runner 报上来的事写进数据库，并通知网页：机器连上和断开（`machines` 表）、任务结束时带回的台账副本和 Bot 记忆（主本在 server，D1）。
- * 返回的四个函数直接填进 `createHub` 的 `HubOptions`；任务（`runs`）和消息的落库不在这里。
+ * 返回的回调直接填进 `createHub` 的 `HubOptions`；任务（`runs`）和消息的落库不在这里。
  *
- * 四个函数都立即返回，真正的写库排进一条队列，按 runner 消息到达的先后一条一条执行：这样「连上」一定先于它之后的「断开」写完，
+ * 回调都立即返回，真正的写库排进一条队列，按 runner 消息到达的先后一条一条执行：这样「连上」一定先于它之后的「断开」写完，
  * hub 处理 runner 的消息也不用等数据库。某一条失败时只打印，不影响后面的，也不会让进程退出。
  *
  * 主机换了机器 id 的处理（主机的数据目录被清掉、换了运行 server 的系统用户或 `MINIBOT_HOME` 之后，主机 runner 会生成一个新 id）：
@@ -15,13 +15,13 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { ensureHostBot } from "./host-bot.ts";
-import { bots, machines } from "./schema.ts";
+import { bots, machines, runs } from "./schema.ts";
 
 /** runner 上报内容的落库，见 `createPersist`。 */
 export type Persist = ReturnType<typeof createPersist>;
 
 /**
- * 创建落库的四个回调。
+ * 创建落库的回调。
  * @param events 写完之后往网页发 `machine` 和 `changed` 事件
  */
 export function createPersist(db: Db, events: Events) {
@@ -128,6 +128,22 @@ export function createPersist(db: Db, events: Events) {
           .update(bots)
           .set({ memory, memoryUpdatedAt: at })
           .where(eq(bots.id, botId))
+          .returning({ id: bots.id });
+        if (rows.length > 0) events.publish({ type: "changed", resource: "bots" });
+      });
+    },
+
+    /**
+     * 填给 `HubOptions.onLateMemory`：按任务 id 找到它的 Bot，保存带回的记忆，同 `memory`。
+     * 任务或 Bot 已经被删除时什么都不做。
+     */
+    lateMemory(jobId: string, memory: string): void {
+      const at = new Date();
+      enqueue(`保存任务 ${jobId} 带回的 Bot 记忆`, async () => {
+        const rows = await db
+          .update(bots)
+          .set({ memory, memoryUpdatedAt: at })
+          .where(eq(bots.id, db.select({ id: runs.botId }).from(runs).where(eq(runs.id, jobId))))
           .returning({ id: bots.id });
         if (rows.length > 0) events.publish({ type: "changed", resource: "bots" });
       });

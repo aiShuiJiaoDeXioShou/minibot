@@ -19,10 +19,13 @@
  * - 失联（PRD 6.5）不落库：任务在库里和 hub 里都还是 `running`，只是给网页的状态按机器是否在线换成 `lost`；
  *   机器断开、连上时各发一次 `run` 事件。
  * - 任务失败时在回复最后加一段 `notice` 写明原因：接口里的 `Run` 没有错误信息这个字段，原因只有放在回复里网页才看得到。
+ * - 「一段上下文」是「Bot + 会话 id + 机器」（D1）：会话文件存在机器上，Bot 换了机器，新机器上没有它。所以找它上一次发言时
+ *   只认在它现在这台机器上执行的任务；在别的机器上的回复（同一个会话 id）当作背景带上，这样换回原来的机器时，
+ *   接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
 import { randomUUID } from "node:crypto";
 import type { Author, Message, MessagePage, Part, Run, RunStatus } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { type Hub, type JobState, type PartChange, storable } from "./hub.ts";
@@ -151,6 +154,13 @@ function authorOf(row: MessageRow): Author {
 const plainText = (parts: readonly Part[]) =>
   parts.map((part) => (part.kind === "text" ? part.text : "")).join("");
 
+// 消息的第一段是哪一种，在 SQL 里判断。
+const kindIs = (kind: string): SQL => sql`${messages.parts}->0->>'kind' = ${kind}`;
+
+// 换机器的事件行：server 替 Bot 发的、没有任务的消息里唯一的一段（D1）。
+const isMachineChange = (parts: readonly Part[]) =>
+  parts.length === 1 && parts[0]!.kind === "machine-changed";
+
 // 「这条消息排在 id 为 `id` 的那条之前（之后）」。在 SQL 里比较，不把时间取到 JS 里：
 // 数据库的时间精确到微秒，`Date` 只到毫秒，取出来再比会把同一毫秒里的消息排错。
 const position = (op: "<" | ">", id: string): SQL =>
@@ -159,11 +169,23 @@ const position = (op: "<" | ">", id: string): SQL =>
 // 要入库的回复：末尾那段还没写完的文字不算。
 const settledParts = (job: JobState) => (job.partial ? job.parts.slice(0, -1) : [...job.parts]);
 
-// 给模型看的称呼。`reader` 是读这段提示词的 Bot。
-function whoSaid(row: MessageRow, names: Map<string, string>, allBots: BotRow[], reader: BotRow) {
+// 给模型看的称呼。`reader` 是读这段提示词的 Bot；`run` 是这条回复的任务，`machineId` 是 reader 现在所在的机器。
+function whoSaid(
+  row: MessageRow,
+  names: Map<string, string>,
+  allBots: BotRow[],
+  reader: BotRow,
+  run?: { sessionId: string; machineId: string | null } | null,
+  here?: { sessionId: string; machineId: string },
+) {
   if (row.authorKind === "member") return `成员 ${names.get(row.authorId) ?? "（已删除的成员）"}`;
   if (row.authorKind === "routine") return `例行任务「${row.routineName ?? ""}」`;
-  if (row.authorId === reader.id) return "你自己（在另一段上下文里的回复，比如例行任务触发的那次）";
+  if (row.authorId === reader.id) {
+    if (!run) return "server 的记录";
+    if (here && run.sessionId === here.sessionId && run.machineId !== here.machineId)
+      return "你自己（在另一台机器上的回复）";
+    return "你自己（在另一段上下文里的回复，比如例行任务触发的那次）";
+  }
   return `Bot ${allBots.find((bot) => bot.id === row.authorId)?.name ?? "（已删除的 Bot）"}`;
 }
 
@@ -186,6 +208,11 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
   };
   // 派发的队列：一次只处理一条消息。
   let turn: Promise<unknown> = Promise.resolve();
+  function exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = turn.then(work);
+    turn = result.catch(() => {});
+    return result;
+  }
 
   function liveRun(run: Live): Run {
     return {
@@ -363,30 +390,62 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     defaultModel: string | null;
   };
 
-  // 这个对话里、这次的消息之前，这个 Bot 在 `sessionId` 这段上下文里还没读过的消息。
-  async function background(wake: Wake, bot: BotRow, sessionId: string) {
+  // 这个对话里、这次的消息之前，这个 Bot 在 `sessionId` 这段上下文里还没读过的消息。`machineId` 是它现在所在的机器。
+  async function background(wake: Wake, bot: BotRow, sessionId: string, machineId: string) {
     const { chat, trigger, allBots } = wake;
     const inChat = eq(messages.channelId, chat.id);
     const newestFirst = [desc(messages.createdAt), desc(messages.id)];
-    // 它在这段上下文里的上一条回复：那之前的消息，上一次任务的提示词里已经带过了。
-    // 对话本身那段上下文里，替它发的提示（机器离线、没有模型）也算：提示里写了「未执行」，那之前的消息成员要重新发。
-    // 例行任务每次用新的会话，不受这些提示影响。
-    const [last] = await db
+    const byBot = and(inChat, eq(messages.authorKind, "bot"), eq(messages.authorId, bot.id));
+    // 它在这段上下文里的上一条回复：只认在现在这台机器上执行的任务，会话文件在那台机器上（见本文件开头）。
+    // 那之前的消息，上一次任务的提示词里已经带过了。
+    const [lastHere] = await db
       .select({ id: messages.id, endedAt: runs.endedAt })
       .from(messages)
-      .leftJoin(runs, eq(runs.id, messages.runId))
-      .where(
-        and(
-          inChat,
-          eq(messages.authorKind, "bot"),
-          eq(messages.authorId, bot.id),
-          sessionId === chat.id
-            ? sql`(${messages.runId} is null or ${runs.sessionId} = ${sessionId})`
-            : eq(runs.sessionId, sessionId),
-        ),
-      )
+      .innerJoin(runs, eq(runs.id, messages.runId))
+      .where(and(byBot, eq(runs.sessionId, sessionId), eq(runs.machineId, machineId)))
       .orderBy(...newestFirst)
       .limit(1);
+    // 对话本身那段上下文里，替它发的提示（机器离线、没有模型）也算：提示里写了「未执行」，那之前的消息成员要重新发。
+    // 有上一条回复时只看那之后的提示。在这台机器上还没有过任务、而它换过机器（在别的机器上有过这段上下文的任务，或者有换机器的事件行）时
+    // 不看提示：这台机器上没有会话文件，要按一段新的上下文带上最近的消息。例行任务每次用新的会话，不受这些提示影响。
+    const moved =
+      !lastHere &&
+      (
+        await db
+          .select({ id: messages.id })
+          .from(messages)
+          .leftJoin(runs, eq(runs.id, messages.runId))
+          .where(
+            and(
+              byBot,
+              or(
+                and(isNull(messages.runId), kindIs("machine-changed")),
+                and(
+                  eq(runs.sessionId, sessionId),
+                  sql`${runs.machineId} is distinct from ${machineId}`,
+                ),
+              ),
+            ),
+          )
+          .limit(1)
+      ).length > 0;
+    const [notice] =
+      sessionId === chat.id && !moved
+        ? await db
+            .select({ id: messages.id })
+            .from(messages)
+            .where(
+              and(
+                byBot,
+                isNull(messages.runId),
+                kindIs("notice"),
+                lastHere && position(">", lastHere.id),
+              ),
+            )
+            .orderBy(...newestFirst)
+            .limit(1)
+        : [];
+    const last = notice ? { id: notice.id, endedAt: null } : lastHere;
     const fresh = await db
       .select({ message: messages, run: runs })
       .from(messages)
@@ -413,8 +472,11 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
 
     const rows = [...late.toReversed(), ...fresh.toReversed()].filter(({ message, run }) => {
       if (message.authorKind === "bot") {
-        // 它自己的话：没有任务的是离线之类的提示，同一段上下文里的它本来就记得；只留别的上下文里的（如例行任务的结果）。
-        return message.authorId !== bot.id || (run !== null && run.sessionId !== sessionId);
+        if (message.authorId !== bot.id) return true;
+        // 它自己的话：没有任务的是离线之类的提示，不带，换机器的事件行除外；同一段上下文里的它本来就记得；
+        // 只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
+        if (run === null) return isMachineChange(message.parts);
+        return run.sessionId !== sessionId || run.machineId !== machineId;
       }
       // 它上一次任务执行期间发给它的消息已经作为插话交给它了，不再重复。
       const steered =
@@ -425,17 +487,25 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     });
 
     const names = await memberNames(
-      rows.filter((row) => row.message.authorKind === "member").map((row) => row.message.authorId),
+      rows.flatMap(({ message }) =>
+        message.authorKind === "member"
+          ? [message.authorId]
+          : message.parts.flatMap((part) =>
+              part.kind === "machine-changed" ? [part.memberId] : [],
+            ),
+      ),
     );
     const said: Spoken[] = [];
+    const here = { sessionId, machineId };
     for (const { message, run } of rows) {
       const shown = present(message, run);
       const text =
         message.authorKind === "bot"
-          ? replyText(shown.parts, shown.run?.status)
+          ? replyText(shown.parts, shown.run?.status, (id) => names.get(id))
           : plainText(shown.parts);
       if (text.trim() === "") continue;
-      said.push({ who: whoSaid(message, names, allBots, bot), at: shown.createdAt, text });
+      const who = whoSaid(message, names, allBots, bot, run, here);
+      said.push({ who, at: shown.createdAt, text });
     }
     return { said, first: !last };
   }
@@ -580,7 +650,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
       return { botId: bot.id, outcome: "no-model", messageId: message.id };
     }
 
-    const before = await background(wake, bot, sessionId);
+    const before = await background(wake, bot, sessionId, machineId);
     const owner = wake.allBots.find((other) => other.id === chat.botId);
     const prompt = buildPrompt({
       where:
@@ -680,10 +750,15 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
      * @throws 存这条消息时数据库出错会抛出；消息存下之后唤醒某个 Bot 出的错不抛出，记在那个 Bot 的结果里（`failed`）
      */
     dispatch(input: DispatchInput): Promise<Dispatched | undefined> {
-      const result = turn.then(() => dispatchNow(input));
-      turn = result.catch(() => {});
-      return result;
+      return exclusive(() => dispatchNow(input));
     },
+
+    /**
+     * 排进派发的队列执行 `work`：它和 `dispatch` 一条一条来，不会和唤醒 Bot 交错。换机器用它（D1）：
+     * 判断「它有没有正在执行的任务」和改 `machine_id` 之间，不会有消息按旧的机器开出任务。
+     * @throws `work` 抛的错原样抛出，不影响队列里后面的
+     */
+    exclusive,
 
     /**
      * 取一个对话里的一页消息，从早到晚排；同一时刻的几条按 id 排，每次取到的顺序相同。执行中的回复带着到当时为止的内容。

@@ -46,13 +46,8 @@ export const skillDir = (botId: string, name: string) => join(botDir(botId), "sk
 /** 一条消息的附件下载到机器上的目录（D7）：`attachments/<messageId>/`。调用方先用 `isSafeId` 检查过 id。 */
 export const attachmentDir = (messageId: string) => join(dataDir, "attachments", messageId);
 
-/** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护。 */
+/** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护；和 server 上主本的同步在 `memory.ts`。 */
 export const memoryPath = (botId: string) => join(botDir(botId), "memory.md");
-
-/** 读 Bot 记忆全文。文件不存在时返回空字符串。 */
-export function readMemory(botId: string): Promise<string> {
-  return readFile(memoryPath(botId), "utf8").catch(() => "");
-}
 
 /** 记下 Bot 的名称，供本机其他 Bot 从目录名对应到名称。 */
 export async function saveBotName(botId: string, name: string) {
