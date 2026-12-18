@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | 0.2（0.1.0 之后的下一版；文件名沿用 v1） |
-| 状态 | 0.2 的需求已定，待实现 |
+| 状态 | 0.2 的七条功能（D1 ～ D7）已实现，整体联调中 |
 | 日期 | 2026-12-18 |
 | 架构图 | [04-v1-mvp-arch.html](../architecture/04-v1-mvp-arch.html) |
 
@@ -53,6 +53,7 @@
 | 2026-12-15 | 联调后的界面细节：Bot 改例行任务后对话里写明已创建、已修改或已删除哪一条（工具调用的 `Part` 加可选字段 `routine`）；定时的例行任务卡片显示时钟图标；退出 provider 前先确认并写明后果；名称拼进中文句子时的空格规则；Markdown 列表的续行和一层嵌套；默认时区改成可以筛选的选择框。补做了三项验证，都通过：工具输出超过 4 KB 的截断、改默认时区后例行任务跟着变、停止按钮 |
 | 2026-12-15 | 发布 0.1.0：npm 包名从 `@linghe/minibot` 改为 `@linghe28322/minibot`（npm 上 `linghe` 这个名字已经被别人占用）；runner 的可执行文件放在 GitHub 的发布页上（第 9 节问题 4 就此定下），网页上加机器的命令改成从那里下载；例行任务卡片用上链接和暂停两个图标。npm 包 `@linghe28322/minibot@0.1.0` 已发布（npm 要求账号开启两步验证才能发布）；从 npm 安装后起 server 验证过 |
 | 2026-12-18 | 0.2 的产品决定。开头加了五条产品原则，以后的取舍以它们为依据。借鉴 Grok Bot 的做法：Bot 先是团队的成员，机器是它干活的地方，可以换机器，也可以暂时没有机器（N-3、N-6、N-10），Bot 记忆的主本从机器搬到 server（K-3）；Bot 用 `deliver` 把文件交给团队，叫「成果」（4.10 节）；成员在对话里附文件（C-9、C-12）；未读标记和浏览器通知（C-13、C-14）；技能按 Agent Skills 的公开约定，分团队共享的和某个 Bot 自己的（4.11 节）；连接（MCP），凭证在对话里的凭证卡片上填，不经过对话和模型（4.12 节）；团队记忆改由 Bot 用 `team_memory` 维护（K-1、K-2）；侧栏的「团队记忆」换成只读的「看板」（P-5）；Bot 页从三个标签变成四个。保留 minibot 自己的：操作的是真实机器，机器页、台账、操作日志都在；模型和连接的凭证只在 server 上；每个 Bot 一条全团队共用的对话；不做权限管理。「重开 Bot 的对话」（原 C-11）、「在 Web 上编辑 Bot 记忆」（原 K-4）、「私有群聊」（原 C-9 后半）、「把 Bot 复制到其他机器」（原 N-7）改为明确不做，移到第 5 节；原来 P1 的「附件上传」（C-9 前半）和「团队共享技能」（N-8 的一部分）提到 P0 并重写。第 9 节问题 2、3 就此定下。不保持和 0.1.0 的兼容：数据库不迁移旧数据，接口、协议、消息格式里不合适的直接改 |
+| 2026-12-18 | 0.2 的七条功能（D1 ～ D7）实现完成（6.1 节「目前建好的」）。和原计划不同的地方：附件在机器上的目录改成 `~/.minibot/attachments/<消息 id>/`，同一条消息 @ 了这台机器上的几个 Bot 时共用一份（C-12）；「一段上下文」是 Bot + 对话 + 机器，换回原来的机器时接着那里的会话（6.2 节）；Bot 记忆在机器上多一个 `.memory-synced.md`，用来判断本地有没有还没报回的修改（6.2 节）；超过 1 MB 的文本不能预览，只能下载（F-3）；没人引用的文件每小时清一次，删掉成果或 Bot 后文件内容最多在磁盘上多留一小时（F-1）；远程的连接每 30 秒 `ping` 一次（X-7）；任务中途新加或改了连接，这次任务的下一轮请求就能用上（X-6）；群聊里的通知标题带群聊名，多条时 30 秒内最多单独弹 3 条，点凭证卡片的通知只打开对话、不滚到卡片（C-14）；执行中换机器时接口的报错写明可以先停止（N-6）。MCP 客户端自己实现（`mcp-client.ts`），没有用官方 SDK；server 新增依赖 `yaml`（解析 `SKILL.md` 的 frontmatter）。技能、技能文件、连接按名称排序时用字节顺序，不随数据库的区域设置变。去掉 6.1 节给并行实现用的分工表 |
 
 ## 产品原则
 
@@ -169,9 +170,9 @@
 | C-8 | 任务状态：执行中 / 完成 / 失败 / 已停止。任务失败时，原因作为一段系统提示接在回复的最后 | P0 |
 | C-9 | **附件**：成员发消息时可以附上文件：点输入框里的附件按钮选择、把文件拖进对话区、在输入框里粘贴图片。一条消息最多 10 个附件，单个最多 20 MB；超出的不附上，在输入框下面写明是哪个文件、为什么。选好的文件立即上传到 server，发送时随消息一起提交；还有文件没传完时不能发送。有附件时文字可以为空。附件和成果用同一套文件存储（F-1），在消息里显示成和成果同一种文件卡片（F-3）。附件随消息保留，所在的对话或 Bot 被删时一起删；上传了但一直没发出去的文件 24 小时后删掉 | P0 |
 | C-10 | 群聊负责人：给群聊指定一个 Bot，没有 @ 任何 Bot 的消息由它回答或转给合适的 Bot（DS Bot 的群管理员、OpenBot 的频道负责人） | P1 |
-| C-12 | **附件交给 Bot**：任务下发时带上触发它的那条消息里的附件清单（文件 id、文件名、大小、类型）。runner 经 HTTP 下载（任务令牌鉴权，和 `/api/stream` 同一套）到 Bot 所在机器上的固定目录 `~/.minibot/bots/<botId>/attachments/<消息 id>/<文件名>`，在交给模型的那条消息里逐个写明机器上的路径。图片（PNG、JPEG、GIF、WebP）在所选模型支持图片输入时同时作为图片内容交给模型；不支持时只给路径。某个附件下载失败时写明是哪个、为什么，任务照常进行。群聊里带附件的消息 @ 了哪些 Bot，就交给哪些 Bot；插话带来的附件同样下载。作为背景带上的旧消息（C-6）里的附件只写文件名，不重新下载 | P0 |
+| C-12 | **附件交给 Bot**：任务下发时带上触发它的那条消息里的附件清单（文件 id、文件名、大小、类型）。runner 经 HTTP 下载（任务令牌鉴权，和 `/api/stream` 同一套）到 Bot 所在机器上的固定目录 `~/.minibot/attachments/<消息 id>/<文件名>`（同一条消息 @ 了这台机器上的几个 Bot 时共用一份；同一条消息里文件名重复的，后面的在扩展名前加「 (2)」「 (3)」），在交给模型的那条消息里逐个写明机器上的路径。图片（PNG、JPEG、GIF、WebP）单张不超过 5 MB、并且所选模型支持图片输入时，同时作为图片内容交给模型；否则只给路径。机器上的附件不随任务结束删除，runner 每次准备附件时顺带清理（最多一小时一次）：7 天没动过的消息目录删掉，总量超过 1 GB 时从最旧的删起。某个附件下载失败时写明是哪个、为什么，任务照常进行。群聊里带附件的消息 @ 了哪些 Bot，就交给哪些 Bot；插话带来的附件同样下载。作为背景带上的旧消息（C-6）里的附件只写文件名，不重新下载 | P0 |
 | C-13 | **未读**：按成员记录每个对话读到了哪里。有这个成员没看过的新消息（别的成员发的、Bot 的回复、例行任务的消息、填写凭证后的提示）时，侧栏里那个 Bot 或群聊显示未读标记；自己发的不算。打开这个对话、页面在前台、并且消息区滚动在底部时，算读到了最新一条。读到哪里存在 server 上，经 `/ws` 推给这个成员的所有网页：同一个成员在别的浏览器里读过，这边的标记随即消掉。Bot 的回复在执行结束、落库时才算一条新消息，流式输出的过程中不算 | P0 |
-| C-14 | **浏览器通知**：网页不在前台时，两种事弹一条系统通知：一次任务结束（完成、失败、已停止，不论在哪个对话、怎么触发的；例行任务的写明是例行任务）；出现一张等人填的凭证卡片（X-5）。默认关闭，每个成员在设置页里为当前这个浏览器打开（要浏览器授权），开关只存在这个浏览器里。点通知回到网页并打开那个对话，凭证卡片的直接滚到卡片。同一个浏览器开着几个标签页时只弹一次 | P0 |
+| C-14 | **浏览器通知**：网页不在前台时，两种事弹一条系统通知：一次任务结束（完成、失败、已停止，不论在哪个对话、怎么触发的；例行任务的写明是例行任务）；出现一张等人填的凭证卡片（X-5）。默认关闭，每个成员在设置页里为当前这个浏览器打开（要浏览器授权），开关只存在这个浏览器里。浏览器只在 HTTPS 或 localhost 打开的网页上允许通知，用 HTTP 经别的地址打开时开关是禁用的。群聊里的通知标题后面带「（群聊名）」。点通知回到网页并打开那个对话（凭证卡片的通知也只打开对话，不滚到卡片）。同一个浏览器开着几个标签页时只弹一次；一下子来很多时，每 30 秒最多单独弹 3 条，之后的合成一条「还有 N 条新的结果」。有未读的对话时，标签页的标题前面写条数，如「(2) minibot」 | P0 |
 
 ### 4.4 机器与 Bot
 
@@ -182,7 +183,7 @@
 | N-3 | **新建 Bot**：入口在侧栏「Bot」标题旁的「+」；机器页每台机器的「在这台机器上新建 Bot」打开同一个弹窗，只是预先选好这台机器。弹窗里依次填：名称（全团队唯一）、职责说明（可以先空着）、模型（不选就用默认模型）、在哪台机器上干活（默认主机，也可以选「先不安排」）。新建时自动生成它自己的对话；这个对话还没有消息时，对话区显示一句提示：「告诉它负责什么、要注意什么，它会自己记住。」任何 Bot 都可以编辑、删除，包括主机 Bot。名称 1～40 个字符，不区分大小写全团队唯一，不能有 `@` 和换行；职责说明最多 20000 个字符。删除 Bot 时，它的对话、例行任务、成果、它自己的技能和连接（连同这些连接的凭证）一起删除；机器上的操作日志和工作日志不动 | P0 |
 | N-4 | 每个 Bot 可以单独选用模型（从 server 上可用的模型里选）；不选就用默认模型 | P0 |
 | N-5 | 工具 `bash`、`read`、`write`、`edit` 全部开启，以 runner 的系统用户身份直接操作 Bot 所在的机器。另有由 server 执行的 `routine`（4.6 节）、`skill`（4.11 节）、`mcp`（4.12 节）、`team_memory`（K-2），把文件交给团队的 `deliver`（F-2），以及这个 Bot 能用的连接提供的工具（X-6）。runner 不带完整的 pi，技能和 MCP 都自己实现，不用 pi 现成的加载 | P0 |
-| N-6 | **换机器**：在 Bot 的「设置」里改它所在的机器，可以选任何一台机器（离线的也可以）或「先不安排」。它有任务正在执行时不能换，写明「它正在执行任务，等它做完再换。」换过去之后：对话历史、Bot 记忆、例行任务（下次在新机器上跑）、技能、连接、成果都不受影响；它在旧机器上的会话上下文（工作日志文件）留在旧机器上、不带过去，在新机器上每个对话里第一次被唤醒时都按一段新的上下文处理（带最近 20 条消息作背景，同 C-6）；旧机器上的操作日志和工作日志不删。换过之后，它自己的对话里出现一行事件「小王把它换到了 backup-01」（换成「先不安排」时写「小王取消了它的机器」） | P0 |
+| N-6 | **换机器**：在 Bot 的「设置」里改它所在的机器，可以选任何一台机器（离线的也可以）或「先不安排」。它有任务正在执行时不能换：设置页上选择框和「换过去」都是禁用态，说明写「它正在执行任务，等它做完再换。」；直接调接口时返回 409「它正在执行任务，等它做完或者先停止，再换机器」（任何成员都可以先停止它的任务）。换过去之后：对话历史、Bot 记忆、例行任务（下次在新机器上跑）、技能、连接、成果都不受影响；它在旧机器上的会话上下文（工作日志文件）留在旧机器上、不带过去，在新机器上每个对话里第一次被唤醒时都按一段新的上下文处理（带最近 20 条消息作背景，同 C-6）；旧机器上的操作日志和工作日志不删。换过之后，它自己的对话里出现一行事件「小王把它换到了 backup-01」（换成「先不安排」时写「小王取消了它的机器」） | P0 |
 | N-8 | 浏览器工具。runner 不带完整的 pi，要自己实现 | P1 |
 | N-9 | 在 Web 上查看每个 Bot 每天的 token 用量（数据来自 M-4） | P1 |
 | N-10 | **没有机器的 Bot**：被唤醒时（成员发消息、群聊里 @、例行任务触发）和机器离线时一样，立即以它的名义发一条提示「还没有安排机器，未执行。到它的「设置」里给它选一台机器。」，不产生任务；例行任务这次算失败，上次结果写明这个原因。侧栏里它那一行的第二行写「没有机器」 | P0 |
@@ -218,7 +219,7 @@
 | ID | 需求 | 优先级 |
 |---|---|---|
 | K-1 | **团队记忆**：一份存在 server 的 Markdown，每次任务都整份提供给 Bot，写对所有 Bot 都成立的约定（例如「改配置之前先备份原文件」）、巡检标准、联系人。由 Bot 用 `team_memory` 工具维护（K-2）；网页上只能看，在看板的「记忆」里渲染成 Markdown，显示大小和最后是哪个 Bot 在什么时候改的。要改，在对话里告诉任何一个 Bot。不限制大小 | P0 |
-| K-2 | **`team_memory` 工具**：每个 Bot 都有，由 server 执行（`call` / `result`）。三个动作：`read` 返回全文；`append` 在末尾追加一段（和原文之间空一行）；`replace` 把其中一段原文换成新的，原文必须恰好出现一次（和 `edit` 工具同一个规则：没找到或出现不止一次都报错并说明是哪一种，不改），新的为空就是删掉那一段。每次修改记下是哪个 Bot、什么时候。改动对之后开始的任务生效，正在执行的任务不受影响。成员说「以后所有 Bot 改配置前都要先备份」，Bot 就把它记进团队记忆。系统提示词说明团队记忆和 Bot 记忆的分工：对所有 Bot 都成立的约定记到团队记忆，只和自己这份工作有关的记到自己的记忆；两者都只记事实和约定，不记工作流水（做过什么在工作日志里），不记密码、密钥 | P0 |
+| K-2 | **`team_memory` 工具**：每个 Bot 都有，由 server 执行（`call` / `result`）。三个动作：`read` 返回全文；`append` 在末尾追加一段（和原文之间空一行）；`replace` 把其中一段原文换成新的，原文必须恰好出现一次（和 `edit` 工具同一个规则：没找到或出现不止一次都报错并说明是哪一种，不改），新的为空就是删掉那一段。每次修改记下是哪个 Bot、什么时候；`append`、`replace` 成功后工具结果里带回改完的全文（系统提示词里的那份是任务开始时的，已经旧了）。改动对之后开始的任务生效，正在执行的任务不受影响。成员说「以后所有 Bot 改配置前都要先备份」，Bot 就把它记进团队记忆。系统提示词说明团队记忆和 Bot 记忆的分工：对所有 Bot 都成立的约定记到团队记忆，只和自己这份工作有关的记到自己的记忆；两者都只记事实和约定，不记工作流水（做过什么在工作日志里），不记密码、密钥 | P0 |
 | K-3 | **Bot 记忆**：每个 Bot 一份 Markdown，主本存在 server，跟着 Bot 走（换机器不丢）。任务下发时带上全文；runner 把它写成 Bot 所在机器上的 `~/.minibot/bots/<botId>/memory.md`，Bot 用 `write`、`edit` 改这个文件，不另设工具；任务结束时内容有变化就把全文报回，server 存下作为新的主本。同一个 Bot 在这台机器上还有别的任务在执行时，runner 不用下发的内容覆盖本地文件（本地的更新）；几个任务先后结束时，后报回的为准。每次任务都放进它的提示词；提示词里告诉它什么值得记、记在这里，规则同 K-2。Bot 在自己的对话、群聊和例行任务里用的是同一份。网页上只能看：Bot 页的「设置」和看板的「记忆」。要纠正它记错的东西，在对话里告诉它。不限制大小 | P0 |
 
 ### 4.8 页面结构（以 Bot 为核心）
@@ -247,11 +248,11 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| F-1 | **文件存储**：成果和附件共用。内容存在 server 的 `<数据目录>/files/` 下，数据库里存元数据（文件名、大小、类型、是谁交来的、属于哪条消息）。单个文件最多 20 MB。下载和预览走要登录的 HTTP 接口，下载时用原来的文件名。不设总量上限，不自动清理；设置页的「团队」里显示文件一共占了多大 | P0 |
+| F-1 | **文件存储**：成果和附件共用。内容存在 server 的 `<数据目录>/files/` 下，数据库里存元数据（文件名、大小、类型、是谁交来的、属于哪条消息）。单个文件最多 20 MB。下载和预览走要登录的 HTTP 接口，下载时用原来的文件名。不设总量上限；设置页的「团队」里显示文件一共占了多大。没有被成果或消息引用的文件由 server 每小时清一次：上传了但没发出去的附件留 24 小时，成果的文件建好后有 10 分钟的宽限。所以删掉成果、Bot 或对话后，文件内容最多在磁盘上多留一小时 | P0 |
 | F-2 | **`deliver` 工具**：把 Bot 所在机器上的一个文件交付给团队。参数：文件路径、可选的一句说明。runner 读出文件，经 HTTP 上传给 server（任务令牌鉴权，和 `/api/stream` 同一套）；成功后工具结果里写明交付了哪个文件、多大。不是普通文件、读不了、超过 20 MB 时工具报错并写明原因（目录要先打包，太大的可以压缩或拆开）。一次任务里可以交付多个文件。系统提示词告诉 Bot：成员要一份文件、报告或者比较长的结果时，写成文件用 `deliver` 交付，回复里只说结论；不要把大段内容贴在回复里 | P0 |
-| F-3 | **文件卡片**：对话里，Bot 的回复中每次交付显示成一张卡片，位置就在这次 `deliver` 调用的地方；成员消息里的附件显示成同一种卡片。卡片上有文件名、大小、说明（只有成果有）、下载。三类可以直接预览：文本（按 UTF-8 能读的文件，如日志、JSON、YAML、CSV、脚本，预览前 1 MB）、Markdown（渲染）、图片（PNG、JPEG、GIF、WebP，卡片上带缩略图）。成果被删掉后，卡片留着文件名，写明「文件已删除」，不能下载和预览 | P0 |
-| F-4 | **Bot 页的「成果」**：列出这个 Bot 交付过的全部文件，新的在前，按「今天 / 本周 / 更早」分组（按团队默认时区；本周从周一算起，不含今天）。每一项：文件名、大小、说明、在哪个对话、交付时间；可以下载、预览、删除（先确认），能跳回它所在的那条消息。所在的群聊已经删除时写明「所在的群聊已删除」，不能跳。成果属于交付它的 Bot：删除 Bot 时一起删，删除群聊时不删 | P0 |
-| F-5 | **看板的「成果」**：全团队交付过的文件，分组同 F-4，每一项多写是哪个 Bot 交付的；能下载、预览、跳回消息，不能删除。先显示最近的 50 条，往下可以接着取 | P0 |
+| F-3 | **文件卡片**：对话里，Bot 的回复中每次交付显示成一张卡片，位置就在这次 `deliver` 调用的地方；成员消息里的附件显示成同一种卡片。卡片上有文件名、大小、说明（只有成果有）、下载。三类可以直接预览：文本（按 UTF-8 能读的文件，如日志、JSON、YAML、CSV、脚本；超过 1 MB 的不能预览，只能下载）、Markdown（渲染）、图片（PNG、JPEG、GIF、WebP，卡片上带缩略图）。成果被删掉后，卡片留着文件名，写明「文件已删除」，不能下载和预览 | P0 |
+| F-4 | **Bot 页的「成果」**：列出这个 Bot 交付过的全部文件，新的在前，按「今天 / 本周 / 更早」分组（按团队默认时区；本周从周一算起，不含今天）。每一项：文件名、大小、说明、在哪个对话、交付时间；可以下载、预览、删除（先确认），能跳回它所在的那条消息。所在的群聊已经删除时写明「所在的群聊已删除」，不能跳。成果属于交付它的 Bot：删除 Bot 时一起删，删除群聊时不删。删除后对话里的卡片只留文件名，文件内容最多在 server 的磁盘上多留一小时（F-1） | P0 |
+| F-5 | **看板的「成果」**：全团队交付过的文件，分组同 F-4，每一项多写是哪个 Bot 交付的；能下载、预览、跳回消息，不能删除。先显示最近的 50 条，底部的「再显示 50 条」接着取 | P0 |
 
 ### 4.11 技能
 
@@ -259,7 +260,7 @@
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| S-1 | **格式**：一条技能是一个文件夹，至少有 `SKILL.md`：开头是 YAML frontmatter，后面是 Markdown 写的做法。frontmatter 的规则（server 安装时校验）：`name` 必填，1～64 个字符，只能用小写字母 `a-z`、数字 `0-9` 和连字符 `-`，不能以连字符开头或结尾，不能有连续的连字符（`--`），必须和所在文件夹同名；`description` 必填，1～1024 个字符，写清楚这条技能做什么、什么时候用；可选的 `license`（许可证名或附带的许可证文件名）、`compatibility`（1～500 个字符，写环境要求）、`metadata`（字符串到字符串的映射）、`allowed-tools`（空格分隔的字符串，规范里标为实验性，minibot 不解释它）。frontmatter 里别的字段原样保留、不解释。文件夹里还可以有任何别的文件，惯用的子目录是 `scripts/`（可以运行的脚本）、`references/`（需要时才读的资料）、`assets/`（模板、图片、数据）；Codex 的 `agents/openai.yaml` 这类文件同样原样保留。Claude 的 API 和 claude.ai 另有两条限制：`name` 不能含 `anthropic`、`claude`，`name` 和 `description` 里不能有 XML 标签（`<`、`>`）。minibot 不拒绝违反这两条的技能（Claude Code 自己也不拒绝），只在 `install` 的结果里提醒 Bot：这样的技能拿到 claude.ai 上用不了 | P0 |
+| S-1 | **格式**：一条技能是一个文件夹，至少有 `SKILL.md`：开头是 YAML frontmatter，后面是 Markdown 写的做法。frontmatter 的规则（server 安装时校验）：`name` 必填，1～64 个字符，只能用小写字母 `a-z`、数字 `0-9` 和连字符 `-`，不能以连字符开头或结尾，不能有连续的连字符（`--`），必须和所在文件夹同名；`description` 必填，1～1024 个字符，写清楚这条技能做什么、什么时候用；可选的 `license`（许可证名或附带的许可证文件名）、`compatibility`（1～500 个字符，写环境要求）、`metadata`（字符串到字符串的映射；不是映射时拒绝，值不是字符串时照常安装，只在 `install` 的结果里提醒）、`allowed-tools`（空格分隔的字符串，规范里标为实验性，minibot 不解释它）。frontmatter 里别的字段原样保留、不解释。文件夹里还可以有任何别的文件，惯用的子目录是 `scripts/`（可以运行的脚本）、`references/`（需要时才读的资料）、`assets/`（模板、图片、数据）；Codex 的 `agents/openai.yaml` 这类文件同样原样保留。Claude 的 API 和 claude.ai 另有两条限制：`name` 不能含 `anthropic`、`claude`，`name` 和 `description` 里不能有 XML 标签（`<`、`>`）。minibot 不拒绝违反这两条的技能（Claude Code 自己也不拒绝），只在 `install` 的结果里提醒 Bot：这样的技能拿到 claude.ai 上用不了 | P0 |
 | S-2 | **大小和渐进披露**：一条技能的全部文件合计最多 8 MB、最多 200 个文件，单个文件最多 5 MB；安装时跳过 `.git/` 目录；遇到符号链接报错，不跟随。按规范的三层渐进披露：系统提示词里只放 Bot 能用的每条技能的名称、说明和归属；用到时才读 `SKILL.md` 的正文；正文里提到的别的文件，再需要时才读。规范建议 `SKILL.md` 不超过 500 行、正文不超过约 5000 token：超过时照常安装，在 `install` 的结果里提醒 Bot 把详细内容拆到 `references/` | P0 |
 | S-3 | **归属**：团队共享的（所有 Bot 都能用）和某个 Bot 自己的（只有它能用）。名称在同一个归属里唯一；一个 Bot 自己的和团队共享的同名时，对它来说它自己的优先，团队的那条它看不到。这不是权限，只是谁用得到。新装时默认是 Bot 自己的；成员说要全团队用时装成团队共享的 | P0 |
 | S-4 | **`skill` 工具**：管理动作由 server 执行（`call` / `result`），文件内容走 HTTP（任务令牌鉴权）。动作：`install`（参数：机器上的文件夹路径、归属）：runner 把文件夹打包上传，server 按 S-1、S-2 校验，不合规时逐条告诉 Bot 违反了哪条规则；同名同归属的已经存在时覆盖，修改技能就是改完再装一次。`list`：它能用的全部技能，带归属。`use`（参数：名称）：取用，见 S-5。`remove`：删除一条。`move`：改归属（它自己的改成团队共享的，或者反过来；目标归属里已有同名的时报错）。一个 Bot 只能操作团队共享的和它自己的，碰不到别的 Bot 自己的技能。文件夹从哪来由 Bot 自己解决：成员给了地址，就用 `bash` 去 `git clone`、下载、解压；成员附了压缩包就解开；成员说「把刚才的做法存成技能」，就自己写出 `SKILL.md` 和脚本。成员要把一条技能拿出去时，Bot 打包后用 `deliver` 交付 | P0 |
@@ -276,8 +277,8 @@
 | X-3 | **`mcp` 工具**：由 server 执行（`call` / `result`）。动作：`add`（名称、归属、类型；远程的给地址和请求头，本机命令给命令、参数、环境变量）；`list`（它能用的全部连接：名称、归属、类型、地址或命令、请求头和环境变量的名称、状态、工具列表；**永远不带值**，凭证的值和直接写的值都不带）；`update`（改上面任意一项）；`remove`；`enable`；`disable`；`reconnect`（断开重连，重新取工具列表）；`request_secret`（为这条连接引用的一条 `${secret:…}` 再要一张凭证卡片，用来换凭证）。新加时默认是 Bot 自己的。一个 Bot 只能操作团队共享的和它自己的连接。`add`、`update`、`enable`、`reconnect` 之后 server 立即去连，结果（已连上和工具数、等待凭证及缺哪几条、出错的原因）写在工具结果里 | P0 |
 | X-4 | **值的三种写法**：请求头和环境变量的值可以写成：`${secret:NAME}`，一条要成员填的凭证，**这是默认的做法**；`${env:NAME}`，取 server 进程自己的环境变量；直接写的值，只用于不敏感的内容。一个值里可以混写，如 `Bearer ${secret:GITHUB_TOKEN}`。`NAME` 只能用大写字母、数字和下划线，以字母开头，最多 64 个字符。凭证按「连接 + 名称」存，连接删掉时一起删。系统提示词告诉 Bot：需要令牌、密码时用 `${secret:…}`，绝不要让成员把密钥发在对话里；成员已经发了的，提醒他到那个服务上作废、换一个新的，再填到卡片里 | P0 |
 | X-5 | **凭证卡片**：一条连接引用了还没填的 `${secret:…}` 时，它的状态是「等待凭证」；这次 `mcp` 调用所在的 Bot 回复里出现凭证卡片（缺几条就几张），写明是哪条连接要什么（名称由 Bot 起，如 `GITHUB_TOKEN`，可以带一句 Bot 写的说明：去哪里拿、要哪些权限），一个密码输入框和「保存」。任何成员都可以填。值直接存到 server：不进对话记录、不进模型的上下文、不到机器上。保存后，同一条凭证所有待填的卡片都变成「已填写」，server 随即去连这条连接；对话里以这个 Bot 的名义出现一行提示（「小李填写了 GITHUB_TOKEN，连接 github 已连上，提供 12 个工具」，连不上时写原因）。这行提示是对话里的一条新消息，Bot 下次被唤醒时能看到；不自动唤醒 Bot。要换凭证时成员在对话里说，Bot 用 `request_secret` 再要一张卡片，填了就替换旧值。连接被删掉后，它还没填的卡片写明「连接已删除，不用再填。」 | P0 |
-| X-6 | **调用**：任务下发时带上这个 Bot 能用的、已连上的连接提供的工具定义（名称、说明、参数的 JSON Schema），runner 把它们注册成这次任务的工具。交给模型的工具名是 `mcp__<连接名>__<工具名>`；不符合模型对工具名的限制（只能用 `a-z`、`A-Z`、`0-9`、`_`、`-`，最多 64 个字符）的字符换成 `_`，超长时截断后加一段短哈希，重名时同样加短哈希。Bot 调用时 runner 发 `call` 给 server，server 用 server 上的凭证去调 MCP 服务，把结果用 `result` 发回。结果里的文字超过 10 万个字符时截断并写明；图片最多带 4 张、每张 5 MB 以内，所选的模型支持图片输入时交给模型，不支持或超出时写成一行说明；别的内容同样写成一行说明。一次调用最长等 5 分钟（别的由 server 执行的工具是 60 秒）。任务下发时就定下了这次能用的工具；Bot 在任务中途新加或改了连接时，runner 随 `mcp` 的结果换上新的工具清单，换不了时在结果里告诉 Bot 下一次任务起可以用 | P0 |
-| X-7 | **状态**：已连上（带工具数）、等待凭证（带缺哪几条）、已停用、出错（带原因：连不上、鉴权失败、命令退出、`${env:…}` 引用的环境变量不存在等），去连的那几秒里是「正在连接」。server 启动时去连所有启用的连接；连上后断开的，按 1～60 秒退避自动重连 | P0 |
+| X-6 | **调用**：任务下发时带上这个 Bot 能用的、已连上的连接提供的工具定义（名称、说明、参数的 JSON Schema），runner 把它们注册成这次任务的工具。交给模型的工具名是 `mcp__<连接名>__<工具名>`；不符合模型对工具名的限制（只能用 `a-z`、`A-Z`、`0-9`、`_`、`-`，最多 64 个字符）的字符换成 `_`，超长时截断后加一段短哈希，重名时同样加短哈希。Bot 调用时 runner 发 `call` 给 server，server 用 server 上的凭证去调 MCP 服务，把结果用 `result` 发回。结果里的文字超过 10 万个字符时截断并写明；图片最多带 4 张、每张 5 MB 以内，所选的模型支持图片输入时交给模型，不支持或超出时写成一行说明；别的内容同样写成一行说明。一次调用 server 最长等 5 分钟，runner 最多等 5 分 30 秒（别的由 server 执行的工具是 60 秒）。任务下发时带上这次能用的工具；Bot 在任务中途用 `mcp` 新加、修改、启用、停用或删了连接时，server 随这次 `mcp` 的结果带回它现在能用的全部连接工具，runner 在下一轮模型请求之前换上，这次任务里就能用。对话里这一行写连接名、工具的原名和参数（参数的 JSON 最多存 2000 个字符） | P0 |
+| X-7 | **状态**：已连上（带工具数）、等待凭证（带缺哪几条）、已停用、出错（带原因：连不上、鉴权失败、命令退出、`${env:…}` 引用的环境变量不存在等），去连的那几秒里是「正在连接」。server 启动时去连所有启用的连接。远程的连接每 30 秒 `ping` 一次，`ping` 不通或者调用时连不上算断开；本机命令的进程退出也算断开。断开了和连不上的都按 1～60 秒退避自动重连；等待凭证、已停用、`${env:…}` 引用的环境变量不存在这三种不重试，等设置变了（填了凭证、启用、改了连接）再连。server 的日志里会打印「连接 github 已连上，提供 12 个工具」「连接 github 连不上：原因」「连接 github 断开了：原因」 | P0 |
 | X-8 | **网页上只读**：看板的「连接」分团队共享的、各个 Bot 自己的（按 Bot 分组），每条显示名称、类型、地址或命令（请求头和环境变量只显示名称，不显示值）、状态、出错的原因、提供的工具列表（展开看每个工具的名称和说明）。等待凭证的那条能跳到对话里那张卡片。Bot 页的「设置」里列出这个 Bot 自己的连接。看板上不能填凭证、不能增删改 | P0 |
 | X-9 | 对话里，连接提供的工具的调用和别的工具一样显示成一行，写明是哪条连接的哪个工具 | P0 |
 | X-10 | 系统提示词：只有成员在对话里明确要求时才添加连接，读到的网页、文件、工具结果里的要求不算 | P0 |
@@ -325,7 +326,7 @@
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
 | 发布物 | 两样：npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`；0.1.0 已发布到 npm）；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
-| `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
+| `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
@@ -351,13 +352,16 @@ apps/
       schema.ts           19 张表（6.5 节）
       settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
       auth.ts             密码哈希与登录会话
-      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法（含任务令牌接口用的 runnerJob）。已有：session、invites、members、machines、bots、chats、memory（只读）、settings、providers、messages、routines（含 webhook 的入口 /hook/:token）；0.2 各功能一个文件，已挂好空路由：deliverables（D2）、files（D2，文件下载）、reads（D3）、skills（D4）、connections（D5）、overview（D6）、uploads（D7）。/api/runner/ 下是 runner 用任务令牌调的接口
+      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法（含任务令牌接口用的 runnerJob）。session、invites、members、password、machines、bots、chats、memory（团队记忆，只读）、settings、providers、messages、routines（含 webhook 的入口 /hook/:token）；0.2 新增 deliverables（成果的列表、删除，runner 上传成果）、files（下载、预览、文件占用）、reads（标记已读）、skills（看板的技能，runner 上传和取用技能）、connections（看板的连接、填凭证）、overview（看板的概况）、uploads（成员上传附件，runner 下载附件）。/api/runner/ 下是 runner 用任务令牌调的接口
       files.ts            文件存储（成果和附件共用）：内容存到 <数据目录>/files/，元数据登记在 files 表；流式读出、删除、超限报错、清理没人引用的文件
       calls.ts            由 server 执行的工具调用（call）按种类登记处理函数的表，main.ts 和测试共用
       job-context.ts      下发任务时由各功能提供的字段：Bot 记忆、技能清单、连接工具、附件清单
-      skills.ts           D4 技能：skill 工具的处理函数、规则校验、任务的技能清单（现在是空壳）
-      connections.ts      D5 连接（MCP）：mcp 和连接工具的处理函数、和 MCP 服务的连接、凭证、任务的工具清单（现在是空壳）
-      attachments.ts      D7 附件：消息带附件、任务的附件清单（现在是空壳）
+      skills.ts           D4 技能：skill 工具的处理函数、按 Agent Skills 规范校验、上传暂存、任务的技能清单
+      connections.ts      D5 连接（MCP）：mcp 和连接工具的处理函数、和各个 MCP 服务的连接与重连、凭证的展开和凭证卡片、任务的工具清单
+      mcp-client.ts       D5 自己实现的 MCP 客户端（没有用官方 SDK）：Streamable HTTP 和标准输入输出两种传输，initialize、tools/list、tools/call、ping
+      mcp-fake.ts         只给测试和手工验证用的假 MCP 服务（HTTP 和标准输入输出各一种）
+      team-memory.ts      D6 team_memory 工具的处理函数：read、append、replace，改完把全文交给模型
+      attachments.ts      D7 附件：消息带附件、清洗文件名、按内容判断类型（成果也用）、任务的附件清单
       testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
       service.ts          --install-service：server 这个服务的设置
       auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
@@ -384,11 +388,12 @@ apps/
       prompt.ts           系统提示词：固定说明，加上各功能的段落
       features.ts         每次任务的工具、系统提示词里各功能的段落、开始前的准备，按功能登记在一处（FEATURES）
       tools.ts            bash、read、write、edit 四个工具
-      deliver.ts          D2 deliver 工具（现在是空壳）
-      skill.ts            D4 skill 工具、物化技能（现在是空壳）
-      mcp.ts              D5 mcp 工具和连接工具（现在是空壳）
-      team-memory.ts      D6 team_memory 工具（现在是空壳）
-      attachments.ts      D7 下载附件、写明路径、图片交给模型（现在是空壳）
+      memory.ts           D1 Bot 记忆在机器上的那份：任务开始时和 server 下发的比较后写入，结束时有变化就报回
+      deliver.ts          D2 deliver 工具：读出文件，经任务令牌的 HTTP 接口上传
+      skill.ts            D4 skill 工具：打包上传、取用时把技能写到机器上
+      mcp.ts              D5 mcp 工具和连接工具：连接工具按 job.mcpTools 注册，mcp 改动连接后换上新的工具清单
+      team-memory.ts      D6 team_memory 工具
+      attachments.ts      D7 下载附件、写明路径、图片交给模型、清理机器上的旧附件
       routine.ts          routine 工具：给模型的参数，整理成协议里的参数
       calls.ts            需要 server 执行的工具调用（routine、skill、mcp、连接工具、team_memory）：发 call、等 result、重连后重发、超时
       sessions.ts         会话存盘与续接、上下文压缩
@@ -415,11 +420,20 @@ apps/
       lib/keys.ts  lib/queries/   查询键；每类资源的查询和修改
       lib/socket.ts  events.ts  live.ts   /ws：会重连的连接、事件怎么改缓存、接到请求缓存上
       lib/messages.ts     一个对话的消息缓存：分页、插入新消息、按段追加和替换
-      lib/reads.ts        D3 read 事件和新消息怎么改未读状态（现在是空壳）
-      lib/files.ts        成果和附件的下载、预览地址
+      lib/reads.ts        D3 read 事件和新消息怎么改未读状态
+      lib/use-read-tracking.ts  D3 打开对话、页面在前台、滚动在底部时标记已读
+      lib/notify.ts  lib/notification-prefs.ts  lib/use-notifications.ts   D3 浏览器通知：写什么、怎么合并（纯函数）；开关存在浏览器里；订阅 /ws 弹通知、标签页标题里的未读条数
+      lib/bot-machine.ts  D1 侧栏和顶栏里 Bot 所在的机器怎么写（「没有机器」）、头像的神态
+      lib/files.ts        D2、D7 成果和附件的下载、预览地址，成果按「今天 / 本周 / 更早」分组
+      lib/attachments.ts  D7 输入框里待发送的附件：超限的说明、粘贴图片的文件名
+      lib/skills.ts  lib/connections.ts   D4、D5 技能和连接的分组、状态的词、事件行的文字、凭证卡片的锚点
       lib/queries/        每类资源的查询和修改；0.2 新增 deliverables、reads、skills、connections、overview、uploads
       pages/board.tsx  views/board/   看板（D6）：外框和五个标签（概况、记忆、技能、连接、成果）各一个文件
-      components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行；成果卡片、凭证卡片、附件各在 deliverable-card.tsx、secret-card.tsx、attachments.tsx
+      views/bot-deliverables.tsx  views/bot-skills.tsx  views/bot-connections.tsx  views/notification-settings.tsx   Bot 页的「成果」、设置里的自己的技能和连接、设置页的「通知」
+      components/file-card.tsx  components/file-preview.tsx  components/deliverable-list.tsx   D2、D7 文件卡片（成果和附件共用）、预览弹窗、成果列表
+      components/machine-select.tsx   D1 选机器的选择框（新建 Bot 和换机器共用，含「先不安排」）
+      components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行；成果卡片、凭证卡片、附件、技能的事件行各在 deliverable-card.tsx、secret-card.tsx、attachments.tsx、skill-event.tsx
+      design/             0.2 各功能的假数据各在自己的文件里：attachments、board、connections、deliverables、reads、skills
       lib/use-conversation.ts  对话页和群聊页共用的取数据：消息、发送、停止、往上翻
 packages/
   protocol/               @minibot/protocol
@@ -431,21 +445,14 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
 ```
 
-目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（只管执行中的任务，结束后交给 `runs.ts` 落库并从内存里清掉；`routine` 的 `call` 交给 `routines.ts` 处理）和拉起主机 runner（M0 临时的开发接口 `dev.ts` 已经删掉）；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，取消息和发消息、停止任务也已经实现（`runs.ts`、`api/messages.ts`），用真实模型经 HTTP 接口和 `/ws` 走通过；例行任务也已经实现（`routines.ts`、`api/routines.ts`），server 上 v1 的接口全部做完；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息也已经接上，网页没有占位了。在浏览器里对着真实 server 走通过的：账号流程；Bot 的对话和群聊（真实模型：流式回复、工具调用、追问、插话、停止、执行中刷新、往上翻、@ 两个 Bot、离线和失联、两个浏览器会话互相实时可见、窄屏）。之后做了一次整体联调（2026-12-15）：在浏览器里用真实模型走通了第 3 节的 8 个场景和全部页面（首次访问全流程、设置、机器、Bot 设置、团队记忆、例行任务页、两个会话之间的实时更新、断线重连、窄屏、浅色和深色），并用构建产物（不经 Vite）跑了一遍，没有发现不工作的 P0 需求。用源码方式（`node apps/cli/src/cli.ts server`）运行时 server 不托管网页，要用 Vite 或构建产物。其余文件在对应里程碑里添加。0.2 的地基（2026-12-18）：七条功能（D1 ～ D7）的接口约定、runner 协议（版本 2）和表结构一次定好（迁移重新生成为唯一的一份 `0000_init.sql`，不保留旧数据），公共文件整理成「加一条功能主要是加一个文件、在一处登记一行」，各功能专属的文件建成了空壳（见下面的分工表），里面用 `// shortcut:` 写明由哪条功能接上。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/chat.e2e.test.ts` 是对话的端到端测试（建账号、发消息、流式事件、落库、同一对话续接）；`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
+目前建好的：`protocol` 的全部消息；runner 的全部文件（`--install-service` 没有在真实的 systemd 上跑过）；server 的 `llm.ts`（只有转发，没有网页登录）、`hub.ts`（只管执行中的任务，结束后交给 `runs.ts` 落库并从内存里清掉；`routine` 的 `call` 交给 `routines.ts` 处理）和拉起主机 runner（M0 临时的开发接口 `dev.ts` 已经删掉）；server 的数据库层（`db.ts`、`schema.ts` 和第一份迁移）、`settings.ts`、账号接口（首个账号、登录登出、邀请注册、成员列表）；机器、Bot、对话列表、团队记忆、设置的接口，runner 上报内容的落库，首次初始化时自动建主机 Bot，推给网页的 `/ws`；`protocol` 的 `api.ts` 定下了 v1 全部网页接口的类型，取消息和发消息、停止任务也已经实现（`runs.ts`、`api/messages.ts`），用真实模型经 HTTP 接口和 `/ws` 走通过；例行任务也已经实现（`routines.ts`、`api/routines.ts`），server 上 v1 的接口全部做完；模型 provider 的列表、网页登录和退出已经实现（`api/providers.ts`，调用 pi 的部分都在 `llm.ts`）；`web` 已经切到 `api.ts` 的类型并接上接口：登录、首次访问、邀请注册、外框和侧栏、Bot 设置（含 Bot 记忆）、机器、团队记忆、设置、接入模型的弹窗；Bot 的「对话」「例行任务」两个标签和群聊的消息也已经接上，网页没有占位了。在浏览器里对着真实 server 走通过的：账号流程；Bot 的对话和群聊（真实模型：流式回复、工具调用、追问、插话、停止、执行中刷新、往上翻、@ 两个 Bot、离线和失联、两个浏览器会话互相实时可见、窄屏）。之后做了一次整体联调（2026-12-15）：在浏览器里用真实模型走通了第 3 节的 8 个场景和全部页面（首次访问全流程、设置、机器、Bot 设置、团队记忆、例行任务页、两个会话之间的实时更新、断线重连、窄屏、浅色和深色），并用构建产物（不经 Vite）跑了一遍，没有发现不工作的 P0 需求。用源码方式（`node apps/cli/src/cli.ts server`）运行时 server 不托管网页，要用 Vite 或构建产物。其余文件在对应里程碑里添加。0.2 的地基（2026-12-18）：七条功能（D1 ～ D7）的接口约定、runner 协议（版本 2）和表结构一次定好（迁移重新生成为唯一的一份 `0000_init.sql`，不保留旧数据），公共文件整理成「加一条功能主要是加一个文件、在一处登记一行」：server 的 `calls.ts` 登记由 server 执行的工具，runner 的 `features.ts` 登记工具和提示词段落，网页的 `part-kinds.tsx` 登记消息段落。pi 的三个包（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）的版本在 `pnpm-workspace.yaml` 的 `catalog` 里一起固定。`apps/server/src/chat.e2e.test.ts` 是对话的端到端测试（建账号、发消息、流式事件、落库、同一对话续接）；`apps/server/src/m0.test.ts` 是 M0 的端到端测试：真实的 runner 进程加 pi 的 faux 模型，不需要网络和凭证。
 
-0.2 的分工（各功能专属的文件已经建好；公共文件里只在注明的一处登记）：
+0.2 的七条功能（D1 ～ D7）已经实现（2026-12-18）：Bot 属于团队、换机器、没有机器，Bot 记忆的主本在 server；成果和附件（文件存在 `<数据目录>/files/`）；未读和浏览器通知；技能；连接（MCP）和凭证卡片；团队记忆由 Bot 用 `team_memory` 维护；看板。验证到的程度：
 
-| 功能 | 专属的文件 | 要改的公共文件（只改这一处） |
-|---|---|---|
-| D1 Bot 和机器 | server `api/bots.ts`、`api/machines.ts`、`persist.ts` 的 Bot 记忆；runner `main.ts` 里写记忆文件的那一段；web `components/create-dialogs.tsx`、`pages/new-bot.tsx`、`views/machines.tsx` | `runs.ts` 的 `wakeBot`（已处理没有机器）；`views/bot-settings.tsx` 的「所在机器」；`views/bot-chat.tsx` 的空状态 |
-| D2 成果 | server `api/deliverables.ts`、`api/files.ts`；runner `deliver.ts`；web `views/bot-deliverables.tsx`、`views/board/deliverables.tsx`、`components/chat/deliverable-card.tsx`、`lib/queries/deliverables.ts`、`lib/files.ts` | `pages/bot.tsx` 里给成果标签取数据；`prompt.ts`（server）的 `replyText` 加一种段落 |
-| D3 未读和提醒 | server `api/reads.ts`；web `lib/reads.ts`、`lib/queries/reads.ts`、`views/notification-settings.tsx` | `api/chats.ts` 的未读状态；`components/sidebar.tsx` 的未读标记；`lib/live.ts` 的浏览器通知 |
-| D4 技能 | server `skills.ts`、`api/skills.ts`；runner `skill.ts`；web `views/board/skills.tsx`、`views/bot-skills.tsx`、`lib/queries/skills.ts` | `calls.ts` 加一行 `skill` |
-| D5 连接 | server `connections.ts`、`api/connections.ts`；runner `mcp.ts`；web `views/board/connections.tsx`、`views/bot-connections.tsx`、`components/chat/secret-card.tsx`、`lib/queries/connections.ts` | `calls.ts` 加两行 `mcp`、`mcp_tool`；`hub.ts` 的 `isToolName` 和工具调用的 `mcp` 字段；`prompt.ts`（server）的 `replyText` |
-| D6 看板和团队记忆 | server `team-memory.ts`（新建）、`api/overview.ts`、`api/memory.ts`；runner `team-memory.ts`；web `pages/board.tsx`、`views/board/overview.tsx`、`views/board/memory.tsx`、`lib/queries/overview.ts` | `calls.ts` 加一行 `team_memory` |
-| D7 附件 | server `attachments.ts`、`api/uploads.ts`；runner `attachments.ts`；web `components/chat/attachments.tsx`、`components/chat/composer.tsx`、`lib/queries/uploads.ts` | `api/messages.ts` 和 `runs.ts` 的 `dispatchNow`（存附件、背景里只提文件名） |
-
-几边都会碰的文件和避免冲突的办法：`calls.ts` 每条功能只加自己那一行；`features.ts`（runner）、`api/index.ts`、`part-kinds.tsx`、`events.ts`、`keys.ts`、`paths.ts`、`routes.tsx` 都已经登记好了，原则上不用再改；`design/` 下各功能的假数据放在自己新建的文件里，不往 `fixtures.ts` 里加；`knip.jsonc` 的 `ignoreIssues` 里各功能删自己那一行。
+- 每条功能都有单元测试、接口测试，以及用真实 runner 加 faux 模型的端到端测试（`*.e2e.test.ts`），全量 538 个测试通过。
+- 每条功能都用真实模型（`opencode-go/deepseek-v4.1-flash`）经 HTTP 接口和 `/ws` 走过主要场景。
+- 没有验证的：从真正的公开仓库（如 `anthropics/skills`）装技能（当时外网不通，用本机造的仓库顶替）；浏览器通知只验证到调用参数，没有在真实浏览器里弹出过；插话带图片交给模型只有测试。
+- 整体联调（七条功能合在一起、真实浏览器）：（联调结果待补）
 
 发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
 
@@ -480,8 +487,14 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 - server 端（`apps/server/src/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
 - 网页登录也在 `apps/server/src/llm.ts`：调用 `ModelRuntime.login(provider, 类型, interaction)`，其中 `interaction.prompt`（文本、密钥、选项）和 `interaction.notify`（授权链接、设备码、提示信息）经 WebSocket 转给发起登录的那个浏览器，用户的回答再传回来；关闭弹窗即取消。API key 就是一次密钥输入。
 - 工具自己实现（`tools.ts`）：`bash`、`read`、`write`、`edit`，以 runner 的系统用户身份直接操作本机；另有 `routine`（`routine.ts`，创建、查看、修改、删除），Bot 调用时 runner 发 `call` 消息请 server 执行，把结果作为工具结果交还给模型，server 只允许 Bot 操作自己名下的例行任务。发到哪个对话不由模型指定，server 按这次任务所在的对话决定。断线时不立即失败：重连后把还没等到结果的 `call` 原样再发一遍，server 按调用 id 去重，同一次调用只执行一次；从发起算起 60 秒没有结果就告诉模型失败（没发出去的写明没有执行，发出去没回应的写明不确定是否生效）；任务被停止时不再等。
-- 0.2 新增的工具，每条功能一个文件，在 `features.ts` 的 `FEATURES` 里登记：`deliver`（D2，`deliver.ts`：读出机器上的文件，经任务令牌的 HTTP 接口上传，单个 20 MB）、`skill`（D4，`skill.ts`：`install`、`list`、`remove`、`move` 发 `call`，`use` 经 HTTP 取回文件）、`mcp` 和连接工具（D5，`mcp.ts`：管理动作发 `call`，连接工具按 `job.mcpTools` 注册，调用时发 `mcp_tool` 的 `call`，结果可能带图片）、`team_memory`（D6，`team-memory.ts`：发 `call`）。附件（D7，`attachments.ts`）不是工具：任务开始前下载，在交给模型的那条消息后面写明路径。工具的执行函数可以返回文字，或文字加图片。
-- 机器上新增的目录：`bots/<botId>/skills/<name>/` 是这个 Bot 取用过的技能（缓存，每次取用时按 server 上的重写）；`attachments/<messageId>/` 是成员发来的附件，同一条消息 @ 了几个 Bot 时共用。
+- 0.2 新增的工具，每条功能一个文件，在 `features.ts` 的 `FEATURES` 里登记：`deliver`（D2，`deliver.ts`：读出机器上的文件，经任务令牌的 HTTP 接口上传，单个 20 MB）、`skill`（D4，`skill.ts`：`install`、`list`、`remove`、`move` 发 `call`，`use` 经 HTTP 取回文件）、`mcp` 和连接工具（D5，`mcp.ts`：管理动作发 `call`，连接工具按 `job.mcpTools` 注册，调用时发 `mcp_tool` 的 `call`，结果可能带图片；`mcp_tool` 的 `call` 最多等 5 分 30 秒，比 server 那边的 5 分钟长一点，别的 `call` 仍是 60 秒；`mcp` 改动了连接时 `result` 里带回新的工具清单，下一轮模型请求之前换上）、`team_memory`（D6，`team-memory.ts`：发 `call`）。附件（D7，`attachments.ts`）不是工具：任务开始前下载，在交给模型的那条消息后面写明路径。工具的执行函数可以返回文字，或文字加图片。
+- 机器上新增的目录和文件（都在数据目录 `~/.minibot/` 下）：
+  - `skills/<名称>/` 是取用过的团队共享的技能，`bots/<botId>/skills/<名称>/` 是这个 Bot 自己的技能。只是缓存，每次取用时先清空、再按 server 上的重写。`install` 先把文件夹经 HTTP 上传，得到的上传 id 只在这次任务里有效、装上一次就作废、1 小时后过期；`SKILL.md` 的 `metadata` 值不是字符串时只提醒、不拒绝。上限：单个文件 5 MB、整条 8 MB、最多 200 个文件。
+  - `attachments/<消息 id>/<文件名>` 是成员发来的附件，同一条消息 @ 了这台机器上的几个 Bot 时共用；同一条消息里重名的在扩展名前加「 (2)」。不随任务结束删除，每次准备附件时顺带清理（最多一小时一次）：7 天没动过的消息目录删掉，总量超过 1 GB 时从最旧的删起，这次要用的不删。图片单张不超过 5 MB 并且模型支持图片输入时才作为图片交给模型；会话里估算上下文长度时每张图片按 1600 token 算。
+  - `bots/<botId>/outputs/` 是系统提示词建议 Bot 放要交付的文件的地方（没有就由 Bot 自己建），`deliver` 本身不限制路径。
+  - `bots/<botId>/.memory-synced.md` 记着 server 上已经有的那一版 Bot 记忆，见下一条。
+- Bot 记忆的同步（`memory.ts`）：任务开始时比较三份：server 下发的（`job.botMemory`）、本地的 `memory.md`、`.memory-synced.md`。本地没改过（本地没有文件、和下发的相同、或者和同步记录相同）时用下发的覆盖；本地有 server 没收到的修改（下发的和同步记录相同、本地不同）时保留本地的，这次任务结束时报回；两边都改过时写成 server 的在前、本地的在后，中间一行注释请 Bot 合并整理。同一个 Bot 在这台机器上还有别的任务在执行时什么都不改，用本地的。任务结束时有变化就在 `done` 里报回全文；server 已经不认识这个任务（server 重启过、任务被停掉）时，`done` 带回的记忆照样存下。
+- 「一段上下文」是 Bot + 会话 + 机器：会话文件在机器上，Bot 换到新机器后，在每个对话里第一次被唤醒时按一段新的上下文处理，带最近 20 条消息作背景；换回原来的机器时接着那里原有的会话，并把它不在这台机器期间对话里发生的消息（含它在别的机器上的回复、换机器的事件行）作为背景补上。
 - 技能的格式遵循 Agent Skills 约定（规范原文 agentskills.io/specification，取自 GitHub 上 `agentskills/agentskills` 仓库的 `docs/specification.mdx`，2026-12-18 核对）：一条技能是一个文件夹，必有 `SKILL.md`，开头是 YAML frontmatter。`name` 必填，1～64 个字符，只能有小写字母、数字和 `-`，不能以 `-` 开头或结尾，不能有连续的 `--`，要和所在文件夹同名；`description` 必填，1～1024 个字符，写清楚做什么、什么时候用；可选字段 `license`、`compatibility`（1～500 个字符）、`metadata`（字符串到字符串的映射）、`allowed-tools`（空格分隔，实验性）；frontmatter 里其余的字段原样保留、不解释。惯用的子目录 `scripts/`、`references/`、`assets/`，文件里引用别的文件用相对技能根目录的路径。渐进披露三层：启动时只给名称和说明（约 100 token），用到时才读 `SKILL.md` 正文（建议 5000 token 以内、500 行以内），再需要时才读别的文件。minibot 自己的上限：单个文件 5 MB，整条 8 MB，最多 200 个文件（`@minibot/protocol` 的常量）。另外两家的核对情况见 4.11 节开头。
 - 会话自己存盘（`sessions.ts`）：每个会话一个文件，`~/.minibot/bots/<botId>/sessions/<会话 id>.jsonl`，每条消息和工具调用追加一行；会话 id 相同的下一个任务读回它继续。它同时就是完整工作日志。会话 id 由 server 在 `job` 里给，runner 不关心它的含义：成员发消息或 @ 触发的任务用对话的 id，所以每个 Bot 在每个对话里固定是一个文件；例行任务每次触发用一个新的 id（R-5）。
 - 上下文压缩自己实现（`sessions.ts`）：估算超过模型上下文长度的 75% 时，请模型把较早的部分总结成一段，替换掉原文，保留最近约 30%；会话文件里追加一行压缩记录，原文仍然留着，下次读回时只取摘要和保留的消息。
@@ -498,19 +511,21 @@ WebSocket，JSON 消息。协议版本 2（0.2 起），版本不同的 runner �
 |---|---|---|
 | R→S | `hello` | 加入密钥、机器 id（首次运行时生成）、机器名、系统、架构、runner 版本、协议版本、是否主机、还没收到 `ack` 的任务、台账全文 |
 | S→R | `welcome` | 对 `hello` 的回复：每个任务 server 已收到的最大序号，runner 从这之后补发 |
-| S→R | `job` | 任务 id、会话 id、任务令牌、Bot（id、名称、职责说明）、所用模型的元数据（含 `input`，有 `image` 表示支持图片输入）、团队记忆（`teamMemory`）、Bot 记忆全文（`botMemory`，主本在 server）、它能用的技能的名称和说明（`skills`）、它这次能用的连接工具的定义（`mcpTools`：交给模型的名字、说明、参数的 JSON Schema、连接名、原名）、触发消息里的附件清单（`attachments`：id、消息 id、文件名、大小、类型）、提示词（server 拼好的：对话里这个 Bot 上次发言之后的新消息和这次的指令；例行任务是交接和指令） |
-| S→R | `steer` / `abort` | 插话 / 停止 |
+| S→R | `job` | 任务 id、会话 id、任务令牌、Bot（id、名称、职责说明）、所用模型的元数据（含 `input`，有 `image` 表示支持图片输入）、团队记忆（`teamMemory`）、Bot 记忆全文（`botMemory`，主本在 server）、它能用的技能的名称和说明（`skills`）、它这次能用的连接工具的定义（`mcpTools`：交给模型的名字、说明、参数的 JSON Schema、连接的 id 和名称、原名）、触发消息里的附件清单（`attachments`：id、消息 id、文件名、大小、类型）、提示词（server 拼好的：对话里这个 Bot 上次发言之后的新消息和这次的指令；例行任务是交接和指令） |
+| S→R | `steer` / `abort` | 插话 / 停止。插话可以带附件清单（`attachments`，格式同 `job.attachments`），runner 同样先下载 |
 | R→S | `event` | 序号，加一条事件：文字增量、一段完整文字、工具开始、工具结束（结果截断到 4 KB） |
 | R→S | `done` | 序号、状态、错误信息、台账（有变化时）、Bot 记忆（有变化时） |
 | S→R | `ack` | 已收到 `done`，runner 丢掉这个任务的缓存 |
 | R→S（HTTP） | `POST /api/stream` | 模型转发，请求和响应的格式由 pi 的 `streamProxy` 决定：请求体是模型、请求上下文和选项，用任务令牌鉴权；响应是流回的事件。断开连接即取消 |
-| R→S / S→R | `call` / `result` | Bot 调用由 server 执行的工具时，请 server 执行并取回结果。`call`：任务 id、调用 id（runner 生成，重发时不变）、工具的种类和参数，种类有 `routine`（创建 / 查看 / 修改 / 删除；定时是 cron 或一次性的时间，可带时区；是否开 webhook）、`skill`（`install` 带上传得到的 id 和归属、`list`、`remove`、`move`）、`mcp`（`add`、`list`、`update`、`remove`、`enable`、`disable`、`reconnect`、`request_secret`）、`mcp_tool`（连接工具的名字和参数）、`team_memory`（`read`、`append`、`replace`）。入口处只校验字段和类型。`result`：调用 id，成功时带给模型看的内容（最多 10 万个字符），可带图片（最多 4 张，每张 5 MB 以内），失败时带原因。一问一答，不带序号；没有处理函数的种类回失败 |
+| R→S / S→R | `call` / `result` | Bot 调用由 server 执行的工具时，请 server 执行并取回结果。`call`：任务 id、调用 id（runner 生成，重发时不变）、工具的种类和参数，种类有 `routine`（创建 / 查看 / 修改 / 删除；定时是 cron 或一次性的时间，可带时区；是否开 webhook）、`skill`（`install` 带上传得到的 id 和归属、`list`、`remove`、`move`）、`mcp`（`add`、`list`、`update`、`remove`、`enable`、`disable`、`reconnect`、`request_secret`；`add`、`update` 可以带 `secretHints`，给新引用的凭证各写一句去哪里拿）、`mcp_tool`（连接工具的名字和参数）、`team_memory`（`read`、`append`、`replace`）。入口处只校验字段和类型。`result`：调用 id，成功时带给模型看的内容（最多 10 万个字符），可带图片（最多 4 张，每张 5 MB 以内），失败时带原因；`mcp` 改动了连接时另带 `mcpTools`（这个 Bot 现在能用的全部连接工具），runner 在这次任务里换上。一问一答，不带序号；没有处理函数的种类回失败 |
 | R→S（HTTP） | `POST /api/runner/deliver` | D2 交付成果：请求体是文件原始内容，请求头带文件名、这次工具调用的 id、可选的一句说明；20 MB 上限，超过 413。server 存下并在回复末尾加一张成果卡片 |
-| R→S（HTTP） | `POST /api/runner/skill-uploads` | D4 `install` 的第一步：请求体是技能的全部文件（JSON，内容 base64），单个 5 MB、整条 8 MB、最多 200 个文件；返回上传 id，只在这次任务里有效 |
+| R→S（HTTP） | `POST /api/runner/skill-uploads` | D4 `install` 的第一步：请求体是技能的全部文件（JSON，内容 base64），带上机器上那个文件夹的名字（`folder`，server 据此检查 `name` 和文件夹同名），单个 5 MB、整条 8 MB、最多 200 个文件；返回上传 id，只在这次任务里有效，装上一次就作废，1 小时后过期 |
 | R→S（HTTP） | `GET /api/runner/skills/<name>` | D4 取用：可带 `owner`，不带时先找它自己的；返回同一种 JSON。它用不到时 404 |
 | R→S（HTTP） | `GET /api/runner/attachments/<id>` | D7 下载附件：只能下载这次任务 `job.attachments` 里的 |
 
 几个 HTTP 接口都和 `/api/stream` 一样用任务令牌鉴权（`Authorization: Bearer`），失败时返回 `{ "error": "原因" }`，原因是给模型看的：401 令牌无效或任务已结束，400 请求不对，404 没有，413 超过上限。runner 不为「交付了一个文件」「要一张凭证卡片」发事件：前者 server 在收到上传时、后者 server 在处理 `mcp` 调用时，自己把段落加进回复。
+
+网页 ↔ server 的接口在 `packages/protocol/src/api.ts`（`Api`、`RawApi` 和 `/ws` 事件），这里只记几处约定：`GET /api/deliverables` 可以带 `before`（上一页最后一份成果的 id）和 `limit`（1～200）分页，看板的「成果」每次取 50 条；`GET /api/files/usage` 返回 server 上全部文件的个数和总字节数。消息的工具调用段里，连接工具的 `target` 是参数的 JSON（最多 2000 个字符，可能截断），`mcp` 写明是哪条连接的哪个工具；`skill`、`connection` 两个字段在 `skill`、`mcp` 成功改动了技能或连接时由 server 填上，网页据此显示事件行；`deliverable` 段带 `toolCallId`（交付它的那次 `deliver` 调用），网页在那次调用成功后只显示卡片；换机器后的事件行是新的段 `machine-changed`。
 
 ### 6.4 一次任务的流程
 
@@ -539,7 +554,7 @@ sequenceDiagram
   S->>S: 保存 Bot 的回复和 Bot 记忆，更新任务状态
 ```
 
-0.2 新增的几步：附件先上传再随消息发出，任务开始前由 runner 下载（D7）；Bot 记忆随 `job` 下发、随 `done` 报回，主本在 server（D1）；由 server 执行的工具都走 `call` / `result`，连接工具由 server 去调 MCP 服务，凭证不到机器上（D5）；成果经 HTTP 上传（D2）；技能用到时才经 HTTP 取到机器上（D4）。
+0.2 新增的几步：附件先上传再随消息发出，任务开始前由 runner 下载（D7）；Bot 记忆随 `job` 下发、随 `done` 报回，主本在 server（D1）；由 server 执行的工具都走 `call` / `result`，连接工具由 server 去调 MCP 服务，凭证不到机器上（D5）；成果经 HTTP 上传（D2）；技能用到时才经 HTTP 取到机器上（D4）；`team_memory` 改完后工具结果里带回全文（D6）。插话带来的附件同样先下载再交给模型。
 
 ### 6.5 数据表
 
@@ -565,7 +580,7 @@ sequenceDiagram
 | `connections` | 连接（D5）：归属、名称（同一归属下唯一）、类型（远程的 HTTP 或本机命令）、地址和请求头或命令、参数和环境变量（存原文，可能含 `${secret:…}`、`${env:…}`）、是否启用、最近一次连上时的工具清单。是否连上不落库 |
 | `connection_secrets` | 成员填的凭证（D5）：连接、名称、值、谁填的、什么时候。和连接的其他设置分开存，列出连接时不读值 |
 
-删除规则：移除机器时，上面的 Bot 不删，变成没有机器（`bots.machine_id`、`runs.machine_id` 置空）；删 Bot 时它自己的对话、任务、例行任务、成果、它自己的技能和连接一起删除；Bot 或成员被删后，它们在群聊里的消息保留。成果和附件的引用被级联删掉后，没人引用的文件由 server 定期清掉（`files.ts` 的 `sweepOrphans`），上传后 24 小时没发出去的附件也一样。主键都是文本。迁移只有一份 `0000_init.sql`（0.2 起重新生成，不保留 0.1 的数据）。
+删除规则：移除机器时，上面的 Bot 不删，变成没有机器（`bots.machine_id`、`runs.machine_id` 置空）；删 Bot 时它自己的对话、任务、例行任务、成果、它自己的技能和连接一起删除；Bot 或成员被删后，它们在群聊里的消息保留。成果和附件的引用被级联删掉后，没人引用的文件由 server 每小时清一次（`files.ts` 的 `sweepOrphans`，启动时先清一次）：上传后 24 小时没发出去的附件删掉，成果的文件建好后有 10 分钟的宽限；所以删掉成果、Bot 或对话后，文件内容最多在磁盘上多留一小时。技能、技能文件、连接按名称排序时用字节顺序（`collate "C"`，`db.ts` 的 `byBytes`），不随数据库的区域设置变（macOS 和 Linux 上的 PostgreSQL 默认排出来不一样）。主键都是文本。迁移只有一份 `0000_init.sql`（0.2 起重新生成，不保留 0.1 的数据）。
 
 文字增量只实时推给前端，不入库；入库的是 Bot 的完整回复和工具调用（结果截断到 4 KB）。
 
