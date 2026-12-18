@@ -83,7 +83,7 @@ export function GroupChatView({
   dir: ConversationDirectory;
   now: number;
   candidates: readonly MentionCandidate[];
-  onSend: (text: string) => Promise<unknown> | void;
+  onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
   onStop: (runId: string) => Promise<unknown> | void;
   menu?: ChatMenu;
 }) {

@@ -45,7 +45,7 @@ export function BotChatView({
   older?: OlderMessages;
   dir: ConversationDirectory;
   now: number;
-  onSend: (text: string) => Promise<unknown> | void;
+  onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
   const send = useAction(onSend);
@@ -97,7 +97,7 @@ export function BotChatView({
                   variant="outline"
                   size="sm"
                   disabled={send.pending}
-                  onClick={() => void send.run(text)}
+                  onClick={() => void send.run(text, [])}
                 >
                   {text}
                 </Button>

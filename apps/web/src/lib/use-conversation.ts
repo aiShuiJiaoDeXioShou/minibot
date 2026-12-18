@@ -3,7 +3,7 @@
  * 消息缓存由 `/ws` 的事件保持最新（`lib/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { OlderMessages } from "@/components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "@/components/chat/composer.tsx";
 import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
@@ -28,6 +28,12 @@ export function useConversation(chatId: string) {
   const session = useQuery(sessionQuery);
   const send = useSendMessage(chatId);
   const stop = useStopRun();
+  const { mutateAsync: sendBody } = send;
+  const onSend = useCallback(
+    (text: string, attachments: string[]) =>
+      sendBody({ text, ...(attachments.length > 0 && { attachments }) }),
+    [sendBody],
+  );
 
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
   const dir = useMemo<ConversationDirectory>(() => {
@@ -79,7 +85,7 @@ export function useConversation(chatId: string) {
     older,
     dir,
     candidates,
-    onSend: send.mutateAsync,
+    onSend,
     onStop: stop.mutateAsync,
   };
 }

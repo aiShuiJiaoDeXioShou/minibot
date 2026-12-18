@@ -8,6 +8,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { SendMessageBody } from "@minibot/protocol/api";
 import { api } from "@/lib/api.ts";
 import { keys } from "@/lib/keys.ts";
 import { insertMessage, olderCursor } from "@/lib/messages.ts";
@@ -55,8 +56,8 @@ export const messagesQuery = (chatId: string) =>
 export function useSendMessage(chatId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) =>
-      api("POST /api/chats/:id/messages", { params: { id: chatId }, body: { text } }),
+    mutationFn: (body: SendMessageBody) =>
+      api("POST /api/chats/:id/messages", { params: { id: chatId }, body }),
     onSuccess: (message) =>
       client.setQueryData(
         messagesQuery(chatId).queryKey,

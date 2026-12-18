@@ -88,15 +88,21 @@ const MessageBody = memo(function MessageBody({
   dir: ConversationDirectory;
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
-  const out: ReactNode[] = message.parts.flatMap((part, index) =>
-    renderPart(part, index, { self, mentions, dir, parts: message.parts }),
-  );
   // 跳到消息（`?message=`，见 `chat-pane.tsx`）用的锚点；绝对定位，不占消息之间的间距。
-  out.unshift(
+  const out: ReactNode[] = [
     <span key="anchor" id={messageAnchor(message.id)} aria-hidden className="absolute" />,
-  );
+  ];
+  // 附件在文字气泡上面；只发了附件时那段文字是空的，不画气泡。
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
+  const parts = message.attachments?.length
+    ? message.parts.filter((part) => part.kind !== "text" || part.text !== "")
+    : message.parts;
+  out.push(
+    ...parts.flatMap((part, index) =>
+      renderPart(part, index, { self, mentions, dir, parts: message.parts }),
+    ),
+  );
   const run = message.run;
   if (run && message.author.kind === "bot") {
     const botId = message.author.id;

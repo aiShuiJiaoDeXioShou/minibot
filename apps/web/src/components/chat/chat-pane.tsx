@@ -108,7 +108,8 @@ export function ChatPane({
     if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
+    <div data-drop-zone className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {/* `relative`：消息的锚点是绝对定位的，要以这里为参照，`scrollIntoView` 才会滚动这个区域。 */}
         <div className="relative mx-auto max-w-content px-4 pt-6 pb-4 md:px-6">

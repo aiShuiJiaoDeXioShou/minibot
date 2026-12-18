@@ -24,6 +24,7 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import type { LoginStep, RunStatus } from "@minibot/protocol/api";
+import { AttachmentsGallery } from "@/design/attachments.tsx";
 import { usePaths } from "@/lib/paths.ts";
 import { ThemePicker } from "@/views/settings.tsx";
 
@@ -317,6 +318,13 @@ export function Gallery() {
             </label>
             <CopyField value="http://192.168.1.10:3000/hook/9pLc2vRtXw7Bq4mZ" label="复制链接" />
           </Card>
+        </Section>
+
+        <Section
+          title="附件"
+          description="成员随消息交给 Bot 的文件（D7）：输入框里待发送的附件、超限的说明、消息里的附件。"
+        >
+          <AttachmentsGallery />
         </Section>
 
         <Section
