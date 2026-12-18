@@ -16,6 +16,7 @@ import { CopyField } from "@/components/copy-field.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { InlineText } from "@/components/markdown.tsx";
 import { ModelLoginDialog } from "@/components/model-login.tsx";
+import { ConnectionParts } from "@/design/connections.tsx";
 import { OnlineBadge, RunBadge } from "@/components/status.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -396,6 +397,13 @@ export function Gallery() {
             <EventLine>已修改例行任务「每日巡检」</EventLine>
             <EventLine>已删除例行任务「每日巡检」</EventLine>
           </Card>
+        </Section>
+
+        <Section
+          title="连接和凭证卡片"
+          description="Bot 加了连接时是一行事件；要令牌时它的回复里出现凭证卡片，任何成员填了都行，值只存在 server 上。"
+        >
+          <ConnectionParts />
         </Section>
 
         <Section

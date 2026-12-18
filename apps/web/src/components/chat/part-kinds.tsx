@@ -3,26 +3,27 @@
  * 加一种段落：在 `@minibot/protocol/api` 的 `Part` 里加上，写一个组件，在这里登记一行；漏了登记类型检查会报错。
  */
 import type { ReactNode } from "react";
+import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
 import { DeliverableCard, placeDeliverables } from "@/components/chat/deliverable-card.tsx";
 import { Bubble, EventLine, ToolCall } from "@/components/chat/parts.tsx";
 import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
 import { SkillEventLine } from "@/components/chat/skill-event.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { parseBlocks } from "@/lib/markdown.ts";
+import { connectionEventText } from "@/lib/connections.ts";
 import { routineEventText } from "@/lib/routines.ts";
 import { skillEventText } from "@/lib/skills.ts";
 import { zh } from "@/lib/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
 /**
- * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，
- * 按 id 查成员的名称（换机器的事件行写是谁换的，查不到时是 `undefined`），
+ * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，按 id 查成员和 Bot 的名称（`dir`），
  * 以及这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，见 `placeDeliverables`）。
  */
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
-  memberName: (id: string) => string | undefined;
+  dir: Pick<ConversationDirectory, "bots" | "members">;
   parts: readonly Part[];
 };
 
@@ -49,8 +50,8 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
-  tool: (part, _key, { parts }) => {
+  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`mcp` 工具改动了一条连接、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
+  tool: (part, _key, { parts, dir }) => {
     // `deliver` 成功了：这一行换成它交付的卡片。
     const cards = placeDeliverables(parts).byCall.get(part.id);
     if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);
@@ -64,6 +65,17 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           已更新团队记忆
         </EventLine>
       );
+    const owner = part.connection?.owner;
+    const connection = connectionEventText(
+      part,
+      owner?.kind === "bot" ? dir.bots.get(owner.botId)?.name : undefined,
+    );
+    if (connection)
+      return (
+        <EventLine key={part.id} icon="plug">
+          {connection}
+        </EventLine>
+      );
     const event = routineEventText(part);
     if (event) return <EventLine key={part.id}>{event}</EventLine>;
     if (skillEventText(part)) return <SkillEventLine key={part.id} part={part} />;
@@ -73,10 +85,18 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (
       <DeliverableCard key={key} part={part} />
     ),
-  secret: (part, key) => <SecretCard key={key} part={part} />,
-  "secret-filled": (part, key) => <SecretFilledLine key={key} part={part} />,
-  "machine-changed": (part, key, { memberName }) => {
-    const who = memberName(part.memberId) ?? "已离开的成员";
+  secret: (part, key, { dir }) => (
+    <SecretCard
+      key={key}
+      part={part}
+      filledBy={part.filledBy ? dir.members.get(part.filledBy)?.name : undefined}
+    />
+  ),
+  "secret-filled": (part, key, { dir }) => (
+    <SecretFilledLine key={key} part={part} memberName={dir.members.get(part.memberId)?.name} />
+  ),
+  "machine-changed": (part, key, { dir }) => {
+    const who = dir.members.get(part.memberId)?.name ?? "已离开的成员";
     return (
       <EventLine key={key} icon="machine">
         {part.machine ? zh`${who}把它换到了${part.machine}` : zh`${who}取消了它的机器`}

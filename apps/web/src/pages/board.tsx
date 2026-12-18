@@ -4,6 +4,7 @@
  * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/events.ts` 处理。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { deliverableWhere } from "@/components/deliverable-list.tsx";
 import { LoadError, Loading } from "@/components/layout.tsx";
 import { errorText } from "@/lib/api.ts";
@@ -11,13 +12,14 @@ import { type BoardTab, usePaths } from "@/lib/paths.ts";
 import { membersQuery } from "@/lib/queries/account.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
 import { chatsQuery } from "@/lib/queries/chats.ts";
+import { connectionsQuery } from "@/lib/queries/connections.ts";
 import { deliverablesQuery } from "@/lib/queries/deliverables.ts";
 import { machinesQuery } from "@/lib/queries/machines.ts";
 import { memoryQuery } from "@/lib/queries/memory.ts";
 import { overviewQuery } from "@/lib/queries/overview.ts";
 import { settingsQuery } from "@/lib/queries/settings.ts";
 import { useNow } from "@/lib/use-now.ts";
-import { BoardConnectionsView } from "@/views/board/connections.tsx";
+import { BoardConnectionsView, connectionAnchor } from "@/views/board/connections.tsx";
 import { BoardDeliverablesView } from "@/views/board/deliverables.tsx";
 import { BoardFrame } from "@/views/board/frame.tsx";
 import { BoardMemoryView } from "@/views/board/memory.tsx";
@@ -113,6 +115,33 @@ function DeliverablesTab() {
   );
 }
 
+// 「连接」（D5）：连接列表，加上写组头用的 Bot 列表、找卡片所在页面用的对话列表。地址带 `#connection-<id>` 时展开那一条。
+function ConnectionsTab() {
+  const connections = useQuery(connectionsQuery);
+  const bots = useQuery(botsQuery);
+  const chats = useQuery(chatsQuery);
+  const { hash } = useLocation();
+  if (!connections.data)
+    return connections.isError ? (
+      <LoadError
+        what="连接"
+        error={errorText(connections.error)}
+        onRetry={() => void connections.refetch()}
+      />
+    ) : (
+      <Loading />
+    );
+  const focus = connections.data.find((c) => hash === `#${connectionAnchor(c.id)}`)?.id;
+  return (
+    <BoardConnectionsView
+      connections={connections.data}
+      bots={bots.data ?? []}
+      chats={chats.data ?? []}
+      focus={focus}
+    />
+  );
+}
+
 /**
  * 看板页。
  * @param props.tab 当前是哪个标签，由路由表按地址给
@@ -123,7 +152,7 @@ export function BoardPage({ tab }: { tab: BoardTab }) {
       {tab === "overview" && <OverviewTab />}
       {tab === "memory" && <MemoryTab />}
       {tab === "skills" && <BoardSkillsView />}
-      {tab === "connections" && <BoardConnectionsView />}
+      {tab === "connections" && <ConnectionsTab />}
       {tab === "deliverables" && <DeliverablesTab />}
     </BoardFrame>
   );

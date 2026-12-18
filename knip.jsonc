@@ -12,7 +12,6 @@
     "apps/web/src/lib/files.ts": ["files"],
     "apps/web/src/lib/queries/deliverables.ts": ["files"],
     "apps/web/src/lib/queries/skills.ts": ["files"],
-    "apps/web/src/lib/queries/connections.ts": ["files"],
     "apps/web/src/lib/queries/overview.ts": ["files"],
     "apps/web/src/lib/queries/uploads.ts": ["files"],
     // D4 物化技能、D7 下载附件的目录

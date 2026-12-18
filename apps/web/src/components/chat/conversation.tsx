@@ -79,17 +79,17 @@ const MessageBody = memo(function MessageBody({
   message,
   self,
   mentions,
-  memberName,
+  dir,
   onStop,
 }: {
   message: Message;
   self: boolean;
   mentions: ReadonlySet<string>;
-  memberName: (id: string) => string | undefined;
+  dir: ConversationDirectory;
   onStop: (runId: string) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = message.parts.flatMap((part, index) =>
-    renderPart(part, index, { self, mentions, memberName, parts: message.parts }),
+    renderPart(part, index, { self, mentions, dir, parts: message.parts }),
   );
   // 跳到消息（`?message=`，见 `chat-pane.tsx`）用的锚点；绝对定位，不占消息之间的间距。
   out.unshift(
@@ -153,7 +153,7 @@ export function Conversation({
             message={m}
             self={self}
             mentions={mentions}
-            memberName={memberName}
+            dir={dir}
             onStop={onStop}
           />
         ));

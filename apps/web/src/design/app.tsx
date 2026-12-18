@@ -16,6 +16,7 @@ import { Sidebar } from "@/components/sidebar.tsx";
 import { deliverableWhere } from "@/components/deliverable-list.tsx";
 import { designBoard } from "@/design/board.ts";
 import { designDeliverables, designDeliverMessage } from "@/design/deliverables.ts";
+import { DESIGN_CONNECTIONS } from "@/design/connections.tsx";
 import { Gallery } from "@/design/gallery.tsx";
 import { DesignReads } from "@/design/reads.tsx";
 import { actions, useDesign } from "@/design/store.ts";
@@ -283,8 +284,7 @@ function DesignMachines() {
   );
 }
 
-// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的；地址带 ?empty 时看空状态。
-// shortcut: 设计稿的看板「连接」等 D5 接上后换成假数据（假数据放在 `design/` 下自己的文件里）。
+// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的，「连接」用 `connections.tsx` 的；地址带 ?empty 时看空状态。
 function DesignBoard({ tab }: { tab: BoardTab }) {
   const s = useDesign();
   const { chats, timezone } = s;
@@ -307,7 +307,9 @@ function DesignBoard({ tab }: { tab: BoardTab }) {
       )}
       {tab === "memory" && <BoardMemoryView memory={board.memory} bots={bots} now={now} />}
       {tab === "skills" && <BoardSkillsView />}
-      {tab === "connections" && <BoardConnectionsView />}
+      {tab === "connections" && (
+        <BoardConnectionsView connections={DESIGN_CONNECTIONS} bots={bots} chats={chats} />
+      )}
       {tab === "deliverables" && (
         <BoardDeliverablesView
           items={designDeliverables(now)}
