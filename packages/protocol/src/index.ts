@@ -261,8 +261,12 @@ export type Job = {
   prompt: string;
 };
 
-/** 插话：把 `text` 作为用户消息插进正在执行的任务。任务已结束时 runner 忽略它。 */
-export type Steer = { type: "steer"; jobId: string; text: string };
+/**
+ * 插话：把 `text` 作为用户消息插进正在执行的任务。任务已结束时 runner 忽略它。
+ * `attachments`（D7）是这条插话的消息里的附件，runner 和 `job.attachments` 一样下载、写明路径；之后这次任务可以用
+ * `ATTACHMENT_PATH` 下载它们。没有附件时没有这个字段。
+ */
+export type Steer = { type: "steer"; jobId: string; text: string; attachments?: JobAttachment[] };
 
 /** 停止任务。任务已结束时 runner 忽略它。 */
 export type Abort = { type: "abort"; jobId: string };
@@ -538,6 +542,9 @@ const mcpTool = shape({
   connection: str,
   tool: str,
 });
+const jobAttachments: Check = (v) =>
+  Array.isArray(v) &&
+  v.every(shape({ id: str, messageId: str, name: str, size: count, mime: str }));
 
 const serverMessage = tagged("type", {
   welcome: shape({ acked: (v) => isObject(v) && Object.values(v).every(count) }),
@@ -551,12 +558,10 @@ const serverMessage = tagged("type", {
     botMemory: str,
     skills: (v) => Array.isArray(v) && v.every(shape({ name: str, description: str, owner })),
     mcpTools: (v) => Array.isArray(v) && v.every(mcpTool),
-    attachments: (v) =>
-      Array.isArray(v) &&
-      v.every(shape({ id: str, messageId: str, name: str, size: count, mime: str })),
+    attachments: jobAttachments,
     prompt: str,
   }),
-  steer: shape({ jobId: str, text: str }),
+  steer: shape({ jobId: str, text: str, attachments: optional(jobAttachments) }),
   abort: shape({ jobId: str }),
   ack: shape({ jobId: str }),
   result: (v) =>
