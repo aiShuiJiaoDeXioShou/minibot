@@ -29,6 +29,7 @@
 - `apps/server`：HTTP、WebSocket、数据库。只有它连数据库。
 - `apps/runner`：每台机器上的常驻进程。
 - `apps/web`：React 页面，构建结果由 server 托管。
+- 加一种工具或一种消息段落，各在一处登记：由 server 执行的工具在 server 的 `calls.ts`，runner 的工具和系统提示词段落在 runner 的 `features.ts`，消息里的段落怎么显示在 web 的 `components/chat/part-kinds.tsx`。
 - `packages/protocol`：runner ↔ server 的消息类型与校验。
 - `packages/service`：把进程注册成 systemd 服务，server 和 runner 共用。
 - `packages/lint-rules`：本仓库自己的 oxlint 规则。
@@ -74,6 +75,7 @@
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。
 - **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处校验一次（参照 `parseHello`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
 - **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
+- **按名称排序随数据库的区域设置变。** macOS 和 Linux 上 PostgreSQL 默认的排序规则不同（Linux 的 `en_US.UTF-8` 忽略大小写和连字符），`order by` 名称、路径排出来不一样，本机测试过了 CI 上失败。要固定顺序的列用 `db.ts` 的 `byBytes`。
 - **测试之间共用数据。** 需要数据库的测试用 `apps/server/src/testing.ts` 的 `useTestDatabase()`，每个测试文件一个临时库；同一个文件里的测试共用这个库，数据不会自动清掉，断言不要依赖表是空的。
 - **新建的包缺 `version` 字段。** workspace 里的每个包都要有 `version`，否则 `pnpm pack` 失败。
 - **验证时起的进程没有结束，或者动了别人的进程。** 不要用 `pnpm dev:*` 做验证，它带 `--watch`，不会退出。直接跑 `PORT=3917 node apps/cli/src/cli.ts server &`，记下 PID，验证完按 PID 结束。不占用 3000 端口，不用 `pkill -f` 按名字结束进程。要看网页时，Vite 用 `MINIBOT_SERVER=http://localhost:3917` 指向验证用的 server；验证用的数据库单独建一个，不用开发库。
