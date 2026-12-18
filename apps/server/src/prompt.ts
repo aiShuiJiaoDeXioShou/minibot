@@ -140,7 +140,7 @@ export function unusableModelNotice(reason: string): string {
 
 /**
  * 一条 Bot 的回复在别的 Bot 的背景里写成什么：只取文字和 server 替它说的话，不带工具调用和它们的输出（PRD C-6）。
- * 换机器的事件行（D1）写成一句说明，让 Bot 知道自己换了地方。
+ * 换机器的事件行（D1）写成一句说明，让 Bot 知道自己换了地方；交付的文件（D2）写成一行「（交付了文件 xxx：说明）」。
  * 没有文字时按任务状态写一句说明；已经完成却没有文字的返回空字符串，调用方不把它放进背景。
  * @param status 这条回复对应的任务的状态；没有任务（机器离线时的提示）时不传
  * @param memberName 按 id 查成员的名称，写换机器的是谁；查不到时写「一位成员」
@@ -158,6 +158,8 @@ export function replyText(
         const who = memberName?.(part.memberId);
         return `（${machineChangeText(who ? `成员 ${who}` : "一位成员", part.machine)}）`;
       }
+      if (part.kind === "deliverable")
+        return `（交付了文件 ${part.file.name}${part.note ? `：${part.note}` : ""}${part.removed ? "，后来被成员删除了" : ""}）`;
       return "";
     })
     .filter((piece) => piece.trim() !== "")

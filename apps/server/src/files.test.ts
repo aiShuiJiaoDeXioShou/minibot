@@ -5,17 +5,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { describe, test } from "node:test";
-import { createFileStore, FileTooLargeError, filePreview, fileRef } from "./files.ts";
+import { createFileStore, detectMime, FileTooLargeError, filePreview, fileRef } from "./files.ts";
 import { files } from "./schema.ts";
 import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
 
-test("filePreview 按类型、文件名和大小决定怎么预览", () => {
-  assert.equal(filePreview("a.png", "image/png", 10), "image");
-  assert.equal(filePreview("报告.md", "application/octet-stream", 10), "markdown");
-  assert.equal(filePreview("a.log", "application/octet-stream", 10), "text");
-  assert.equal(filePreview("a.json", "application/json", 10), "text");
-  assert.equal(filePreview("a.log", "text/plain", 2 * 1024 * 1024), undefined);
-  assert.equal(filePreview("a.tar.gz", "application/gzip", 10), undefined);
+test("detectMime 按开头的字节和文件名判断，不看声明的类型", () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(detectMime("a.txt", png, true), "image/png");
+  assert.equal(detectMime("a.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xe0]), true), "image/jpeg");
+  assert.equal(detectMime("a", Buffer.from("GIF89a..."), true), "image/gif");
+  assert.equal(detectMime("a", Buffer.from("RIFF\0\0\0\0WEBPVP8 "), true), "image/webp");
+  assert.equal(detectMime("a.gz", Buffer.from([0x1f, 0x8b, 8]), true), "application/gzip");
+  assert.equal(detectMime("报告.md", Buffer.from("# 巡检"), true), "text/markdown");
+  assert.equal(detectMime("a.log", Buffer.from("ok"), true), "text/plain");
+  assert.equal(detectMime("noext", Buffer.from("ok"), true), "text/plain");
+  assert.equal(detectMime("a.svg", Buffer.from("<svg/>"), true), "image/svg+xml");
+  assert.equal(detectMime("a.png", Buffer.from("<html>"), true), "text/plain");
+  assert.equal(detectMime("a.bin", Buffer.from([1, 0, 2]), true), "application/octet-stream");
+  assert.equal(
+    detectMime("a.txt", Buffer.from([0xff, 0xfe, 0x41]), true),
+    "application/octet-stream",
+  );
+  // 截断处落在一个汉字中间不算出错，整个文件以这种方式结尾才算
+  const cut = Buffer.from("巡检").subarray(0, 4);
+  assert.equal(detectMime("a.txt", cut, false), "text/plain");
+  assert.equal(detectMime("a.txt", cut, true), "application/octet-stream");
+});
+
+test("filePreview 按存下的类型和大小决定怎么预览；HTML、SVG 不预览", () => {
+  assert.equal(filePreview("image/png", 10), "image");
+  assert.equal(filePreview("image/svg+xml", 10), undefined);
+  assert.equal(filePreview("text/html", 10), undefined);
+  assert.equal(filePreview("text/markdown", 10), "markdown");
+  assert.equal(filePreview("text/plain", 10), "text");
+  assert.equal(filePreview("application/json", 10), "text");
+  assert.equal(filePreview("text/plain", 2 * 1024 * 1024), undefined);
+  assert.equal(filePreview("application/gzip", 10), undefined);
 });
 
 describe("文件存储", { skip: skipWithoutDatabase }, () => {
@@ -26,7 +51,6 @@ describe("文件存储", { skip: skipWithoutDatabase }, () => {
     const store = createFileStore(t.db, dir);
     const row = await store.save({
       name: "../报告.md",
-      mime: "text/markdown",
       body: new TextEncoder().encode("# 巡检\n"),
       max: 100,
     });
@@ -45,13 +69,12 @@ describe("文件存储", { skip: skipWithoutDatabase }, () => {
   test("网页的流也能存；超过上限时抛错，什么都不留下", async () => {
     const store = createFileStore(t.db, dir);
     const stream = new Blob(["a".repeat(50)]).stream();
-    const row = await store.save({ name: "a.txt", mime: "text/plain", body: stream, max: 50 });
+    const row = await store.save({ name: "a.txt", body: stream, max: 50 });
     assert.equal(row.size, 50);
     const before = (await t.db.select().from(files)).length;
     await assert.rejects(
       store.save({
         name: "b.txt",
-        mime: "text/plain",
         body: new Blob(["a".repeat(51)]).stream(),
         max: 50,
       }),
@@ -65,7 +88,6 @@ describe("文件存储", { skip: skipWithoutDatabase }, () => {
     const store = createFileStore(t.db, dir);
     const row = await store.save({
       name: "x",
-      mime: "text/plain",
       body: new Uint8Array(1),
       max: 10,
     });

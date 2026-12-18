@@ -188,6 +188,15 @@ test("别的 Bot 的回复只取文字和提示，不带工具调用；没有文
     "（机器离线，未执行。最后在线：昨天 23:47。）",
   );
   assert.equal(replyText([tool], "succeeded"), "");
+  const file = { id: "f1", name: "报告.md", size: 10, mime: "text/markdown" };
+  assert.equal(
+    replyText([
+      { kind: "text", text: "磁盘正常。" },
+      { kind: "deliverable", deliverableId: "d1", toolCallId: "t2", file, note: "巡检报告" },
+      { kind: "deliverable", deliverableId: "d2", toolCallId: "t3", file, removed: true },
+    ]),
+    "磁盘正常。\n\n（交付了文件 报告.md：巡检报告）\n\n（交付了文件 报告.md，后来被成员删除了）",
+  );
   assert.equal(replyText([], "failed"), "（任务失败，没有回复）");
   assert.equal(replyText([tool], "cancelled"), "（任务被停止，没有回复）");
   assert.equal(replyText([], "running"), "（还在执行，暂时没有回复）");

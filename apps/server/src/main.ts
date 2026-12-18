@@ -21,7 +21,7 @@ import { createApi } from "./api/index.ts";
 import { DatabaseSetupError, openDatabase } from "./db.ts";
 import { callHandlers } from "./calls.ts";
 import { createEvents } from "./events.ts";
-import { createFileStore } from "./files.ts";
+import { createFileStore, startSweeping } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
 import { createJoinKey } from "./join-key.ts";
@@ -92,6 +92,8 @@ const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await routines.start();
 const files = createFileStore(db);
+// 删 Bot、删对话、删成果之后没人引用的文件，和一直没发出去的附件，每小时清一次。
+startSweeping(files);
 const deps: ApiDeps = {
   db,
   hub,
