@@ -4,7 +4,7 @@
 
 Bot 是团队的成员：每个 Bot 一条全团队共用的对话，上下文和记忆由它自己管；可以换到别的机器上干活。它能给自己建例行任务（定时、webhook），把报告写成文件交给团队（成果），读成员随消息发来的附件，用团队让它装上的技能（Agent Skills 格式），经连接（MCP）调用外部服务，令牌由成员在对话里的凭证卡片上填、只存在 server 上。记忆、技能、连接都只在对话里让 Bot 改，网页上的「看板」只读。
 
-**没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限直接操作机器，所有成员权限相同，webhook 链接本身就是凭证，本机命令类型的连接以 server 的系统用户在 server 那台机器上运行。server 只提供 HTTP，放到公网要自己用反向代理加 HTTPS。只适合成员之间完全互信的小团队。
+**没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限直接操作机器，所有成员权限相同，webhook 链接本身就是凭证，本机命令类型的连接以 server 的系统用户在 server 那台机器上运行（只有主机上的 Bot 能加）。server 只提供 HTTP，放到公网要自己用反向代理加 HTTPS。只适合成员之间完全互信的小团队。
 
 需要 Node 22.19 或更高版本，server 还需要 PostgreSQL 16 或更高版本（自己安装并建一个空库）。
 
@@ -18,7 +18,7 @@ minibot reset-password <邮箱>
 ```
 
 - `minibot server`：启动 server（网页、接口、模型转发），并在本机自动拉起一个 runner，装好就有一个可以对话的主机 Bot。
-- `minibot runner`：在一台机器上运行 runner，连上 server 后出现在机器列表里。加入密钥在网页的「设置」里查看。
+- `minibot runner`：在一台机器上运行 runner，连上 server 后出现在机器列表里。加入密钥在网页的「设置」里查看，只在这台机器第一次加入时用到；加入后 server 发给它一份机器凭证，存在 `~/.minibot/machine.json`，以后用它连接，所以更换加入密钥不影响已经加入的机器。在网页上移除的机器要重新加入，先删掉这个文件再用加入密钥启动。
 - `minibot reset-password`：谁都登不上网页时，在 server 那台机器上给某个成员生成一条重置密码的链接（24 小时有效、只能用一次）。直接连数据库，不需要 server 正在运行，用和 server 一样的 `DATABASE_URL`、`MINIBOT_URL`、`PORT`。能登录的话，更简单的办法是让同事在「设置」的成员列表里生成。
 - `minibot auth`：在终端里接入模型（等同于 pi 的 `auth` 命令），作为网页接入的备用。不带参数时打印完整用法。
 - `--install-service`：注册成 systemd 系统服务（只支持 Linux，需要 root 权限）。
