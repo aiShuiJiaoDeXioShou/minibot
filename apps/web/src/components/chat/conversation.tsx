@@ -14,10 +14,12 @@ import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
 import { MessageAttachments } from "@/components/chat/attachments.tsx";
 import { renderPart } from "@/components/chat/part-kinds.tsx";
 import { EventLine, RunLine } from "@/components/chat/parts.tsx";
+import { WorkLog } from "@/components/chat/work-log.tsx";
 import { formatTime } from "@/lib/format.ts";
 import { messageAnchor } from "@/lib/paths.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
 import { zh } from "@/lib/spacing.ts";
+import { segmentParts } from "@/lib/work-log.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
@@ -98,11 +100,11 @@ const MessageBody = memo(function MessageBody({
   const parts = message.attachments?.length
     ? message.parts.filter((part) => part.kind !== "text" || part.text !== "")
     : message.parts;
-  out.push(
-    ...parts.flatMap((part, index) =>
-      renderPart(part, index, { self, mentions, dir, parts: message.parts }),
-    ),
-  );
+  // 连续的工具调用合成一段工作记录，其余段落各自画。
+  for (const seg of segmentParts(parts, message.parts)) {
+    if (seg.kind === "work") out.push(<WorkLog key={seg.key} steps={seg.steps} />);
+    else out.push(renderPart(seg.part, seg.index, { self, mentions, dir, parts: message.parts }));
+  }
   const run = message.run;
   if (run && message.author.kind === "bot") {
     const botId = message.author.id;

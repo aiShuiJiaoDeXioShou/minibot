@@ -2,7 +2,8 @@
  * 设计稿里连接（D5）的假数据和组件一览：看板「连接」用的连接列表，以及对话里凭证卡片的几种样子、填完之后的那一行、
  * `mcp` 的事件行和连接工具的调用。正式页面不引用这里。
  */
-import { EventLine, ToolCall } from "@/components/chat/parts.tsx";
+import { EventLine } from "@/components/chat/parts.tsx";
+import { WorkLog } from "@/components/chat/work-log.tsx";
 import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
 import { Card } from "@/components/ui/card.tsx";
 import { connectionEventText } from "@/lib/connections.ts";
@@ -140,27 +141,27 @@ export function ConnectionParts() {
         }}
         memberName="小李"
       />
-      <ToolCall
-        part={{
-          kind: "tool",
-          id: "x2",
-          tool: "mcp__github__create_issue",
-          target:
-            '{"owner":"acme","repo":"ops","title":"备份脚本在 2 号盘满时失败","body":"每晚 02:00 的备份在 /mnt/backup 写满后退出码 1……"}',
-          mcp: { connectionId: "cn-github", connection: "github", tool: "create_issue" },
-          state: "ok",
-          output: "已创建 issue #128：https://github.com/acme/ops/issues/128",
-        }}
-      />
-      <ToolCall
-        part={{
-          kind: "tool",
-          id: "x3",
-          tool: "mcp",
-          target: "reconnect grafana",
-          state: "ok",
-          output: "已重新连接 grafana。连接 grafana 在等待凭证：GRAFANA_TOKEN。",
-        }}
+      <WorkLog
+        steps={[
+          {
+            kind: "tool",
+            id: "x2",
+            tool: "mcp__github__create_issue",
+            target:
+              '{"owner":"acme","repo":"ops","title":"备份脚本在 2 号盘满时失败","body":"每晚 02:00 的备份在 /mnt/backup 写满后退出码 1……"}',
+            mcp: { connectionId: "cn-github", connection: "github", tool: "create_issue" },
+            state: "ok",
+            output: "已创建 issue #128：https://github.com/acme/ops/issues/128",
+          },
+          {
+            kind: "tool",
+            id: "x3",
+            tool: "mcp",
+            target: "reconnect grafana",
+            state: "ok",
+            output: "已重新连接 grafana。连接 grafana 在等待凭证：GRAFANA_TOKEN。",
+          },
+        ]}
       />
     </Card>
   );

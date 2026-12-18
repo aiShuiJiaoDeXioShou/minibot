@@ -1,0 +1,106 @@
+/**
+ * 工作记录（DESIGN.md「工作记录」）：一条回复里连续的工具调用，先收起成一句灰色的摘要，点开是一列单行的步骤，
+ * 再点某一步，在它下面显示完整的命令和输出。哪些段落算作一步、摘要怎么写，见 `lib/work-log.ts`。
+ *
+ * 还有步骤在执行时默认展开，全部结束后默认收起；成员点过之后以成员的选择为准，不再跟着状态变。
+ */
+import { useState } from "react";
+import { Icon, type IconName } from "@/components/icon.tsx";
+import { WorkingDots } from "@/components/status.tsx";
+import { stepText, type ToolPart, workSummary } from "@/lib/work-log.ts";
+import { cn } from "@/lib/utils.ts";
+
+const TOOL_ICONS: Partial<Record<string, IconName>> = {
+  bash: "terminal",
+  routine: "clock",
+  skill: "skill",
+  mcp: "plug",
+  team_memory: "memory",
+};
+
+function toolIcon(tool: string): IconName {
+  return TOOL_ICONS[tool] ?? (tool.startsWith("mcp__") ? "plug" : "file");
+}
+
+/**
+ * 一段工作记录。
+ * @param props.steps 连续的工具调用，至少一步，都是 `isWorkStep` 认可的
+ */
+export function WorkLog({ steps }: { steps: readonly ToolPart[] }) {
+  const [chosen, setChosen] = useState<boolean>();
+  const summary = workSummary(steps);
+  const open = chosen ?? summary.running;
+  return (
+    <div className="flex min-w-0 flex-col self-stretch">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setChosen(!open)}
+        className="flex min-w-0 cursor-pointer items-center gap-1.5 self-start px-4 py-0.5 text-left text-label-md text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <span className="min-w-0 truncate">{summary.text}</span>
+        {summary.failed > 0 && (
+          <span className="shrink-0 text-destructive">{summary.failed} 步失败</span>
+        )}
+        {summary.running && <WorkingDots className="shrink-0" />}
+        <Icon
+          name={open ? "chevron-down" : "chevron-right"}
+          className="shrink-0 text-faint-foreground"
+        />
+      </button>
+      {open && (
+        <ul className="flex min-w-0 flex-col pl-4">
+          {steps.map((step) => (
+            <li key={step.id} className="min-w-0">
+              <WorkStep part={step} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** 工作记录里的一步：一行图标加命令，点了在下面展开完整的命令和输出。 */
+function WorkStep({ part }: { part: ToolPart }) {
+  const [open, setOpen] = useState(false);
+  const { label, full } = stepText(part);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          "flex w-full min-w-0 cursor-pointer items-center gap-2 px-4 py-0.5 text-left text-label-md transition-colors hover:text-foreground",
+          open ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        <Icon name={toolIcon(part.tool)} className="shrink-0" />
+        <span className="min-w-0 truncate">{label}</span>
+        {part.state === "error" && (
+          <span className="shrink-0 text-label-sm text-destructive">失败</span>
+        )}
+        {part.state === "running" && <WorkingDots className="shrink-0" />}
+      </button>
+      {open && (
+        <div className="mt-1 mb-2 ml-10 overflow-hidden rounded-lg border bg-card">
+          {full && (
+            <pre className="max-h-80 overflow-auto px-3.5 py-2 font-mono text-mono-sm break-all whitespace-pre-wrap">
+              {full}
+            </pre>
+          )}
+          <pre
+            className={cn(
+              "max-h-80 overflow-auto bg-muted px-3.5 py-2.5 font-mono text-mono-sm",
+              full && "border-t",
+            )}
+          >
+            {part.output || (part.state === "running" ? "还没有输出" : "没有输出")}
+            {part.truncated && "\n\n输出超过 4 KB，已截断。完整内容在这台机器的工作日志里。"}
+          </pre>
+        </div>
+      )}
+    </>
+  );
+}

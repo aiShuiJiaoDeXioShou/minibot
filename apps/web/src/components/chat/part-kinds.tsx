@@ -5,9 +5,10 @@
 import type { ReactNode } from "react";
 import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
 import { DeliverableCard, placeDeliverables } from "@/components/chat/deliverable-card.tsx";
-import { Bubble, EventLine, ToolCall } from "@/components/chat/parts.tsx";
+import { Bubble, EventLine } from "@/components/chat/parts.tsx";
 import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
 import { SkillEventLine } from "@/components/chat/skill-event.tsx";
+import { WorkLog } from "@/components/chat/work-log.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { parseBlocks } from "@/lib/markdown.ts";
 import { connectionEventText, hidesToolLine } from "@/lib/connections.ts";
@@ -50,7 +51,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`mcp` 工具改动了一条连接、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
+  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`mcp` 工具改动了一条连接、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用进工作记录：`conversation.tsx` 先把连续的几次合成一段（`segmentParts`），到不了这里，这里只兜底画成只有一步的工作记录。
   tool: (part, _key, { parts, dir }) => {
     if (hidesToolLine(part)) return null;
     // `deliver` 成功了：这一行换成它交付的卡片。
@@ -80,7 +81,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     const event = routineEventText(part);
     if (event) return <EventLine key={part.id}>{event}</EventLine>;
     if (skillEventText(part)) return <SkillEventLine key={part.id} part={part} />;
-    return <ToolCall key={part.id} part={part} />;
+    return <WorkLog key={part.id} steps={[part]} />;
   },
   deliverable: (part, key, { parts }) =>
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (

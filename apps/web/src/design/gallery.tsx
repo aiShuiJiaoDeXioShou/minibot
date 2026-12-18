@@ -11,7 +11,8 @@ import {
   botLook,
   MemberAvatar,
 } from "@/components/bot-avatar.tsx";
-import { Bubble, EventLine, RunLine, ToolCall } from "@/components/chat/parts.tsx";
+import { Bubble, EventLine, RunLine } from "@/components/chat/parts.tsx";
+import { WorkLog } from "@/components/chat/work-log.tsx";
 import { CopyField } from "@/components/copy-field.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { InlineText } from "@/components/markdown.tsx";
@@ -329,7 +330,7 @@ export function Gallery() {
 
         <Section
           title="对话零件"
-          description="提要求的在右边的墨色气泡里；Bot 的话在左边的灰色气泡里；它执行的命令是气泡之间的灰色小行，点开看输出。"
+          description="提要求的在右边的墨色气泡里；Bot 的话在左边的灰色气泡里；它连续执行的命令收成气泡之间的一句灰色摘要，点开是每一步，再点一步看命令和输出。"
         >
           <Card className="gap-2">
             <EventLine>今天 10:02</EventLine>
@@ -342,44 +343,44 @@ export function Gallery() {
                 />
               </Bubble>
             </div>
-            <ToolCall
-              part={{
-                kind: "tool",
-                id: "g1",
-                tool: "bash",
-                target: "df -h",
-                state: "ok",
-                output: "/dev/sda2  200G  122G   78G  61% /",
-              }}
+            <WorkLog
+              steps={[
+                {
+                  kind: "tool",
+                  id: "g1",
+                  tool: "bash",
+                  target: "df -h",
+                  state: "ok",
+                  output: "/dev/sda2  200G  122G   78G  61% /",
+                },
+                {
+                  kind: "tool",
+                  id: "g2",
+                  tool: "write",
+                  target: "/etc/cron.weekly/clean-nginx-logs",
+                  state: "ok",
+                  output: "#!/bin/sh",
+                },
+                {
+                  kind: "tool",
+                  id: "g3",
+                  tool: "bash",
+                  target: "ls /mnt/nas/backup",
+                  state: "error",
+                  output: "Permission denied",
+                },
+              ]}
             />
-            <ToolCall
-              part={{
-                kind: "tool",
-                id: "g2",
-                tool: "write",
-                target: "/etc/cron.weekly/clean-nginx-logs",
-                state: "ok",
-                output: "#!/bin/sh",
-              }}
-            />
-            <ToolCall
-              part={{
-                kind: "tool",
-                id: "g3",
-                tool: "bash",
-                target: "ls /mnt/nas/backup",
-                state: "error",
-                output: "Permission denied",
-              }}
-            />
-            <ToolCall
-              part={{
-                kind: "tool",
-                id: "g4",
-                tool: "bash",
-                target: "apt-get upgrade -y",
-                state: "running",
-              }}
+            <WorkLog
+              steps={[
+                {
+                  kind: "tool",
+                  id: "g4",
+                  tool: "bash",
+                  target: "apt-get upgrade -y",
+                  state: "running",
+                },
+              ]}
             />
             <div className="flex flex-col items-start gap-1.5">
               <Bubble>
