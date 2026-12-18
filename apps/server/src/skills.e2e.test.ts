@@ -1,0 +1,170 @@
+// 技能的端到端验证：真实的 runner 进程连上 server，Bot（faux 模型）用 skill 把机器上的一个文件夹装成技能（上传、call、校验、落库），
+// 再在下一次任务里 use 取回来（写进机器上的目录、恢复可执行位），照着用 bash 运行里面的脚本。不需要网络和凭证。
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  type AssistantMessage,
+  type Message as PiMessage,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
+import type { Bot, MessagePage, Part, Skill } from "@minibot/protocol/api";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { WebSocketServer } from "ws";
+import type { ApiDeps } from "./api/http.ts";
+import { createApi } from "./api/index.ts";
+import { createModels, streamHandler } from "./llm.ts";
+import {
+  skipWithoutDatabase,
+  TEST_JOIN_KEY,
+  testClient,
+  testDeps,
+  useTestDatabase,
+} from "./testing.ts";
+
+const home = mkdtempSync(join(tmpdir(), "minibot-skill-e2e-"));
+// 机器上准备好的技能文件夹，带一个可执行的脚本和一个应当被跳过的 .git。
+const source = join(mkdtempSync(join(tmpdir(), "minibot-skill-src-")), "disk-top");
+mkdirSync(join(source, "scripts"), { recursive: true });
+mkdirSync(join(source, ".git"), { recursive: true });
+writeFileSync(
+  join(source, "SKILL.md"),
+  "---\nname: disk-top\ndescription: |\n  列出最大的文件。\n  磁盘满了时用。\n---\n# 做法\n\n运行 scripts/top.sh\n",
+);
+writeFileSync(join(source, "scripts", "top.sh"), "#!/bin/sh\necho 脚本跑了\n");
+chmodSync(join(source, "scripts", "top.sh"), 0o755);
+writeFileSync(join(source, ".git", "HEAD"), "ref: refs/heads/main\n");
+
+const textOf = (m: PiMessage) =>
+  typeof m.content === "string"
+    ? m.content
+    : m.content.map((c) => ("text" in c ? c.text : "")).join("");
+
+// [装]：装成技能；[用]：取用，拿到目录后运行脚本，再把脚本的输出说出来。
+function respond(messages: PiMessage[]): AssistantMessage {
+  const last = messages.at(-1)!;
+  if (last.role === "toolResult") {
+    const result = textOf(last);
+    const dir = /文件都在 (.+)：/.exec(result)?.[1];
+    if (last.toolName === "skill" && dir)
+      return fauxAssistantMessage(
+        fauxToolCall("bash", { command: `cd ${dir} && ./scripts/top.sh` }),
+        {
+          stopReason: "toolUse",
+        },
+      );
+    return fauxAssistantMessage(fauxText(`结果：${result}`));
+  }
+  const ask = textOf(last);
+  if (ask.includes("[装]"))
+    return fauxAssistantMessage(fauxToolCall("skill", { action: "install", path: source }), {
+      stopReason: "toolUse",
+    });
+  return fauxAssistantMessage(fauxToolCall("skill", { action: "use", name: "disk-top" }), {
+    stopReason: "toolUse",
+  });
+}
+
+async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("等待超时");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  let runner: ChildProcess | undefined;
+  let closeServer: (() => void) | undefined;
+  let deps: ApiDeps | undefined;
+
+  after(() => {
+    runner?.kill();
+    closeServer?.();
+  });
+
+  test("Bot 装上机器上的技能文件夹 → 库里有了 → 下一次任务 use 取回并运行里面的脚本", async () => {
+    const models = await createModels(join(home, "pi"));
+    const faux = fauxProvider({
+      provider: "faux",
+      models: [{ id: "e2e", contextWindow: 100_000 }],
+    });
+    models.registerNativeProvider(faux.provider);
+    faux.setResponses(Array.from({ length: 10 }, () => (context) => respond(context.messages)));
+    deps = await testDeps(t.db, { models });
+
+    const app = new Hono();
+    const stream = streamHandler(models, deps.hub.authorize);
+    app.post("/api/stream", (c) => stream(c.req.raw));
+    app.route("/", createApi(deps));
+    const server = serve({ fetch: app.fetch, port: 0 });
+    await new Promise((r) => server.once("listening", r));
+    const wss = new WebSocketServer({ noServer: true });
+    server.on("upgrade", (req, socket, head) =>
+      wss.handleUpgrade(req, socket, head, (ws) => deps!.hub.attach(ws)),
+    );
+    closeServer = () => server.close();
+    const { port } = server.address() as AddressInfo;
+
+    const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_JOIN_KEY];
+    runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
+      env: { ...process.env, MINIBOT_HOME: home },
+      stdio: "inherit",
+    });
+    await until(() => deps!.hub.machines().length === 1);
+    await deps.persist.settled();
+
+    const web = testClient(app);
+    await web.post("/api/setup", {
+      name: "老板",
+      email: "boss@example.com",
+      password: "correct horse",
+    });
+    await web.patch("/api/settings", { defaultModel: "faux/e2e" });
+    const [bot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
+    const messages = async () =>
+      (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
+    const idle = () => deps!.hub.running().length === 0;
+
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "[装] 把它装成技能" });
+    await until(async () => idle() && (await messages()).length === 2);
+    await deps.runs.settled();
+    const installed = (await messages())[1]!;
+    assert.equal(installed.run?.status, "succeeded");
+    const tool = installed.parts.find((p) => p.kind === "tool") as Extract<Part, { kind: "tool" }>;
+    assert.equal(tool.target, "install disk-top");
+    assert.deepEqual(tool.skill, {
+      action: "install",
+      name: "disk-top",
+      owner: { kind: "bot", botId: bot.id },
+    });
+    const [skill] = (await web.get<Skill[]>("/api/skills")).body as [Skill];
+    assert.equal(skill.description, "列出最大的文件。\n磁盘满了时用。\n");
+    assert.deepEqual(
+      skill.files.map((f) => f.path),
+      ["SKILL.md", "scripts/top.sh"],
+    );
+
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "磁盘满了，看看最大的文件" });
+    await until(async () => idle() && (await messages()).length === 4);
+    await deps.runs.settled();
+    const used = (await messages())[3]!;
+    assert.equal(used.run?.status, "succeeded");
+    const said = used.parts.findLast((p) => p.kind === "text");
+    assert.ok(said?.kind === "text");
+    assert.match(said.text, /脚本跑了/);
+    const script = join(home, "bots", bot.id, "skills", "disk-top", "scripts", "top.sh");
+    assert.equal(statSync(script).mode & 0o777, 0o755);
+  });
+});
