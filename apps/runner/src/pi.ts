@@ -54,8 +54,8 @@ const toAgentTool = (def: ToolDef): AgentTool => ({
   label: def.name,
   description: def.description,
   parameters: def.parameters,
-  execute: async (_id, params, signal) => {
-    const out = await def.execute(params as Record<string, unknown>, signal);
+  execute: async (id, params, signal) => {
+    const out = await def.execute(params as Record<string, unknown>, signal, id);
     const { text, images = [] } = typeof out === "string" ? { text: out } : out;
     return {
       content: [

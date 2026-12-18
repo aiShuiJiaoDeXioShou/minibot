@@ -13,12 +13,19 @@ import { dirname, resolve } from "node:path";
 /** 工具结果里除了文字还带图片时用它（连接工具可能返回图片）。`data` 是 base64。 */
 type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
 
-/** 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字，或者文字加图片。 */
+/**
+ * 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字，或者文字加图片。
+ * `toolCallId` 是这次工具调用的 id（和事件里的 `tool_start.id` 相同），要把结果和这次调用对上时用（如 `deliver`）。
+ */
 export type ToolDef = {
   name: string;
   description: string;
   parameters: object;
-  execute(params: Record<string, unknown>, signal?: AbortSignal): Promise<string | ToolOutput>;
+  execute(
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+    toolCallId?: string,
+  ): Promise<string | ToolOutput>;
 };
 
 // 单次工具输出给模型的上限（字符数）。超出时保留开头和结尾。
