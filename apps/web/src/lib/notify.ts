@@ -8,6 +8,7 @@
  * 用同一个 `tag` 不断替换（系统只留一条、不重复响），窗口过去后计数清零。
  */
 import type { Chat, Message, Part, RunStatus } from "@minibot/protocol/api";
+import { secretAnchor } from "./connections.ts";
 import { formatDuration } from "./format.ts";
 import { zh } from "./spacing.ts";
 
@@ -54,6 +55,8 @@ export type NotifyContent = {
   tag: string;
   /** 点了之后打开的对话。 */
   chatId: string;
+  /** 点了之后滚到的消息和消息里的锚点（凭证卡片）；没有时打开对话停在底部。 */
+  focus?: { messageId: string; anchor?: string };
 };
 
 const STATUS_WORD: Record<Exclude<RunStatus, "running" | "lost">, string> = {
@@ -135,6 +138,7 @@ export function secretNotice(input: {
     body: zh`连接「${input.part.connection}」要${input.part.name}，到对话里填写。`,
     tag: `minibot-${input.messageId}-${input.part.connectionId}-${input.part.name}`,
     chatId: input.chatId,
+    focus: { messageId: input.messageId, anchor: secretAnchor(input.part.connectionId) },
   };
 }
 

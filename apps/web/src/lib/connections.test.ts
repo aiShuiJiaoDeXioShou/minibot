@@ -66,15 +66,18 @@ test("按归属分组：团队共享的一组总在最前，之后每个 Bot 一
 });
 
 test("等待凭证的卡片在哪个页面：Bot 的对话是 Bot 页，群聊是群聊页，找不到时没有", () => {
-  const pathOf = { bot: (id: string) => `/bots/${id}`, chat: (id: string) => `/chats/${id}` };
+  const pathOf = {
+    botMessage: (id: string, m: string) => `/bots/${id}?message=${m}`,
+    chatMessage: (id: string, m: string) => `/chats/${id}?message=${m}`,
+  };
   const chats: Chat[] = [
     { id: "g1", kind: "group", name: "巡检", unread: false },
     { id: "c-b1", kind: "bot", botId: "b1", unread: false },
   ];
-  assert.equal(cardHref(base, chats, pathOf), "/chats/g1#secret-c1");
+  assert.equal(cardHref(base, chats, pathOf), "/chats/g1?message=m1#secret-c1");
   assert.equal(
     cardHref({ ...base, card: { chatId: "c-b1", messageId: "m" } }, chats, pathOf),
-    "/bots/b1#secret-c1",
+    "/bots/b1?message=m#secret-c1",
   );
   assert.equal(cardHref({ ...base, card: undefined }, chats, pathOf), undefined);
   assert.equal(cardHref(base, [], pathOf), undefined);

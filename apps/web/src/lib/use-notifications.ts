@@ -157,11 +157,19 @@ export function useNotifications(me: Member): void {
   const navigate = useNavigate();
   const paths = usePaths();
   // 点通知时要用最新的地址拼法和对话列表，事件订阅只建一次。
-  const open = useRef<(chatId: string) => void>(() => {});
+  const open = useRef<(content: NotifyContent) => void>(() => {});
   useEffect(() => {
-    open.current = (chatId) => {
+    open.current = ({ chatId, focus }) => {
       const chat = client.getQueryData<Chat[]>(keys.chats)?.find((c) => c.id === chatId);
       if (!chat) return;
+      // 要滚到某条消息时（凭证卡片）带上它：不在最新一页里时对话页会往前取，直到它出来。
+      if (focus) {
+        const page =
+          chat.kind === "bot"
+            ? paths.botMessage(chat.botId, focus.messageId)
+            : paths.chatMessage(chat.id, focus.messageId);
+        return void navigate(focus.anchor ? `${page}#${focus.anchor}` : page);
+      }
       void navigate(chat.kind === "bot" ? paths.bot(chat.botId) : paths.chat(chat.id));
     };
   });
@@ -215,7 +223,7 @@ export function useNotifications(me: Member): void {
         });
         notification.addEventListener("click", () => {
           window.focus();
-          open.current(plan.show.chatId);
+          open.current(plan.show);
           notification.close();
         });
       });

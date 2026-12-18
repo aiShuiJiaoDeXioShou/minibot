@@ -123,6 +123,7 @@ test("凭证卡片的通知", () => {
     body: "连接「github」要 GITHUB_TOKEN，到对话里填写。",
     tag: "minibot-m1-k1-GITHUB_TOKEN",
     chatId: "c1",
+    focus: { messageId: "m1", anchor: "secret-k1" },
   });
 });
 

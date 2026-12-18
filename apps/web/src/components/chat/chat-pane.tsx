@@ -6,10 +6,10 @@
  * 不经过这里重新渲染的高度变化（窗口变窄、展开一条工具调用的输出）由 `ResizeObserver` 处理，同样只在底部时跟到底。
  * 是否在底部同时报给 `use-read-tracking.ts`：在底部才算读过（D3）。
  * 地址带 `?message=<id>` 时（从成果「跳到消息」来，D2）滚到那条消息：它不在已经取到的几页里时一页页往前取，直到找到或取完；
- * 取完还没有（消息已经不在了）就停在原处。定位一次之后从地址里去掉这个参数，之后照常跟到底部。
+ * 取完还没有（消息已经不在了）就停在原处。定位一次之后从地址里去掉这个参数（锚点留着），之后照常跟到底部。
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { EventLine } from "@/components/chat/parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { MESSAGE_PARAM, messageAnchor } from "@/lib/paths.ts";
@@ -75,20 +75,21 @@ export function ChatPane({
     observer.observe(content);
     return () => observer.disconnect();
   }, []);
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
   const focusId = params.get(MESSAGE_PARAM);
   // 每次渲染后看一眼：要找的消息出来了就滚过去；还没有就再取一页更早的。
   useEffect(() => {
     if (!focusId) return;
     const target = document.getElementById(messageAnchor(focusId));
-    const done = () =>
-      setParams(
-        (p) => {
-          p.delete(MESSAGE_PARAM);
-          return p;
-        },
-        { replace: true },
-      );
+    // 去掉参数时保留锚点：凭证卡片要靠它滚到自己（secret-card.tsx），`setSearchParams` 会把它丢掉。
+    const done = () => {
+      const rest = new URLSearchParams(params);
+      rest.delete(MESSAGE_PARAM);
+      const search = rest.size > 0 ? `?${rest}` : "";
+      void navigate({ search, hash }, { replace: true });
+    };
     if (target) {
       atBottom.current = false;
       target.scrollIntoView({ block: "start" });

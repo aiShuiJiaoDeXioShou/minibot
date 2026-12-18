@@ -87,17 +87,41 @@ export function secretAnchor(connectionId: string): string {
 
 /**
  * 等待凭证的那张卡片在哪个页面：Bot 自己的对话是 Bot 页，群聊是群聊页；对话列表里找不到时返回 `undefined`（不显示跳转）。
- * @param pathOf 拼地址的两个函数（`usePaths()` 的 `bot` 和 `chat`）
+ * 地址带着卡片所在的消息（对话页据此一页页往前取，直到这条消息出来），再带上卡片的锚点（卡片据此滚到自己并聚焦输入框）。
+ * @param pathOf 拼地址的两个函数（`usePaths()` 的 `botMessage` 和 `chatMessage`）
  */
 export function cardHref(
   connection: Pick<Connection, "id" | "card">,
   chats: readonly Chat[],
-  pathOf: { bot: (botId: string) => string; chat: (chatId: string) => string },
+  pathOf: CardPaths,
 ): string | undefined {
-  const chat = connection.card && chats.find((c) => c.id === connection.card!.chatId);
+  const card = connection.card;
+  const chat = card && chats.find((c) => c.id === card.chatId);
   if (!chat) return undefined;
-  const page = chat.kind === "bot" ? pathOf.bot(chat.botId) : pathOf.chat(chat.id);
-  return `${page}#${secretAnchor(connection.id)}`;
+  return cardPath(chat, card.messageId, connection.id, pathOf);
+}
+
+/** 拼凭证卡片地址要用的两个函数：打开 Bot 的对话或群聊，并滚到某条消息。 */
+export type CardPaths = {
+  botMessage: (botId: string, messageId: string) => string;
+  chatMessage: (chatId: string, messageId: string) => string;
+};
+
+/**
+ * 一张凭证卡片的地址：打开它所在的对话并滚到那条消息，再滚到卡片上。
+ * @param chat 卡片所在的对话
+ */
+export function cardPath(
+  chat: Chat,
+  messageId: string,
+  connectionId: string,
+  pathOf: CardPaths,
+): string {
+  const page =
+    chat.kind === "bot"
+      ? pathOf.botMessage(chat.botId, messageId)
+      : pathOf.chatMessage(chat.id, messageId);
+  return `${page}#${secretAnchor(connectionId)}`;
 }
 
 const ACTION_TEXT = {
