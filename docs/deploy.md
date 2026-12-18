@@ -10,7 +10,7 @@
 - **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
-- **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。本机命令类型的连接（MCP）在 server 那台机器上以 server 的系统用户运行，凭证卡片上填的值明文存在数据库里（[2.6](#26-连接mcp和凭证)）。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
+- **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。本机命令类型的连接（MCP）在 server 那台机器上以 server 的系统用户运行（只有主机上的 Bot 能加），凭证卡片上填的值明文存在数据库里（[2.6](#26-连接mcp和凭证)）。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
 
 ## 1. 准备
 
@@ -222,6 +222,18 @@ runner: 已连接 http://127.0.0.1:3000
 
 第一行之后，server 会在本机拉起一个 runner 子进程（主机 runner），后两行是它连上的日志。它以 server 的系统用户运行，用同一个数据目录。server 退出时它也会退出；它意外退出时 server 在 1 秒后重新拉起它。
 
+第一次启动（或者数据目录被清掉之后）主机 runner 要先作为新机器加入，多打印两行：
+
+```text
+server: http://localhost:3000（加入密钥在网页的「设置」里查看）
+新机器加入：主机（<机器 id>），是主机
+runner 已连接：主机（<机器 id>）
+runner: 已作为新机器加入，机器凭证存在 /home/alice/.minibot/machine.json，以后用它连接
+runner: 已连接 http://127.0.0.1:3000
+```
+
+主机 runner 加入时用的不是团队的加入密钥，是 server 每次启动时随机生成、只经环境变量交给它的一把；加入之后它和别的机器一样用 `machine.json` 里的机器凭证连接（[4.7](#47-机器凭证machinejson)）。
+
 Bot 加过连接（MCP）时，启动后 server 还会去连它们，每条打印一行结果，见 [2.6](#26-连接mcp和凭证)。
 
 加入密钥不会打印到日志里，在网页的「设置」→「团队」里查看。端口已经被别的进程占用时，server 打印 `端口 … 已经被别的进程占用。结束那个进程，或者用环境变量 PORT 换一个端口。` 并退出。
@@ -245,7 +257,7 @@ server（`minibot server`）读的：
 | `HOST` | 监听哪个地址。放在同一台机器的反向代理后面时设成 `127.0.0.1` | 不设，监听全部网络接口 | 一般不设 |
 | `MINIBOT_URL` | server 对外的地址，例如 `https://bot.example.com`。加机器的命令、Bot 给出的 webhook 链接都用它拼。必须以 `http://` 或 `https://` 开头，结尾的 `/` 会被去掉 | 不设，按请求推断（见下） | 浏览器访问 server 用的地址，和其他机器、外部系统访问它用的地址不一样时 |
 | `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
-| `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后所有 runner 都要用这个值，网页上也不能再更换加入密钥 | 不设，用数据库里的（第一次启动时随机生成，可以在网页上更换，见 [4.1](#41-加入密钥)） | 一般不设 |
+| `MINIBOT_JOIN_KEY` | 盖过数据库里的加入密钥（不改数据库里的值）。设了之后新机器加入时要用这个值（已经加入的机器用各自的机器凭证，不受影响），网页上也不能再更换加入密钥 | 不设，用数据库里的（第一次启动时随机生成，可以在网页上更换，见 [4.1](#41-加入密钥)） | 一般不设 |
 | 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
 
 主机 runner 继承 server 的环境变量，但会去掉 `DATABASE_URL` 和所有被 pi 当成模型凭证的变量，主机上的 Bot 执行的命令里读不到它们（不过仍然读得到 `<数据目录>/pi/auth.json`，见 README 开头）。
@@ -254,12 +266,12 @@ runner（`minibot runner` 或 `minibot-runner`）读的：
 
 | 变量 | 作用 | 默认值 |
 | --- | --- | --- |
-| `MINIBOT_JOIN_KEY` | 加入密钥，等同于 `--key`；命令行同时给了 `--key` 时以命令行为准。runner 读完后把它从自己的环境里删掉，Bot 执行的命令读不到 | 无 |
+| `MINIBOT_JOIN_KEY` | 加入密钥，等同于 `--key`；命令行同时给了 `--key` 时以命令行为准。只在这台机器第一次加入时用到，之后用机器凭证连接（[4.7](#47-机器凭证machinejson)）。runner 读完后把它从自己的环境里删掉，Bot 执行的命令读不到 | 无 |
 | `MINIBOT_HOME` | 数据目录 | `~/.minibot` |
 
 `minibot` 不读启动目录里的 `.env` 文件。`.env` 只在开发时由 `pnpm dev:server` 读取。
 
-0.2 没有新增环境变量和命令行参数。连接里写的 `${env:NAME}` 取的是 server 进程的环境变量，见 [2.6](#26-连接mcp和凭证)。
+0.2 没有新增环境变量和命令行参数。连接里写的 `${env:NAME}` 取的是 server 进程的环境变量（server 自己用的那些除外），见 [2.6](#26-连接mcp和凭证)。
 
 ### 2.5 什么时候必须设 `MINIBOT_URL`
 
@@ -283,9 +295,11 @@ server 不支持放在子路径下（例如 `https://example.com/minibot/`）：
 连接是 Bot 能调用的外部服务（MCP 服务），只能由 Bot 在对话里添加和维护，网页上只能在「看板」→「连接」里看。部署时要知道的：
 
 - **都由 server 去连。** 远程的连接（一个 HTTP 地址）由 server 那台机器去访问，所以要从 server 访问得到，机器上的 runner 不需要。
-- **本机命令类型的连接在 server 那台机器上运行**，以 server 的系统用户（装成服务时是 unit 里的 `User=`）运行，不在 Bot 所在的机器上。进程只拿到 `PATH`、`HOME` 和这条连接写明的环境变量，拿不到 server 其余的环境变量（如 `DATABASE_URL`）；但它和 server 是同一个系统用户，读得到 server 的数据目录（模型凭证、成果和附件）。任何 Bot 都能加这样的连接，等于任何 Bot 都能在 server 上执行命令。要隔离，就让 server 用一个权限少的专用系统用户运行。命令要装在 server 那台机器上；装成服务时 `PATH` 是 systemd 给的，用 nvm 之类装的命令可能找不到，让 Bot 写绝对路径。
+- **本机命令类型的连接在 server 那台机器上运行**，以 server 的系统用户（装成服务时是 unit 里的 `User=`）运行，不在 Bot 所在的机器上。进程只拿到 `PATH`、`HOME` 和这条连接写明的环境变量，拿不到 server 其余的环境变量（如 `DATABASE_URL`）；但它和 server 是同一个系统用户，读得到 server 的数据目录（模型凭证、成果和附件）。所以**只有在主机上干活的 Bot 能添加这类连接、把连接改成本机命令**；别的机器上的 Bot 这样做时会得到一句「本机命令类型的连接是在 server 那台机器上运行命令，只有在主机上干活的 Bot 能添加和修改。请成员到主机上的 Bot 的对话里让它来加（要给所有 Bot 用就加成团队共享的）。远程（HTTP）类型的连接你可以自己加。」，成员到主机上的 Bot 的对话里让它加就行。远程类型谁都能加；启用、停用、重连、删除不受这条限制。主机上的 Bot 本来就能在 server 那台机器上执行任何命令，要隔离，就让 server 用一个权限少的专用系统用户运行。本机命令的进程是 server 的子进程：server 装成 systemd 服务时（[5.1](#51-server服务名-minibot-server)），server 停止、重启或崩溃时它们一起被结束；自己起 server、不用 systemd 时，server 被 `SIGKILL` 强行结束的话它们会留下来，要自己结束。命令要装在 server 那台机器上；装成服务时 `PATH` 是 systemd 给的，用 nvm 之类装的命令可能找不到，让 Bot 写绝对路径。
 - **值的三种写法。** 请求头和环境变量的值可以写成 `${secret:NAME}`（成员在对话里的凭证卡片上填，默认的做法）、`${env:NAME}`（取 server 进程自己的环境变量）或直接写的值。用 `${env:NAME}` 时，变量要设在 server 的环境里：装成服务的写进 `/etc/minibot/minibot-server.env`，再 `sudo systemctl restart minibot-server`。变量不存在时这条连接是「出错」，原因写 `环境变量 NAME 在 server 的进程里不存在`，补上并重启 server 后会再去连。
-- **凭证存在数据库里，明文。** 凭证卡片上填的值存在 `connection_secrets` 表里，不加密；不会出现在对话、模型的请求、任何一台机器上，也不会出现在接口、工具结果和日志里。备份数据库时，备份文件要当成密钥对待。连接被删掉时它的凭证一起删。
+- **`${env:…}` 不能取 server 自己用的变量**：`DATABASE_URL`、`PG` 开头的、`MINIBOT_` 开头的，以及 server 读模型凭证用的变量（[2.4](#24-环境变量) 表里「模型的环境变量」那一类）。连接的地址由 Bot 定，Bot 又可能被网页、文件里的内容诱导，能取这些的话一条请求头就能把它们发到任意地址。引用了的连接是「出错」、不重试，原因写 `环境变量 NAME 是 server 自己用的（数据库、加入密钥、模型凭证），不能给连接用。要成员提供的凭证写成 ${secret:NAME}`。别的环境变量仍然取得到，所以不要把与 minibot 无关的密钥放进 server 的环境；连接要的令牌用 `${secret:…}`。
+- **远程的连接不跟随重定向。** 跟随的话，请求头里的凭证会被带到别的地址。服务返回 3xx 时这条连接是「出错」，原因写 `MCP 服务返回了重定向（HTTP 301 到 https://…），不跟随：把地址改成重定向之后的那个`，让 Bot 把地址改成「到」后面的那个。
+- **凭证存在数据库里，明文。** 凭证卡片上填的值存在 `connection_secrets` 表里，不加密；不会出现在对话、模型的请求、任何一台机器上，也不会出现在接口、工具结果和日志里。数据库的备份文件和数据库的访问权限都要当成密钥对待：能读这个库的人就读得到全部凭证。连接被删掉时它的凭证一起删。
 - **server 的日志。** server 每次去连都打印一行结果（`github` 是连接的名称）：
 
   ```text
@@ -294,7 +308,7 @@ server 不支持放在子路径下（例如 `https://example.com/minibot/`）：
   连接 github 断开了：<原因>
   ```
 
-  server 启动时去连全部启用的连接。远程的连接每 30 秒 `ping` 一次，`ping` 不通、调用时连不上，或者本机命令的进程退出，都算断开。断开了和连不上的按 1～60 秒退避自动重连；等待凭证、已停用、`${env:…}` 引用的变量不存在这三种不重试。原因里出现的凭证和环境变量的值会被换成 `***`。
+  server 启动时去连全部启用的连接。远程的连接每 30 秒 `ping` 一次，`ping` 不通、调用时连不上，或者本机命令的进程退出，都算断开。断开了和连不上的按 1～60 秒退避自动重连；等待凭证、已停用、`${env:…}` 引用的变量不存在或者是 server 自己用的，这几种不重试。原因里出现的凭证和环境变量的值会被换成 `***`。
 
 ## 3. 首次访问
 
@@ -364,14 +378,13 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 
 ### 4.1 加入密钥
 
-runner 连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看（不会出现在 server 的日志里）。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。
+一台新机器第一次连 server 时要带加入密钥，全团队共用一把。在网页的「设置」→「团队」里查看（不会出现在 server 的日志里）。机器页的「加一台机器」弹窗里给出的命令已经带上了它和 server 的地址。加入之后，server 发给这台机器一份只属于它的机器凭证，以后它用机器凭证连接，不再用加入密钥（[4.7](#47-机器凭证machinejson)）。
 
 **更换加入密钥**（例如密钥泄露了）：「设置」→「团队」→「更换加入密钥」，会生成一把新的，立刻生效。后果：
 
-- 已经连着的机器不受影响，照常工作。
-- 但它们下次重新连接时（runner 重启、server 重启、网络断过）必须用新密钥，否则被拒绝，打印 `runner: server 拒绝连接：加入密钥不对` 并以退出码 78 退出，不再自动重连（装成服务的也不会被 systemd 拉起）。
-- 所以更换之后，到每台机器上换成新的：装成服务的改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`，再 `sudo systemctl restart minibot-runner`；直接运行的换掉 `--key`（或 `MINIBOT_JOIN_KEY`）后重新启动。
-- 主机不用管：主机 runner 是 server 拉起的，下次被拉起时 server 给它的就是新密钥。
+- 只有之后加入的新机器要用新密钥。
+- 已经加入的机器（连着的、离线的、主机）用各自的机器凭证连接，不受影响，不用改任何设置。装成服务的机器上 `/etc/minibot/minibot-runner.env` 里留着的旧密钥用不到了，可以不管；以后重新安装服务时带上新的 `--key`。
+- 拿到旧密钥的人不能再加入新机器，但更换加入密钥不会让已经加入的机器失效。要让某台机器不能再连，在网页的「机器」里移除它（[4.8](#48-移除机器和重新加入)）。
 
 server 设了环境变量 `MINIBOT_JOIN_KEY` 时，生效的是它，网页上不能更换（设置页显示一行说明）；要换就改 server 的环境变量后重启 server。
 
@@ -387,7 +400,16 @@ node apps/cli/dist/cli.mjs runner --server http://192.168.1.10:3000 --key <加�
 minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
 ```
 
-连上后打印 `runner: 已连接 <server 地址>`，机器出现在网页的机器列表里。这时它上面还没有 Bot，在机器页给它新建一个。
+第一次连上时 runner 打印：
+
+```text
+runner: 已作为新机器加入，机器凭证存在 /home/alice/.minibot/machine.json，以后用它连接
+runner: 已连接 http://192.168.1.10:3000
+```
+
+server 的日志里同时打印 `新机器加入：<机器名>（<机器 id>）` 和 `runner 已连接：<机器名>（<机器 id>）`。机器出现在网页的机器列表里。这时它上面还没有 Bot，在机器页给它新建一个。
+
+之后再启动时 runner 用 `machine.json` 里的机器凭证连接，只打印 `runner: 已连接 <server 地址>`，不需要再带加入密钥（带了也不用）。`machine.json` 不要拷到别的机器上，见 [4.7](#47-机器凭证machinejson)。
 
 ### 4.3 方式二：可执行文件（机器上不用装 Node）
 
@@ -446,7 +468,7 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 
 | 路径 | 内容 |
 | --- | --- |
-| `machine.json` | 这台机器的 id，第一次运行时生成。删掉或损坏后，这台机器在 server 上会变成一台新机器（主机除外：主机换了 id 时，新的会接替旧的，Bot 都带过去） |
+| `machine.json` | 这台机器的 id 和 server 发给它的机器凭证，第一次加入时写下，权限 600（[4.7](#47-机器凭证machinejson)）。删掉或损坏后，这台机器只能用加入密钥作为一台新机器加入（主机除外：主机 runner 会自己重新加入，新的接替旧的，Bot 都带过去） |
 | `ledger.md` | 机器台账。第一次运行时生成初稿（系统、CPU、内存、磁盘、常用命令是否安装），之后由 Bot 维护；有变化时同步一份到 server |
 | `bots/<botId>/bot.json` | 这个 Bot 的名称（目录名用 id，改名后不变） |
 | `bots/<botId>/memory.md` | Bot 记忆在这台机器上的那份。主本在 server：每次任务开始时由 runner 按 server 下发的写好，Bot 在任务里改它，任务结束时有变化就报回 server |
@@ -460,15 +482,64 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 
 server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`；以及 `files/`：成果和附件的内容（`files/<id 的前两个字符>/<id>`，文件名只存在数据库里）。`files/` 不设总量上限，网页「设置」→「团队」里显示它一共占了多大；没有被成果或消息引用的文件由 server 每小时清一次（上传了没发出去的附件留 24 小时），所以删掉成果、Bot 或对话后，文件内容最多在磁盘上多留一小时。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
 
-同一台机器上跑多个 runner（包括在 server 那台机器上再跑一个）时，每个要用不同的 `MINIBOT_HOME`。共用一个数据目录的两个 runner 是同一个机器 id，会互相把对方挤掉（日志里是 `同一台机器有了新的连接`）。
+`files/` 里是成员上传的附件和 Bot 交付的成果的原始文件：目录权限建议设成 700（`chmod 700 ~/.minibot/files`），所在的磁盘要留出余量，没有总量上限。主机上的 Bot 和 server 是同一个系统用户，读得到 server 的整个数据目录（模型凭证 `pi/auth.json`、`files/`）、server 进程的环境变量（`/proc/<server 的 PID>/environ`，里面有 `DATABASE_URL`），以及这个用户读得到的其他文件，比如开发时用的 `.env`。主机 runner 只能以 server 的系统用户运行；介意的话，不要让 Bot 在主机上干活：把「主机」Bot 删掉或换到别的机器，也不在主机上新建 Bot。
+
+同一台机器上跑多个 runner（包括在 server 那台机器上再跑一个）时，每个要用不同的 `MINIBOT_HOME`。共用一个数据目录的两个 runner 是同一个机器 id：后连上的把先连着的顶掉，被顶掉的打印 `runner: server 拒绝连接：同一台机器有了新的连接` 后以 78 退出。
 
 ### 4.6 runner 的退出码
 
 | 退出码 | 情况 |
 | --- | --- |
 | `0` | 收到 `SIGINT`、`SIGTERM`：先停掉执行中的任务（这些任务标成失败，原因「runner 被结束，任务中断」），再退出 |
-| `78` | 被 server 拒绝，不会再自动重连：加入密钥不对、协议版本和 server 不同、这台机器在网页上被移除了、同一台机器有了新的连接。原因打印在 `runner: server 拒绝连接：` 后面 |
+| `78` | 被 server 拒绝，不会再自动重连：加入密钥不对、机器凭证不对或已作废（这台机器在网页上被移除了）、带了 `--host`、协议版本和 server 不同、同一台机器有了新的连接。原因打印在 `runner: server 拒绝连接：` 后面，大多数原因下一行还有一段说明该怎么做，见 [第 9 节](#9-排查问题) 的表。另外两种情况也以 78 退出：没有机器凭证、也没有给加入密钥；加入时机器凭证写不进 `machine.json`（[4.7](#47-机器凭证machinejson)） |
 | `1` | 参数不对（如没有 `--server`）、`--install-service` 失败 |
+
+### 4.7 机器凭证（`machine.json`）
+
+每台机器第一次用加入密钥加入时，server 发给它一份只属于它的机器凭证。runner 把机器 id 和凭证存在数据目录的 `machine.json`（默认 `~/.minibot/machine.json`，权限 600），server 只存凭证的哈希。以后这台机器都用「机器 id + 机器凭证」连接。拿到加入密钥的人只能加入一台新机器，顶替不了已经加入的机器。
+
+- **不要把 `machine.json` 拷到别的机器上**，包括拷整个数据目录、用装好的系统镜像克隆机器。两台机器会共用一个身份：后连上的那台把先连着的顶掉，被顶掉的 runner 打印 `runner: server 拒绝连接：同一台机器有了新的连接` 后以 78 退出，网页上只看得到一台。克隆出来的机器先删掉 `machine.json`，再用加入密钥启动，作为一台新机器加入。
+- **备份**：`machine.json` 跟着数据目录一起备份（[8.2](#82-备份)）。备份文件要当成密钥保管：拿到它就能冒充这台机器。
+- **重装系统**：先把 `machine.json` 拷出来，装好后放回原处（运行 runner 的那个用户的 `~/.minibot/`，或者同一个 `MINIBOT_HOME`），权限改成 600。这台机器还是原来那台，Bot 照常在上面。
+- **凭证文件丢了**（重装系统时没留、删了数据目录）：这台机器只能作为一台新机器加入，原来的 Bot 不会跟过来。用加入密钥启动 runner；装成服务的，`/etc/minibot/minibot-runner.env` 里的加入密钥还是现在这把时直接 `sudo systemctl restart minibot-runner`，换过的带上新的 `--key` 重新安装。新机器和列表里已有的一台同名时，server 打印：
+
+  ```text
+  已经有一台叫「backup-01」的机器。如果是同一台机器重装系统或删了数据目录后重新加入，原来那条记录不会再连上，请在网页的「机器」里移除它。
+  ```
+
+  到网页的「机器」里移除原来那台（显示离线的那条），再在原来那些 Bot 的「设置」里把它们换到新的这台。
+- **没有凭证、也没给加入密钥**时 runner 不去连，打印下面这段后以 78 退出（路径是这台机器上 `machine.json` 的位置）：
+
+  ```text
+  runner: 这台机器还没有加入 server（/home/alice/.minibot/machine.json 不存在或里面没有机器凭证），第一次连接要用加入密钥：--key 加入密钥，或者环境变量 MINIBOT_JOIN_KEY。加入密钥在网页的「设置」里查看。如果这台机器以前加入过、凭证文件丢了（重装系统、删了数据目录），它会作为一台新机器加入，原来那台请在网页的「机器」里移除。
+  ```
+
+- **凭证写不进去**：加入成功了但数据目录不可写时，runner 打印 `runner: 已加入 server，但机器凭证写不进 …：<原因>。修好数据目录的权限后删掉网页上新出现的这台机器，再重新启动 runner。` 并以 78 退出。照它说的做。
+- **没有轮换凭证的办法。** 怀疑 `machine.json` 泄露了，按 [4.8](#48-移除机器和重新加入) 移除这台机器再重新加入。
+
+### 4.8 移除机器和重新加入
+
+在网页的「机器」里可以移除一台机器（主机不能移除）。它上面的 Bot 变成「没有机器」，对话、记忆、例行任务、技能、连接、成果都保留；这台机器的机器凭证作废。那台机器上的 runner：
+
+- 在线时被立刻断开，执行中的任务记为失败，runner 打印下面两行后以 78 退出（装成服务的不会被 systemd 重新拉起）：
+
+  ```text
+  runner: server 拒绝连接：这台机器已经从 minibot 里移除，它的机器凭证已作废
+  runner: 这台机器的机器 id 和机器凭证存在 /home/alice/.minibot/machine.json，它们在 server 上已经不能用了。要让这台机器重新加入：删掉这个文件，再用加入密钥启动 runner，它会作为一台新机器加入，原来的 Bot 不会跟过来；网页的「机器」里如果还留着原来那台，请把它移除。
+  ```
+
+- 离线时被移除的，下次启动时被拒绝，第一行的原因是 `server 上没有这台机器：已被移除，或者凭证不是这个 server 发的`，第二行同上，同样以 78 退出。
+
+直接重启 runner 没有用，会一直被拒绝。要让这台机器重新加入，用运行 runner 的那个用户删掉 `machine.json`，再用加入密钥启动：
+
+```sh
+rm ~/.minibot/machine.json      # 设了 MINIBOT_HOME 的，删那个目录里的
+minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
+```
+
+装成服务的：`sudo -u <服务的用户> rm ~<服务的用户>/.minibot/machine.json`，确认 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY` 是现在的加入密钥（换过的带上新的 `--key` 重新安装），再 `sudo systemctl restart minibot-runner`。
+
+它作为一台新机器加入，上面没有 Bot；原来的 Bot 要用的话，在它们的「设置」里换到这台。
 
 ## 5. 注册成系统服务（Linux systemd）
 
@@ -547,7 +618,7 @@ WantedBy=multi-user.target
 
 - `ExecStart` 是安装时用的 Node 和入口文件的绝对路径。Node 换了位置（例如用 nvm 切了版本）后要重新安装。
 - `After=postgresql.service`：数据库在同一台机器上时等它先启动；unit 名对不上时，靠失败后每 5 秒重启一次等到数据库起来。
-- 停止或重启服务时结束它启动的全部进程，包括主机 runner，以及**主机上的 Bot 在后台启动的进程**。
+- 停止或重启服务时结束它启动的全部进程，包括主机 runner、本机命令类型的连接（MCP）的进程，以及**主机上的 Bot 在后台启动的进程**；server 崩溃时也一样。unit 里没写 `KillMode`，用的是 systemd 默认的 `KillMode=control-group`。不用 systemd、自己起 server 时，server 被 `SIGKILL` 强行结束的话，这些进程会留下来，要自己结束。
 
 ### 5.2 runner：服务名 `minibot-runner`
 
@@ -561,7 +632,7 @@ sudo ./minibot-runner-linux-x64 --server https://bot.example.com --key <加入�
 
 用 Node（`minibot runner` 或 `node <仓库目录>/apps/cli/dist/cli.mjs runner`）：同样加 `--install-service`，服务直接用当前的 Node 和入口文件，不拷文件。不用 root 执行时同样会打印要执行的 `sudo` 命令（命令里带着 `--key <加入密钥>`）。
 
-- 加入密钥写进 `/etc/minibot/minibot-runner.env` 的 `MINIBOT_JOIN_KEY`，不写进 unit 文件。重新安装时不给 `--key` 就沿用文件里的；文件里也没有时安装失败，提示 `缺少加入密钥，请用 --key 给出（在 Web 上查看）。`
+- 加入密钥写进 `/etc/minibot/minibot-runner.env` 的 `MINIBOT_JOIN_KEY`，不写进 unit 文件。它只在这台机器第一次加入时用到，之后 runner 用 `machine.json` 里的机器凭证连接；但它一直留在这个文件里，介意的话加入后删掉这一行再重启服务（以后重新安装时要再给 `--key`）。重新安装时不给 `--key` 就沿用文件里的；文件里也没有时安装失败，提示 `缺少加入密钥，请用 --key 给出（在 Web 上查看）。`
 - 给了 `--name` 才写进启动命令；不给时每次启动用当时的主机名。重新安装时要再给一遍 `--name`，否则会被去掉。
 - 设了 `MINIBOT_HOME` 时，它的绝对路径也写进环境变量文件。
 
@@ -593,14 +664,7 @@ WantedBy=multi-user.target
 - `RestartPreventExitStatus=78`：被 server 拒绝（[4.6](#46-runner-的退出码)）后**不再自动重启**，避免被移除的机器几秒后自己又加回来。
 - `KillMode=process`：停止、重启服务时只结束 runner 自己，Bot 用 `bash` 在后台启动的进程留着。
 
-**被拒绝后怎么恢复**：先 `journalctl -u minibot-runner -n 50 --no-pager` 看 `runner: server 拒绝连接：` 后面的原因。
-
-- `加入密钥不对`：改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`（或者带上正确的 `--key` 重新安装）。网页上更换过加入密钥之后，每台机器都会在下次重连时遇到它（[4.1](#41-加入密钥)）。
-- `协议版本不同：server X，runner Y`：把 runner 升级到和 server 同一个版本。
-- `这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner`：确实要加回来时直接重启，它会作为一台没有 Bot 的新机器加入。
-- `同一台机器有了新的连接`：有另一个 runner 用着同一个数据目录，先停掉多余的那个。
-
-然后：
+**被拒绝后怎么恢复**：先 `journalctl -u minibot-runner -n 50 --no-pager` 看 `runner: server 拒绝连接：` 后面的原因和下一行的说明，按 [第 9 节](#9-排查问题) 里「runner 被拒绝」那张表处理，然后：
 
 ```sh
 sudo systemctl restart minibot-runner
@@ -776,7 +840,7 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 2. 按 [1.3](#13-建用户和库) 建一个新的空库（例如 `createdb -O minibot minibot02`），把 server 的 `DATABASE_URL` 改成它；装成服务的改 `/etc/minibot/minibot-server.env`。
 3. 按下面的办法升级 server，启动后用浏览器打开，像第一次安装一样走一遍首次访问（[第 3 节](#3-首次访问)）：建账号、接入模型、选默认模型。模型凭证存在 server 的数据目录里（`pi/auth.json`），不在数据库里，所以已经接入的 provider 还在，向导会跳过接入那一步。
 4. 新库会生成一把新的加入密钥（server 用环境变量 `MINIBOT_JOIN_KEY` 指定了密钥的除外）。到「设置」→「团队」里看新的密钥，按下面的办法升级每台机器上的 runner，同时换上新密钥：装成服务的改 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY`，或者重新安装时带上 `--key`。
-5. 机器重新连上后会出现在机器列表里（机器 id 存在机器本地的 `machine.json`，不变），但上面没有 Bot：除了首次访问时自动建在主机上的「主机」Bot，Bot 都要重新建。机器上旧的 `~/.minibot/bots/<botId>/` 目录（旧 Bot 的操作日志、工作日志、Bot 记忆）不会被删，也不会被新的 Bot 用到；旧的 Bot 记忆要留的，从旧目录的 `memory.md` 里拷出来，在对话里告诉新的 Bot。
+5. 机器重新连上后作为新机器出现在机器列表里（0.1.0 的 `machine.json` 里只有机器 id、没有机器凭证，runner 会换一个新的机器 id 用加入密钥加入，再把 server 发的凭证写回 `machine.json`），上面没有 Bot：除了首次访问时自动建在主机上的「主机」Bot，Bot 都要重新建。机器上旧的 `~/.minibot/bots/<botId>/` 目录（旧 Bot 的操作日志、工作日志、Bot 记忆）不会被删，也不会被新的 Bot 用到；旧的 Bot 记忆要留的，从旧目录的 `memory.md` 里拷出来，在对话里告诉新的 Bot。
 
 #### 一般的升级
 
@@ -809,11 +873,11 @@ runner 和 server 的协议版本不同时，runner 会被拒绝（退出码 78�
 
 | 在哪 | 有什么 | 怎么备份 |
 | --- | --- | --- |
-| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型、所在的机器、Bot 记忆的主本）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区）、台账的副本；成果和附件的元数据、每个成员读到哪里；技能（含全部文件的内容）、连接和**成员填的凭证**（`connection_secrets` 表，明文） | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump`。备份文件里有明文的凭证，要妥善保管 |
+| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型、所在的机器、Bot 记忆的主本）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区）、台账的副本；成果和附件的元数据、每个成员读到哪里；技能（含全部文件的内容）、连接和**成员填的凭证**（`connection_secrets` 表，明文） | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump`。备份文件里有明文的凭证，要妥善保管；能连上这个库的账号也一样 |
 | server 的数据目录（默认 `~/.minibot`） | `pi/auth.json`（模型凭证）、`pi/models.json`（自定义模型）；`files/`（成果和附件的内容）；主机 runner 的全部数据（见下一行） | 拷贝整个目录。`auth.json` 里是明文凭证，备份文件要妥善保管。`files/` 要和数据库一起备份：数据库里只有元数据，少了 `files/` 成果和附件就下载不了 |
-| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id）、台账、Bot 记忆在这台机器上的那份、操作日志、会话（完整工作日志）；取用过的技能和下载的附件（都能从 server 重新取到） | 拷贝整个目录 |
+| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id 和机器凭证）、台账、Bot 记忆在这台机器上的那份、操作日志、会话（完整工作日志）；取用过的技能和下载的附件（都能从 server 重新取到） | 拷贝整个目录。`machine.json` 是这台机器的凭证，备份要妥善保管，只能恢复到原来那台机器上（[4.7](#47-机器凭证machinejson)） |
 
-Bot 记忆的主本在 server 的数据库里，机器上的是每次任务开始时写下的那份。台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器会以新机器的身份加入，原来那台留在列表里显示离线，上面的 Bot 要在新机器上重新建。
+Bot 记忆的主本在 server 的数据库里，机器上的是每次任务开始时写下的那份。台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器只能用加入密钥以新机器的身份加入，原来那台留在列表里显示离线：在网页上移除它，再把原来的 Bot 换到新的这台（[4.7](#47-机器凭证machinejson)）。
 
 ### 8.3 卸载
 
@@ -853,7 +917,22 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 - 一直连不上：`--server` 的地址从这台机器访问不到。在这台机器上 `curl <地址>/api/health`，应当返回 `{"ok":true}`。
 - 能连上，过一阵就断：多半是反向代理把空闲的 WebSocket 断开了。按 [第 6 节](#6-放到公网反向代理加-https) 给 `/ws/runner` 设长的读超时。
 
-**runner 退出，日志里有 `runner: server 拒绝连接：…`**：见 [5.2](#52-runner服务名-minibot-runner) 的「被拒绝后怎么恢复」。装成服务的 runner 这时不会自己重启。
+**runner 被拒绝**：runner 打印 `runner: server 拒绝连接：<原因>`，大多数原因下一行还有一段说明，然后以退出码 78 退出，装成服务的不会自己重启。server 的日志里同时有 `拒绝 runner <机器名>（<机器 id>）：<原因>`。按下表处理，处理完重新启动 runner（装成服务的 `sudo systemctl restart minibot-runner`）。
+
+| 原因（`拒绝连接：` 后面的原文） | 什么情况 | 怎么办 |
+| --- | --- | --- |
+| `加入密钥不对` | 这台机器还没加入过（或者 `machine.json` 丢了），带的加入密钥不是现在的那把，比如网页上更换过 | 到网页「设置」→「团队」复制加入密钥，用 `--key` 或 `MINIBOT_JOIN_KEY` 给出；装成服务的带上新的 `--key` 再执行一次 `--install-service` |
+| `机器凭证不对` | `machine.json` 里的机器 id 在 server 上有，凭证对不上：文件被改过，或者是从别的机器拷来的 | 删掉 `machine.json`，用加入密钥启动，作为新机器加入，再在网页上移除原来那台（[4.8](#48-移除机器和重新加入)） |
+| `server 上没有这台机器：已被移除，或者凭证不是这个 server 发的` | 这台机器离线时在网页上被移除了；或者 `--server` 连的是另一个 server，或者 server 换了一个新库 | 连错了 server 的，先改对 `--server`。确实被移除了、要加回来的，删掉 `machine.json` 再用加入密钥启动（[4.8](#48-移除机器和重新加入)） |
+| `这台机器已经从 minibot 里移除，它的机器凭证已作废` | 连着的时候被成员在网页上移除了 | 要加回来的，删掉 `machine.json` 再用加入密钥启动（[4.8](#48-移除机器和重新加入)） |
+| `这个机器 id 已经有一台机器，要用它的机器凭证连接` | 用加入密钥加入，报的机器 id 在 server 上已经有一台机器。正常使用遇不到 | 删掉 `machine.json`（如果有），用加入密钥重新启动，runner 会换一个新的机器 id |
+| `只有 server 自己拉起的 runner 能作为主机加入` | 启动时带了 `--host`。这个参数只给 server 自己拉起的主机 runner 用 | 去掉 `--host` 再启动 |
+| `协议版本不同：server X，runner Y` | runner 和 server 的版本不同 | 把 runner 升级到和 server 同一个版本（[8.1](#81-升级)） |
+| `同一台机器有了新的连接` | 另一个 runner 用同一个机器 id 连上了：同一台机器上两个 runner 共用一个数据目录，或者 `machine.json` 被拷到了别的机器上 | 停掉多余的那个；拷过去的那台删掉 `machine.json`，作为新机器加入（[4.7](#47-机器凭证machinejson)） |
+
+第一列里前六种的下一行说明：`加入密钥不对` 是 `runner: 加入密钥在网页的「设置」里查看，用 --key 或环境变量 MINIBOT_JOIN_KEY 给出；装成服务的，带上新的 --key 再运行一次 --install-service。`；`--host` 那一种是 `runner: --host 只给 server 自己拉起的主机 runner 用。在别的机器上去掉 --host 再启动。`；中间四种都是 [4.8](#48-移除机器和重新加入) 里那段「这台机器的机器 id 和机器凭证存在 …，它们在 server 上已经不能用了。……」。
+
+**runner 启动就退出，说 `这台机器还没有加入 server`**：这台机器没有机器凭证，又没给加入密钥，见 [4.7](#47-机器凭证machinejson)。
 
 **机器在列表里显示离线**：在那台机器上看 runner 是否在运行（`systemctl status minibot-runner`）和它的日志。主机离线：看 server 的日志，主机 runner 的输出也在里面。
 
@@ -874,7 +953,10 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 
 - 等待凭证：到那条连接后面的「到对话里填写」，在凭证卡片上填。
 - `环境变量 … 在 server 的进程里不存在`：连接写了 `${env:…}`，把这个变量加到 server 的环境里（装成服务的写进 `/etc/minibot/minibot-server.env`）后重启 server。
+- `环境变量 … 是 server 自己用的（数据库、加入密钥、模型凭证），不能给连接用。…`：连接的 `${env:…}` 引用了 server 自己的变量。让 Bot 把这个值改成 `${secret:…}`，再在凭证卡片上填（[2.6](#26-连接mcp和凭证)）。
+- `MCP 服务返回了重定向（HTTP … 到 …），不跟随：把地址改成重定向之后的那个`：让 Bot 把连接的地址改成「到」后面的那个（常见的是 `http://` 要换成 `https://`，或者末尾少了 `/`）。
 - 本机命令找不到、立即退出：命令是在 server 那台机器上、以 server 的系统用户运行的，不是在 Bot 所在的机器上（[2.6](#26-连接mcp和凭证)）。
+- Bot 加本机命令类型的连接时说「本机命令类型的连接是在 server 那台机器上运行命令，只有在主机上干活的 Bot 能添加和修改。……」：它不在主机上。到主机上的 Bot 的对话里让它加（[2.6](#26-连接mcp和凭证)）。
 - 远程的连不上：在 server 那台机器上 `curl` 那个地址，确认从 server 访问得到。
 
 **设置页的通知开关是灰的**：网页是用 HTTP 经非 `localhost` 的地址打开的，浏览器不允许发通知。加上 HTTPS（[3.5](#35-浏览器通知)）。
@@ -892,7 +974,8 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 - 每个 Bot 单独的模型凭证：凭证是全团队共用的。
 - 机器直连模型：server 连不上模型接口时，所有 Bot 都不能工作。
 - 调度：Bot 同一时间只在一台机器上，换机器要成员在它的「设置」里改；机器离线就不执行，不会自动换到别的机器，任务也不排队。
-- 连接（MCP）不支持要走网页授权登录（OAuth）的服务，只做 tools（不做 resources、prompts、sampling），本机命令只在 server 那台机器上运行。
+- 连接（MCP）不支持要走网页授权登录（OAuth）的服务，只做 tools（不做 resources、prompts、sampling），本机命令只在 server 那台机器上运行，只有主机上的 Bot 能加。
+- 机器凭证没有轮换的接口：只能移除这台机器再重新加入（[4.8](#48-移除机器和重新加入)）。
 - 浏览器通知要用 HTTPS 或 `localhost` 打开网页。
 - server 多副本。
 
