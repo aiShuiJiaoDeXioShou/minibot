@@ -52,3 +52,14 @@ test("planCompaction 没超过阈值时不压缩，切点不落在工具结果�
   assert.ok(cut !== undefined && cut > 1);
   assert.notEqual(big[cut]?.role, "toolResult");
 });
+
+test("planCompaction 图片按固定的 token 数算，不按 base64 的长度", () => {
+  const image = { type: "image", data: "A".repeat(4_000_000), mimeType: "image/png" };
+  const withImage = [
+    msg("system"),
+    { role: "user", content: [{ type: "text", text: "看看这张截图" }, image] },
+  ];
+  assert.equal(planCompaction(withImage, 128_000), undefined);
+  // 图片本身也占地方：上下文很小时照样会压缩。
+  assert.notEqual(planCompaction([...withImage, msg("assistant")], 2000), undefined);
+});

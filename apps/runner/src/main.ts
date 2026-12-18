@@ -17,10 +17,12 @@ import {
   PROTOCOL_VERSION,
   REJECT_CODE,
   type RunnerMessage,
+  type Steer,
   parseServerMessage,
 } from "@minibot/protocol";
 // 版本号取自本包的 package.json：Node 直接读它，tsdown 和 bun build 在构建时把它打进产物，三种运行方式得到同一个值。
 import pkg from "../package.json" with { type: "json" };
+import { receiveAttachments } from "./attachments.ts";
 import { createCalls } from "./calls.ts";
 import { isSafeId, listBots, loadMachineId, saveBotName } from "./home.ts";
 import { runnerArgs } from "./launch.ts";
@@ -80,13 +82,18 @@ delete process.env.MINIBOT_JOIN_KEY;
 const machineId = await loadMachineId();
 await ensureLedger();
 
+type Steered = { text: string; images: { mime: string; data: string }[] };
 type Running = {
   botId: string;
+  // 收到的 `job`：插话带附件时要用它的令牌和模型。
+  job: Job;
   outbox: (EventMessage | Done)[];
   seq: number;
   run?: AgentRun;
   // 任务还在准备（读会话、台账）时收到的插话和停止，准备好后再处理。
-  early: string[];
+  early: Steered[];
+  // 插话按收到的顺序交给模型：带附件的要先下载，后面的插话排在它后面。
+  steering: Promise<void>;
   aborted: boolean;
   // 已经发出 `done`，只等 `ack`。
   ended: boolean;
@@ -160,7 +167,7 @@ async function runJob(job: Job, state: Running) {
     onEvent: (event) => emit(job.jobId, { type: "event", event }),
     onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
   });
-  for (const text of state.early) state.run.steer(text);
+  for (const { text, images } of state.early) state.run.steer(text, images);
   const finished = await state.run.done;
   const result = exiting
     ? { status: "failed" as const, error: "runner 被结束，任务中断" }
@@ -181,9 +188,11 @@ function startJob(job: Job) {
   if (jobs.has(job.jobId)) return;
   const state: Running = {
     botId: job.bot.id,
+    job,
     outbox: [],
     seq: 0,
     early: [],
+    steering: Promise.resolve(),
     aborted: false,
     ended: false,
   };
@@ -200,6 +209,27 @@ function startJob(job: Job) {
   );
 }
 
+// 插话带的附件（D7）先下载，说明接在插话后面；`receiveAttachments` 不会抛错，下载失败的写在说明里。
+function steer(msg: Steer) {
+  const job = jobs.get(msg.jobId);
+  if (!job) return;
+  job.steering = job.steering.then(async () => {
+    let steered: Steered = { text: msg.text, images: [] };
+    if (msg.attachments?.length) {
+      const extra = await receiveAttachments(
+        serverUrl,
+        job.job.token,
+        job.job.model,
+        msg.attachments,
+        true,
+      );
+      steered = { text: `${msg.text}\n\n${extra.text}`, images: extra.images };
+    }
+    if (job.run) job.run.steer(steered.text, steered.images);
+    else job.early.push(steered);
+  });
+}
+
 async function onMessage(text: string) {
   const msg = parseServerMessage(text);
   if (!msg) return console.error(`runner: 收到无法识别的消息：${text.slice(0, 200)}`);
@@ -214,11 +244,8 @@ async function onMessage(text: string) {
     calls.resend();
     console.log("runner: 已连接", serverUrl);
   } else if (msg.type === "job") startJob(msg);
-  else if (msg.type === "steer") {
-    const job = jobs.get(msg.jobId);
-    if (job?.run) job.run.steer(msg.text);
-    else job?.early.push(msg.text);
-  } else if (msg.type === "abort") {
+  else if (msg.type === "steer") steer(msg);
+  else if (msg.type === "abort") {
     const job = jobs.get(msg.jobId);
     if (job) job.aborted = true;
     job?.run?.abort();

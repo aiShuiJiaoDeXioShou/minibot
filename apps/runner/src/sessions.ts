@@ -82,8 +82,25 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   };
 }
 
-/** 估算消息占用的 token：按 JSON 的字节数除以 4，中文和英文都只是大概。 */
-const estimate = (m: Msg) => Buffer.byteLength(JSON.stringify(m)) / 4;
+// 一张图片按这么多 token 算。各家按分辨率计费，一般在一两千以内；按 base64 的长度算会大出上千倍，一张截图就触发压缩。
+const IMAGE_TOKENS = 1600;
+
+/** 估算消息占用的 token：按 JSON 的字节数除以 4，中文和英文都只是大概；图片（D7 的附件、MCP 工具结果里的）每张按 `IMAGE_TOKENS` 算。 */
+function estimate(m: Msg): number {
+  let images = 0;
+  const json = JSON.stringify(m, (_key, value: unknown) => {
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      (value as { type?: unknown }).type === "image"
+    ) {
+      images += 1;
+      return undefined;
+    }
+    return value;
+  });
+  return Buffer.byteLength(json) / 4 + images * IMAGE_TOKENS;
+}
 
 /**
  * 判断要不要压缩、从哪里切。估算超过上下文长度的 75% 时压缩，保留最近约 30% 的消息。

@@ -17,8 +17,8 @@ import { type ToolDef, truncate } from "./tools.ts";
 
 /** 一个执行中的任务。 */
 export type AgentRun = {
-  /** 插话。任务已经结束时消息不会被处理。 */
-  steer(text: string): void;
+  /** 插话，`images` 是一起交给模型的图片（D7：插话带来的图片附件）。任务已经结束时消息不会被处理。 */
+  steer(text: string, images?: { mime: string; data: string }[]): void;
   /** 停止。正在执行的命令会被结束。 */
   abort(): void;
   /** 任务结束时兑现，不会 reject。 */
@@ -199,7 +199,22 @@ export function startAgent(o: RunOptions): AgentRun {
   })();
 
   return {
-    steer: (text) => agent.steer({ role: "user", content: text, timestamp: Date.now() }),
+    steer: (text, images = []) =>
+      agent.steer({
+        role: "user",
+        content:
+          images.length === 0
+            ? text
+            : [
+                { type: "text", text },
+                ...images.map((image) => ({
+                  type: "image" as const,
+                  data: image.data,
+                  mimeType: image.mime,
+                })),
+              ],
+        timestamp: Date.now(),
+      }),
     abort() {
       aborted = true;
       agent.abort();
