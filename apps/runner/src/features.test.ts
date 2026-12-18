@@ -31,10 +31,14 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
   const tools = jobTools(ctx);
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["bash", "read", "write", "edit", "routine"],
+    ["bash", "read", "write", "edit", "routine", "team_memory"],
   );
   assert.equal(await tools[4]!.execute({ action: "list" }), "两条");
-  assert.deepEqual(sent, [["routine", { action: "list" }]]);
-  assert.deepEqual(promptSections(ctx), []);
+  assert.equal(await tools[5]!.execute({ action: "read" }), "两条");
+  assert.deepEqual(sent, [
+    ["routine", { action: "list" }],
+    ["team_memory", { action: "read" }],
+  ]);
+  assert.match(promptSections(ctx).join("\n"), /团队记忆和你的记忆/);
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
 });
