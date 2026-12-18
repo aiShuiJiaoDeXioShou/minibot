@@ -4,7 +4,11 @@
  *
  * 文件里每行一条记录：`{ type: "message", message }` 是一条消息（不含系统消息，系统提示词每次任务重新生成）；
  * `{ type: "compaction", summary, firstKept }` 表示从这里起，第 `firstKept` 行（从 0 数）之前的消息由 `summary` 代替。
- * 压缩不删除原文，读回时只取最后一次压缩的摘要和它保留的消息。消息内容是 pi 的格式，这里只读 `role` 字段。
+ * 压缩不删除原文，读回时只取最后一次压缩的摘要和它保留的消息。消息内容是 pi 的格式，这里只读 `role` 和 `content` 字段。
+ *
+ * 图片（D7 的附件、连接返回的）在会话文件里存的是原图。读回时只留最近的 `KEPT_IMAGES` 张，更早的换成一行说明：
+ * 每次请求模型都要把上下文里的图片再发一遍，留着全部的话，一张截图在之后的每一轮里都要付一次钱，直到被压缩掉。
+ * 同一次任务里新加的图片不受影响（它们在内存里，不经过这里）。
  */
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -26,6 +30,36 @@ export type Session = {
    */
   compact(summary: string, firstKept: Msg): Promise<Msg>;
 };
+
+/** 读回会话时留下的最近几张图片，见文件开头。 */
+export const KEPT_IMAGES = 4;
+
+/** 更早的图片换成的说明。 */
+export const DROPPED_IMAGE_TEXT =
+  "（这里原来有一张图片，之前已经看过；较早的图片不再随上下文发给你）";
+
+// 从后往前数，第 `KEPT_IMAGES` 张之前的图片换成一行说明。返回新的消息对象，不改原来的（原来的对象用来记行号）。
+function dropOldImages(messages: Msg[]): Msg[] {
+  let seen = 0;
+  const out = [...messages];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const content = (out[i] as { content?: unknown }).content;
+    if (!Array.isArray(content)) continue;
+    let changed = false;
+    const next = [...content]
+      .reverse()
+      .map((block: { type?: unknown }) => {
+        if (block?.type !== "image") return block;
+        seen += 1;
+        if (seen <= KEPT_IMAGES) return block;
+        changed = true;
+        return { type: "text", text: DROPPED_IMAGE_TEXT };
+      })
+      .reverse();
+    if (changed) out[i] = { ...out[i], content: next } as Msg;
+  }
+  return out;
+}
 
 // 把摘要包装成一条用户消息，放在保留的消息前面。
 function summaryMessage(summary: string): Msg {
@@ -59,6 +93,12 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
     .filter(([i]) => i >= firstKept)
     .map(([i, message]) => (lineOf.set(message, i), message));
   if (summary !== undefined) messages.unshift(summaryMessage(summary));
+  const sent = dropOldImages(messages);
+  // 换过图片的消息是新对象，也要记上行号：压缩时可能以它为保留的第一条。
+  sent.forEach((message, i) => {
+    const line = lineOf.get(messages[i]!);
+    if (line !== undefined) lineOf.set(message, line);
+  });
 
   let lines = rows.length;
   // 写入排成一条链，保证行号和文件里的实际顺序一致。
@@ -68,7 +108,7 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
     return queue;
   };
   return {
-    messages,
+    messages: sent,
     append(message) {
       lineOf.set(message, lines++);
       return write({ type: "message", message });
