@@ -72,9 +72,7 @@ function NewBotForm({
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>新建 Bot</DialogTitle>
-        <DialogDescription>
-          Bot 是团队的成员，在你给它选的机器上干活，以后可以换。新建后自带一个对话。
-        </DialogDescription>
+        <DialogDescription>新建后自带一个对话，以后可以换机器。</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="new-bot-name">名称</Label>
@@ -111,7 +109,6 @@ function NewBotForm({
           defaultModel={defaultModel}
           onChange={(model) => setDraft({ ...draft, model })}
         />
-        <FieldHint>从 server 上已接入的模型里选，不选就用团队的默认模型。</FieldHint>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="new-bot-machine">在哪台机器上干活</Label>
@@ -121,7 +118,6 @@ function NewBotForm({
           value={draft.machine}
           onChange={(machine) => setDraft({ ...draft, machine })}
         />
-        <FieldHint>以后可以在它的「设置」里换。</FieldHint>
       </div>
       {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>

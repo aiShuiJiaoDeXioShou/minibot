@@ -285,8 +285,7 @@ export function SetupView({
       {step === 1 && (
         <div className="flex flex-col gap-3">
           <p className="text-body-sm text-muted-foreground">
-            选一个 provider，填 API key 或用账号登录。凭证只保存在 server
-            上，以后可以在「设置」里再接入别的。
+            选一个 provider，填 API key 或用账号登录；凭证只保存在 server 上。
           </p>
           {!providers && !error && loading}
           {failed}
@@ -337,7 +336,6 @@ export function SetupView({
             !error && loading
           )}
           {failed}
-          <FieldHint>每个 Bot 都可以单独换模型，不换就用这个。</FieldHint>
           <Button className="w-full" disabled={!defaultModel || pending} onClick={onFinish}>
             开始使用
           </Button>

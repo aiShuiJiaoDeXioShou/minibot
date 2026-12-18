@@ -30,7 +30,7 @@ export function BotConnectionsSection({ bot }: { bot: Bot }) {
           在看板里看全部连接
         </Link>
       </CardHeader>
-      <p className="text-body-sm text-muted-foreground">只有它能用。要改，到「对话」里告诉它。</p>
+      <p className="text-body-sm text-muted-foreground">要改，到「对话」里告诉它。</p>
       {query.isError ? (
         <p className="text-body-sm text-destructive">没有取到连接：{errorText(query.error)}</p>
       ) : !query.data ? null : own.length === 0 ? (

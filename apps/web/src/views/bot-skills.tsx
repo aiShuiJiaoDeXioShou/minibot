@@ -32,7 +32,7 @@ function BotSkillsList({ skills, error }: { skills?: readonly Skill[]; error?: s
           在看板里看全部技能
         </Link>
       </CardHeader>
-      <CardDescription>只有它能用。要改，到「对话」里告诉它。</CardDescription>
+      <CardDescription>要改，到「对话」里告诉它。</CardDescription>
       {error ? (
         <p className="text-body-sm text-destructive">没取到：{error}</p>
       ) : !skills ? (

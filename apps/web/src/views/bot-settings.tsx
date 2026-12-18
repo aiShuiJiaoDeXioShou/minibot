@@ -91,7 +91,7 @@ function MachineCard({
       <p className="text-label-sm text-muted-foreground">
         {bot.running
           ? "它正在执行任务，等它做完或者先停止，再换机器。"
-          : "换过去后，对话、记忆、例行任务、技能、连接、成果都跟着它；它在原来那台机器上的工作日志留在原处，在新机器上从一段新的上下文开始。"}
+          : "换过去后，对话、记忆、例行任务、技能、连接、成果都跟着它；原来的工作日志留在原处，新机器上从新的上下文开始。"}
       </p>
     </Card>
   );
@@ -196,13 +196,11 @@ export function BotSettingsView({
                 defaultModel={defaultModel}
                 onChange={(model) => edit({ model })}
               />
-              {draft.model && !modelAvailable(providers, draft.model) ? (
+              {draft.model && !modelAvailable(providers, draft.model) && (
                 <FieldHint error>
                   这个模型的 provider
                   没有接入，它现在调用不了模型。重新接入后照旧能用，也可以换一个。
                 </FieldHint>
-              ) : (
-                <FieldHint>从 server 上已接入的模型里选，不选就用团队的默认模型。</FieldHint>
               )}
             </div>
             <div className="flex items-center justify-end gap-3">
@@ -227,7 +225,7 @@ export function BotSettingsView({
             </span>
           </CardHeader>
           <p className="text-label-sm text-muted-foreground">
-            它自己在任务里记下、自己维护，每次任务都会读到，换机器时跟着它走。这里只能看。要改，到「对话」里告诉它。
+            换机器时跟着它走。这里只能看。要改，到「对话」里告诉它。
           </p>
           {bot.memory.trim() ? (
             <Markdown text={bot.memory} />

@@ -291,9 +291,7 @@ function ModelFields({
           <FieldHint error>没有改成：{setModel.error}</FieldHint>
         ) : anyConnected && !defaultModel ? (
           <FieldHint error>还没有选。没有单独选模型的 Bot 现在调用不了模型。</FieldHint>
-        ) : (
-          <FieldHint>没有单独选模型的 Bot 都用它。</FieldHint>
-        )}
+        ) : null}
       </div>
       {providers.length === 0 ? (
         <p className="text-body-sm text-muted-foreground">
@@ -333,7 +331,7 @@ function TeamFields({
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="timezone">默认时区</Label>
+        <Label htmlFor="timezone">例行任务的默认时区</Label>
         <TimezonePicker
           id="timezone"
           className="md:w-80"
@@ -343,16 +341,12 @@ function TeamFields({
           disabled={setTimezone.pending}
           onChange={(tz) => void setTimezone.run(tz)}
         />
-        {setTimezone.error ? (
-          <FieldHint error>没有改成：{setTimezone.error}</FieldHint>
-        ) : (
-          <FieldHint>例行任务没写时区时用它。</FieldHint>
-        )}
+        {setTimezone.error && <FieldHint error>没有改成：{setTimezone.error}</FieldHint>}
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-label-md text-muted-foreground">加入密钥</span>
         <CopyField value={joinKey} />
-        <FieldHint>全团队共用一把。拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
+        <FieldHint>拿到它的机器都能加入，不要发到公开的地方。</FieldHint>
         <JoinKeyRotate fromEnv={joinKeyFromEnv} onRotate={onRotateJoinKey} />
       </div>
       {fileBytes !== undefined && (
@@ -415,8 +409,7 @@ function MemberFields({
           <span className="text-label-md text-muted-foreground">邀请链接</span>
           <CopyField value={invite.link} label="复制链接" />
           <FieldHint>
-            发给要加入的人，打开后填名字、邮箱和密码就能注册。{formatTime(invite.expiresAt, now)}{" "}
-            前有效，只能用一次；离开这一页后不能再查看，需要时重新生成。
+            {formatTime(invite.expiresAt, now)} 前有效，只能用一次；离开这一页后不能再查看。
           </FieldHint>
         </div>
       )}
@@ -480,11 +473,7 @@ export function SettingsView({
 }) {
   return (
     <Page narrow title="设置">
-      <Section
-        title="模型"
-        description="凭证只保存在 server 上，机器上的 Bot 调用模型时都经 server 转发。"
-        source={models}
-      >
+      <Section title="模型" source={models}>
         {(data) => (
           <ModelFields
             {...data}

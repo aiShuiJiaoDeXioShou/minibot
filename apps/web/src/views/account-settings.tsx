@@ -83,9 +83,7 @@ export function PasswordCard({
     <Card className="gap-4">
       <div className="space-y-1">
         <CardTitle>修改密码</CardTitle>
-        <CardDescription>
-          改好之后，你在别的浏览器和电脑上的登录都会失效，要用新密码重新登录；这里不受影响。
-        </CardDescription>
+        <CardDescription>改好后，别的浏览器和电脑上的登录会失效；这里不受影响。</CardDescription>
       </div>
       <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-4">
         {field("current", "pw-current", "现在的密码", "current-password")}
@@ -154,7 +152,7 @@ export function MemberActions({
             <>
               <CopyField value={reset.link} label="复制链接" />
               <FieldHint>
-                {zh`发给${member.name}`}，打开后设新密码就能登录。{formatTime(reset.expiresAt, now)}{" "}
+                {formatTime(reset.expiresAt, now)}{" "}
                 前有效，只能用一次；之前给这个成员生成的已经作废。离开这一页后不能再查看。
               </FieldHint>
             </>

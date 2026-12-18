@@ -304,10 +304,7 @@ export function MachinesView({
                   : "还没有同步"}
               </span>
             </CardHeader>
-            <p className="text-label-sm text-muted-foreground">
-              机器本地的 <code className="font-mono">~/.minibot/ledger.md</code>，Bot
-              装软件或改配置后会更新它。
-            </p>
+            <p className="text-label-sm text-muted-foreground">Bot 装软件或改配置后会更新它。</p>
             {selected.ledger.trim() ? (
               <Markdown text={selected.ledger} className="text-body-sm" />
             ) : (
