@@ -4,6 +4,7 @@ import {
   MCP_TOOL_NAME_MAX,
   mcpToolName,
   PROTOCOL_VERSION,
+  REJECT_REASON,
   parseRunnerMessage,
   parseServerMessage,
 } from "./index.ts";
@@ -11,7 +12,7 @@ import {
 const hello = {
   type: "hello",
   protocol: PROTOCOL_VERSION,
-  key: "k",
+  credential: "c",
   machineId: "m1",
   name: "file-server",
   os: "linux",
@@ -30,6 +31,27 @@ test("parseRunnerMessage 接受字段齐全的 hello、event、done", () => {
   assert.deepEqual(parseRunnerMessage(JSON.stringify(tool)), tool);
   const done = { type: "done", jobId: "j1", seq: 2, status: "succeeded", ledger: "# 台账" };
   assert.deepEqual(parseRunnerMessage(JSON.stringify(done)), done);
+});
+
+test("hello 里加入密钥和机器凭证恰好带一个", () => {
+  const { credential: _, ...bare } = hello;
+  const joining = { ...bare, joinKey: "k" };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(joining)), joining);
+  assert.equal(parseRunnerMessage(JSON.stringify(bare)), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, joinKey: "k" })), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, credential: "" })), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, machineId: "" })), undefined);
+});
+
+test("拒绝的原因放得进 WebSocket 的关闭帧（最多 123 个字节）", () => {
+  for (const reason of Object.values(REJECT_REASON))
+    assert.ok(Buffer.byteLength(reason) <= 123, reason);
+});
+
+test("welcome 可以带新机器的凭证", () => {
+  const welcome = { type: "welcome", acked: {}, credential: "c" };
+  assert.deepEqual(parseServerMessage(JSON.stringify(welcome)), welcome);
+  assert.equal(parseServerMessage(JSON.stringify({ ...welcome, credential: 1 })), undefined);
 });
 
 test("parseRunnerMessage 拒绝缺字段、类型不对和不认识的消息", () => {

@@ -20,8 +20,29 @@
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
 export const PROTOCOL_VERSION = 2;
 
-/** server 拒绝 runner 时用的关闭码：加入密钥不对、协议版本不同，或同一台机器有了新连接。runner 收到后退出，不重连。 */
+/**
+ * server 拒绝 runner 时用的关闭码：加入密钥或机器凭证不对、这台机器已被移除、协议版本不同，或同一台机器有了新连接。
+ * runner 收到后退出，不重连。原因写在关闭帧里，WebSocket 限制它最多 123 个字节（一个汉字占 3 个）。
+ */
 export const REJECT_CODE = 4001;
+
+/**
+ * 握手时被拒绝的几种原因，server 原样写进关闭帧，runner 按它们打印接下来该怎么做。
+ * - `joinKey`：新机器带的加入密钥不对。
+ * - `credential`：报的机器在 server 上有，但机器凭证不对。
+ * - `unknown`：带着机器凭证，但 server 上没有这台机器：已经被移除，或者凭证是别的 server 发的。
+ * - `taken`：新机器报的机器 id 在 server 上已经有一台机器。
+ * - `notHost`：用加入密钥加入时说自己是主机。主机 runner 只能由 server 自己拉起。
+ * - `removed`：连着的时候被成员在网页上移除。
+ */
+export const REJECT_REASON = {
+  joinKey: "加入密钥不对",
+  credential: "机器凭证不对",
+  unknown: "server 上没有这台机器：已被移除，或者凭证不是这个 server 发的",
+  taken: "这个机器 id 已经有一台机器，要用它的机器凭证连接",
+  notHost: "只有 server 自己拉起的 runner 能作为主机加入",
+  removed: "这台机器已经从 minibot 里移除，它的机器凭证已作废",
+} as const;
 
 /** 任务结束时的状态。 */
 export type JobStatus = "succeeded" | "failed" | "cancelled";
@@ -37,13 +58,17 @@ export type JobEvent =
   | { kind: "tool_end"; id: string; ok: boolean; output: string };
 
 /**
- * runner 连上后发的第一条消息。`machineId` 在机器首次运行 runner 时生成，改名不变；
+ * runner 连上后发的第一条消息。`machineId` 在机器首次加入时由 runner 生成，改名不变；
  * `host` 表示这是 server 自己拉起的主机 runner；`running` 是还没收到 `ack` 的任务 id；`ledger` 是台账全文。
+ *
+ * `joinKey` 和 `credential` 恰好有一个：已经加入过的机器用 server 发给它的机器凭证（`Welcome.credential`）证明自己是这台机器；
+ * 还没有机器凭证的是一台新机器，用加入密钥加入（主机 runner 用 server 拉起它时给的那一把）。
  */
 export type Hello = {
   type: "hello";
   protocol: number;
-  key: string;
+  joinKey?: string;
+  credential?: string;
   machineId: string;
   name: string;
   os: string;
@@ -193,8 +218,12 @@ export type Call = {
 /** runner 发给 server 的消息。 */
 export type RunnerMessage = Hello | EventMessage | Done | Call;
 
-/** server 对 `hello` 的回复。`acked` 是 `hello.running` 里每个任务 server 已收到的最大 `seq`，不认识的任务是 0。 */
-export type Welcome = { type: "welcome"; acked: Record<string, number> };
+/**
+ * server 对 `hello` 的回复。`acked` 是 `hello.running` 里每个任务 server 已收到的最大 `seq`，不认识的任务是 0。
+ * `credential` 只在一台新机器用加入密钥加入时有：这台机器的机器凭证，server 只存它的哈希，不会再发第二次，
+ * runner 要存下来，以后每次连接都用它。
+ */
+export type Welcome = { type: "welcome"; acked: Record<string, number>; credential?: string };
 
 /**
  * 模型的元数据，取自 server 上 pi 的模型目录，去掉了 `headers`。runner 原样交给 pi，
@@ -505,18 +534,23 @@ const callArgs: Record<CallTool, Check> = {
 };
 
 const runnerMessage = tagged("type", {
-  hello: shape({
-    protocol: count,
-    key: str,
-    machineId: str,
+  hello: (v) =>
+    shape({
+      protocol: count,
+      joinKey: optional(str),
+      credential: optional(filled),
+      machineId: filled,
     name: str,
     os: str,
     arch: str,
     version: str,
-    host: bool,
-    running: (v) => Array.isArray(v) && v.every(str),
-    ledger: str,
-  }),
+      host: bool,
+      running: (r) => Array.isArray(r) && r.every(str),
+      ledger: str,
+    })(v) &&
+    isObject(v) &&
+    // 加入密钥和机器凭证恰好带一个，server 不用猜该按哪一种核对。
+    (v.joinKey === undefined) !== (v.credential === undefined),
   event: shape({ jobId: str, seq: count, event: jobEvent }),
   done: shape({
     jobId: str,
@@ -547,7 +581,10 @@ const jobAttachments: Check = (v) =>
   v.every(shape({ id: str, messageId: str, name: str, size: count, mime: str }));
 
 const serverMessage = tagged("type", {
-  welcome: shape({ acked: (v) => isObject(v) && Object.values(v).every(count) }),
+  welcome: shape({
+    acked: (v) => isObject(v) && Object.values(v).every(count),
+    credential: optional(filled),
+  }),
   job: shape({
     jobId: str,
     sessionId: str,
