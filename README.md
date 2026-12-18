@@ -63,10 +63,10 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 
 ## 快速开始
 
-server 用 npm 安装（包名 `@linghe28322/minibot`），runner 的可执行文件从 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)下载。需要 Node 22.19 或更高版本、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
+server 的安装包和 runner 的可执行文件都在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)上，server 用 npm 从那里安装。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，0.2 起请用下面这条命令。需要 Node 22.19 或更高版本、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
 
 ```sh
-npm install -g @linghe28322/minibot
+npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
 
 DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot minibot server
 ```
@@ -105,7 +105,7 @@ flowchart LR
 - **runner**（`apps/runner`）：每台机器上一个常驻进程，主动连 server（出站连接，机器不需要公网地址）。收到任务就在本进程里执行，多个任务并发，不排队。工具是 `bash`、`read`、`write`、`edit`，交付文件的 `deliver`，以及请 server 执行的 `routine`、`skill`、`mcp`、`team_memory` 和连接提供的工具。会话、操作日志、台账、取用过的技能、下载的附件都存在机器本地的数据目录里。
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
-- **发布物**：一个 npm 包 `@linghe28322/minibot`（命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。
+- **发布物**：一个 npm 格式的安装包 `minibot.tgz`（包名 `@linghe28322/minibot`，放在 GitHub 的发布页上；命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。
 
 需求和设计细节见 [PRD](docs/prd/v1-prd.md)，界面规范见 [DESIGN.md](DESIGN.md)。
 
