@@ -5,6 +5,7 @@ import {
   cardHref,
   connectionEventText,
   groupConnections,
+  hidesToolLine,
   missingSecrets,
   namesLine,
   secretFilledText,
@@ -107,6 +108,9 @@ test("事件行：只有 mcp 成功改动连接时有，添加时写归属", () 
     "已停用连接「github」",
   );
   assert.equal(connectionEventText(tool({})), undefined);
+  assert.equal(hidesToolLine(tool({ target: "request_secret fake" })), true);
+  assert.equal(hidesToolLine(tool({ target: "request_secret fake", state: "error" })), false);
+  assert.equal(hidesToolLine(tool({})), false);
   assert.equal(
     connectionEventText(
       tool({ state: "error", connection: { action: "remove", name: "x", owner: team } }),

@@ -10,7 +10,7 @@ import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx"
 import { SkillEventLine } from "@/components/chat/skill-event.tsx";
 import { MarkdownBlock } from "@/components/markdown.tsx";
 import { parseBlocks } from "@/lib/markdown.ts";
-import { connectionEventText } from "@/lib/connections.ts";
+import { connectionEventText, hidesToolLine } from "@/lib/connections.ts";
 import { routineEventText } from "@/lib/routines.ts";
 import { skillEventText } from "@/lib/skills.ts";
 import { zh } from "@/lib/spacing.ts";
@@ -52,6 +52,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   ),
   // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`mcp` 工具改动了一条连接、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用显示成可以展开的一行。
   tool: (part, _key, { parts, dir }) => {
+    if (hidesToolLine(part)) return null;
     // `deliver` 成功了：这一行换成它交付的卡片。
     const cards = placeDeliverables(parts).byCall.get(part.id);
     if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);

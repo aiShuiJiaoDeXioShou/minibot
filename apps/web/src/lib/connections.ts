@@ -124,6 +124,11 @@ export function connectionEventText(
   return `${text}（${change.owner.kind === "team" ? "团队共享" : `${botName ?? "Bot"} 自己的`}）`;
 }
 
+/** `mcp` 的 `request_secret` 成功时不显示那一行工具调用，只显示它加的凭证卡片（DESIGN.md 的工具表）。 */
+export function hidesToolLine(part: Extract<Part, { kind: "tool" }>): boolean {
+  return part.tool === "mcp" && part.state === "ok" && part.target.startsWith("request_secret");
+}
+
 /**
  * 成员填了凭证之后那一行：「小李填写了 GITHUB_TOKEN，连接 github 已连上，提供 12 个工具。」连不上时写原因。
  * @param memberName 填的成员，查不到（已被移除）时写「有人」
