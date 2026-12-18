@@ -151,6 +151,15 @@ export type Deliverable = {
 };
 
 /**
+ * `GET /api/deliverables` 的查询参数（D2，看板的「成果」先显示最近 50 条，往下接着取）：`before` 是上一页最后一份成果的 id，
+ * 只取比它早的；`limit` 是最多几份（1～200）。都不写时返回全部。
+ */
+export type DeliverablesQuery = { before?: string; limit?: number };
+
+/** `GET /api/files/usage` 的响应（PRD F-1）：server 上存着的全部文件（成果、附件、还没发出去的附件）一共几个、多少字节。 */
+export type FileUsage = { count: number; bytes: number };
+
+/**
  * 凭证卡片（D5）的状态。`waiting` 是等成员填；`filled` 是已经有人填了（这一张填的，或者同一条连接的同名凭证在别的卡片里填过）；
  * `void` 是不再需要：连接被删掉了，或者它已经不再引用这条凭证。
  */
@@ -786,8 +795,11 @@ export type Api = {
   /** 看板「概况」（D6）。 */
   "GET /api/overview": { response: Overview };
 
-  /** D2：全团队的成果，最新的在前。 */
-  "GET /api/deliverables": { response: Deliverable[] };
+  /**
+   * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
+   * `before` 不是现有成果的 id 时 400。
+   */
+  "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
   /** D2：一个 Bot 交付过的成果，最新的在前。没有这个 Bot 时 404。 */
   "GET /api/bots/:id/deliverables": { response: Deliverable[] };
   /**
@@ -795,6 +807,8 @@ export type Api = {
    * 成功后发 `changed: deliverables`。
    */
   "DELETE /api/deliverables/:id": { response: Ok };
+  /** D2：server 上存着的文件一共占多大（PRD F-1，设置页的「团队」里显示）。 */
+  "GET /api/files/usage": { response: FileUsage };
 
   /** D4：全部技能（团队共享的和各个 Bot 自己的），先团队共享的，再按 Bot 新建的先后，同一归属内按名称排。 */
   "GET /api/skills": { response: Skill[] };
