@@ -14,6 +14,6 @@ test("加机器的两种命令都带上 server 地址和加入密钥", () => {
   );
   assert.equal(
     commands.npm,
-    "npm i -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz\nminibot runner \\\n  --server http://192.168.1.10:3000 \\\n  --key 7Q2M-K9XD \\\n  --install-service",
+    "curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz\nnpm i -g ./minibot.tgz\nminibot runner \\\n  --server http://192.168.1.10:3000 \\\n  --key 7Q2M-K9XD \\\n  --install-service",
   );
 });
