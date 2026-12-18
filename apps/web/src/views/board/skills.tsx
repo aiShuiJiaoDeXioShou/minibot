@@ -27,6 +27,7 @@ import { Card, CardTitle } from "@/components/ui/card.tsx";
 import { ApiFailure, errorText } from "@/lib/api.ts";
 import { formatTime } from "@/lib/format.ts";
 import { usePaths } from "@/lib/paths.ts";
+import { zh } from "@/lib/spacing.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { botsQuery } from "@/lib/queries/bots.ts";
 import { skillFileQuery, skillQuery, skillsQuery } from "@/lib/queries/skills.ts";
@@ -53,7 +54,7 @@ function SkillRow({ skill, bots, now }: { skill: Skill; bots?: readonly Bot[]; n
       </div>
       <p className="line-clamp-2 text-body-sm text-muted-foreground">{skill.description}</p>
       <p className="text-label-sm text-faint-foreground">
-        {by ? `${by} 装于` : "装于"} {formatTime(skill.updatedAt, now)}
+        {by ? zh`${by}装于` : "装于"} {formatTime(skill.updatedAt, now)}
       </p>
     </Link>
   );
@@ -224,7 +225,7 @@ function SkillDetailView({
         </div>
         <p className="text-body-md">{skill.description}</p>
         <p className="text-label-sm text-muted-foreground">
-          {filesText(skill)} · {updatedByName ? `${updatedByName} 装于` : "装于"}{" "}
+          {filesText(skill)} · {updatedByName ? zh`${updatedByName}装于` : "装于"}{" "}
           {formatTime(skill.updatedAt, now)}
         </p>
       </header>

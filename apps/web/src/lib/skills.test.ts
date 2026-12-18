@@ -29,7 +29,7 @@ test("事件行：安装、覆盖、改归属、删除；list、use、失败不�
   assert.equal(skillEventText(skill("move", team)), "已把技能「pg-slow-query」改成团队共享");
   assert.equal(
     skillEventText(skill("move", db), "db-01"),
-    "已把技能「pg-slow-query」改成db-01 自己的",
+    "已把技能「pg-slow-query」改成 db-01 自己的",
   );
   assert.equal(skillEventText(skill("remove", team)), "已删除技能「pg-slow-query」");
   assert.equal(skillEventText(tool({ target: "use pg-slow-query" })), undefined);
@@ -43,6 +43,7 @@ test("事件行：安装、覆盖、改归属、删除；list、use、失败不�
 test("归属和大小的说法", () => {
   assert.equal(ownerText({ kind: "team" }), "团队共享");
   assert.equal(ownerText({ kind: "bot", botId: "x" }, "db-01"), "db-01 自己的");
+  assert.equal(ownerText({ kind: "bot", botId: "x" }, "主机"), "主机自己的");
   assert.equal(sizeText(512), "512 B");
   assert.equal(sizeText(18 * 1024 + 100), "18 KB");
   assert.equal(sizeText(2.4 * 1024 * 1024), "2.4 MB");

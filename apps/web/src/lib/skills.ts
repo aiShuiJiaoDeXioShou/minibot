@@ -3,6 +3,7 @@
  * 不依赖 React，看板、Bot 设置、对话和测试共用。
  */
 import type { Bot, Owner, Part, Skill } from "@minibot/protocol/api";
+import { zh } from "./spacing.ts";
 
 /**
  * 归属怎么说：团队共享的是「团队共享」，Bot 自己的是「db-01 自己的」。
@@ -10,7 +11,7 @@ import type { Bot, Owner, Part, Skill } from "@minibot/protocol/api";
  */
 export function ownerText(owner: Owner, botName?: string): string {
   if (owner.kind === "team") return "团队共享";
-  return botName ? `${botName} 自己的` : "它自己的";
+  return botName ? zh`${botName}自己的` : "它自己的";
 }
 
 /** 技能的大小：「512 B」「18 KB」「2.4 MB」。一条技能最多 8 MB，所以要到 MB。 */
@@ -74,7 +75,7 @@ export function skillEventText(
   const { action, name, owner } = part.skill;
   if (action === "remove") return `已删除技能「${name}」`;
   if (action === "move")
-    return `已把技能「${name}」改成${owner.kind === "team" ? "团队共享" : ownerText(owner, botName)}`;
+    return zh`已把技能「${name}」改成${owner.kind === "team" ? "团队共享" : ownerText(owner, botName)}`;
   return `${EVENT_ACTION[action]}技能「${name}」（${ownerText(owner, botName)}）`;
 }
 
