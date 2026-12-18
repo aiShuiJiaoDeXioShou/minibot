@@ -47,8 +47,8 @@ import { bots, connectionSecrets, connections, messages } from "./schema.ts";
 type Row = typeof connections.$inferSelect;
 type SecretPart = Extract<Part, { kind: "secret" }>;
 
-/** 连接名称最多几个字符（PRD X-2）。 */
-export const CONNECTION_NAME_MAX = 32;
+// 连接名称最多几个字符（PRD X-2）。
+const CONNECTION_NAME_MAX = 32;
 const NAME_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // `${secret:NAME}`、`${env:NAME}` 的 NAME（PRD X-4）。
 const REF_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -63,8 +63,8 @@ export const SECRET_VALUE_MAX = 10_000;
 
 // 握手和取工具清单最多等多久；`mcp` 的 add 等动作会等这次去连的结果，所以要比 runner 等 `result` 的 60 秒短。
 const CONNECT_TIMEOUT_MS = 30_000;
-/** 一次连接工具的调用最多等多久（PRD X-6）。runner 那边比它多等一会儿，好收到这里给的原因。 */
-export const TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
+// 一次连接工具的调用最多等多久（PRD X-6）。runner 那边比它多等一会儿，好收到这里给的原因。
+const TOOL_CALL_TIMEOUT_MS = 5 * 60_000;
 const PING_INTERVAL_MS = 30_000;
 const PING_TIMEOUT_MS = 10_000;
 const RETRY_MIN_MS = 1000;
