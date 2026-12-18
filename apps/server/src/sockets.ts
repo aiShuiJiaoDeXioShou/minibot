@@ -1,5 +1,5 @@
 /**
- * HTTP server 上的两个 WebSocket 入口：`/ws/runner` 是各台机器的 runner，交给 hub（它自己用 `hello` 里的加入密钥鉴权）；
+ * HTTP server 上的两个 WebSocket 入口：`/ws/runner` 是各台机器的 runner，交给 hub（它按 `hello` 里的机器凭证或加入密钥鉴权）；
  * `/ws` 是网页，握手时用登录的 cookie 鉴权，通过后交给 `events.ts`。别的地址一律断开。
  *
  * 网页没登录时握手直接回 401，不建立连接：浏览器里表现为没有 `open`、只有 `error` 和 `close`。

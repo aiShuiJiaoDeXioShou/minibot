@@ -6,7 +6,7 @@ import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { appendParagraph, replaceOnce } from "./team-memory.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -77,8 +77,8 @@ describe("team_memory 工具", { skip: skipWithoutDatabase }, () => {
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
     web = testClient(createApi(deps));
-    host = connectRunner(deps.hub);
-    other = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    host = await joinRunner(deps.hub);
+    other = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m" });

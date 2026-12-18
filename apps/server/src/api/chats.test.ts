@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { Clock } from "../routines.ts";
 import { channels, messages, routines, runs } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -48,7 +48,7 @@ describe("删除群聊的接口", { skip: skipWithoutDatabase }, () => {
     web = testClient(createApi(deps));
     for (const res of [await web.get("/api/chats/x/impact"), await web.delete("/api/chats/x")])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
-    runner = connectRunner(deps.hub);
+    runner = await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m" });

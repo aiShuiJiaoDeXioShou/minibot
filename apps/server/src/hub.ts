@@ -1,5 +1,5 @@
 /**
- * runner 连接与执行中的任务：校验 `hello`、每台机器只保留最新的一条连接、下发任务、
+ * runner 连接与执行中的任务：校验 `hello` 并交给握手鉴权（`createHub` 的第一个参数，见 `machine-auth.ts`）、每台机器只保留最新的一条连接、下发任务、
  * 收 `event`/`done` 并拼出 Bot 的回复、发放和回收 `/api/stream` 用的任务令牌。
  *
  * 这里只有执行中的任务：任务一结束就从内存里删掉，结束时的内容经 `onJobEnd` 交出去，由 `runs.ts` 写进 `runs` 和 `messages` 表。
@@ -162,6 +162,20 @@ type CallHandler<T extends CallTool> = (
 /** 每种由 server 执行的工具各一个处理函数；没有的种类回失败（「server 还不支持 xx 工具」）。 */
 export type CallHandlers = { [T in CallTool]?: CallHandler<T> };
 
+/**
+ * 握手鉴权的结果。接受时 `hello` 是核对过的（`host` 以 server 记的为准），之后 hub 和回调都用它；`credential` 是发给新机器的机器凭证，
+ * 随 `welcome` 发出。拒绝时 `reason` 写进关闭帧。
+ */
+export type Admission =
+  | { ok: true; hello: Hello; credential?: string }
+  | { ok: false; reason: string };
+
+/** 握手鉴权：同步返回的结果立即生效；返回 Promise 时等它，Promise 失败按 server 出错处理（关闭连接但不算拒绝，runner 会重连）。 */
+export type Admit = (hello: Hello) => Admission | Promise<Admission>;
+
+// server 自己出了错（查不了数据库）时关闭 runner 连接用的关闭码：1011 是 WebSocket 标准的「服务端内部错误」，runner 会照常重连。
+const SERVER_ERROR = 1011;
+
 /** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`calls.ts` 的 `callHandlers` 建好这张表）。 */
 export type HubOptions = HubListener & { calls?: CallHandlers };
 
@@ -280,11 +294,9 @@ export type Hub = ReturnType<typeof createHub>;
 
 /**
  * 创建 hub。
- * @param joinKey 加入密钥，`hello.key` 不等于它的连接会被拒绝。传函数时每收到一个 `hello` 调用一次，
- *   所以更换加入密钥后新的连接立刻按新的校验；已经连着的不受影响
+ * @param admit 握手鉴权，每收到一个协议版本对的 `hello` 调用一次。通过之前这条连接上的别的消息都丢掉，也不会被当成这台机器的连接
  */
-export function createHub(joinKey: string | (() => string), options: HubOptions = {}) {
-  const currentKey = typeof joinKey === "function" ? joinKey : () => joinKey;
+export function createHub(admit: Admit, options: HubOptions = {}) {
   const handlers: CallHandlers = options.calls ?? {};
   const listeners: HubListener[] = [options];
   const runners = new Map<string, { ws: WebSocket; hello: Hello }>();
@@ -451,19 +463,43 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
     notify((listener) => listener.onJobEnd?.(job));
   }
 
-  function onHello(ws: WebSocket, hello: Hello) {
+  // 收到 `hello` 时调用。`onAccepted` 在接受之后调用，交出核对过的 `hello`；拒绝或出错时连接已经关掉，不调用它。
+  function onHello(ws: WebSocket, hello: Hello, onAccepted: (hello: Hello) => void) {
     if (hello.protocol !== PROTOCOL_VERSION)
       return ws.close(
         REJECT_CODE,
         `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}`,
       );
-    if (hello.key !== currentKey()) return ws.close(REJECT_CODE, "加入密钥不对");
+    const settle = (admission: Admission) => {
+      if (!admission.ok) {
+        console.log(`拒绝 runner ${hello.name}（${hello.machineId}）：${admission.reason}`);
+        return ws.close(REJECT_CODE, admission.reason);
+      }
+      // 等鉴权的时候对方已经断开了。
+      if (ws.readyState !== ws.OPEN) return;
+      onAccepted(admission.hello);
+      accept(ws, admission.hello, admission.credential);
+    };
+    let admission: Admission | Promise<Admission>;
+    try {
+      admission = admit(hello);
+    } catch (error) {
+      admission = Promise.reject(error);
+    }
+    if (!(admission instanceof Promise)) return settle(admission);
+    admission.then(settle, (error: unknown) => {
+      console.error(`runner ${hello.machineId} 握手时鉴权出错：`, error);
+      ws.close(SERVER_ERROR, "server 出错，稍后重连");
+    });
+  }
+
+  function accept(ws: WebSocket, hello: Hello, credential: string | undefined) {
     // 先登记新连接再关旧的：旧连接的 close 回调看到自己已经被接替，就不会当成这台机器断开了。
     const previous = runners.get(hello.machineId);
     runners.set(hello.machineId, { ws, hello });
     previous?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
     const acked = Object.fromEntries(hello.running.map((id) => [id, jobs.get(id)?.seq ?? 0]));
-    send(ws, { type: "welcome", acked });
+    send(ws, { type: "welcome", acked, ...(credential !== undefined && { credential }) });
     // runner 还留着、这里已经没有的任务：server 重启过，或者任务在它断线期间被停止了。让它停下来；它随后补发的 `done` 只回 `ack`。
     for (const id of hello.running) if (!jobs.has(id)) send(ws, { type: "abort", jobId: id });
     // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。`finish` 会从 `jobs` 里删掉它，Map 允许边遍历边删。
@@ -564,22 +600,26 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
   }
 
   return {
-    /** 接管一条刚建立的 runner 连接。第一条消息必须是合法的 `hello`，否则关闭连接。之后的非法消息直接丢掉。 */
+    /**
+     * 接管一条刚建立的 runner 连接。第一条消息必须是合法的 `hello`，否则关闭连接；之后等握手鉴权，通过之前收到的消息丢掉
+     * （runner 收到 `welcome` 之前不发别的）。之后的非法消息直接丢掉。
+     */
     attach(ws: WebSocket) {
-      let hello: Hello | undefined;
+      let greeted = false;
+      let accepted: Hello | undefined;
       ws.on("message", (data) => {
         const msg = parseRunnerMessage(String(data));
-        if (!hello) {
+        if (!greeted) {
           if (msg?.type !== "hello") return ws.close(REJECT_CODE, "第一条消息必须是 hello");
-          hello = msg;
-          return onHello(ws, msg);
+          greeted = true;
+          return onHello(ws, msg, (hello) => void (accepted = hello));
         }
-        if (msg) onMessage(ws, hello.machineId, msg);
+        if (msg && accepted) onMessage(ws, accepted.machineId, msg);
       });
       ws.on("close", () => {
-        // 被新连接接替、或者被 `kick` 的连接，这时已经不在 `runners` 里了。
-        if (!hello || runners.get(hello.machineId)?.ws !== ws) return;
-        const { machineId } = hello;
+        // 没通过鉴权的、被新连接接替的、被 `kick` 的连接，这时都不在 `runners` 里。
+        if (!accepted || runners.get(accepted.machineId)?.ws !== ws) return;
+        const { machineId } = accepted;
         runners.delete(machineId);
         notify((listener) => listener.onDisconnect?.(machineId));
       });
@@ -637,7 +677,7 @@ export function createHub(joinKey: string | (() => string), options: HubOptions 
 
     /**
      * 拒绝一台机器，移除机器时调用：它上面执行中的任务标成失败，连接用 `REJECT_CODE` 关闭（runner 收到后退出，不重连），
-     * 不调用 `onDisconnect`。机器不在线时只处理任务。这之后同一个机器 id 再发 `hello`，仍然会被当成一台新机器接受。
+     * 不调用 `onDisconnect`。机器不在线时只处理任务。之后它能不能再连上由握手鉴权决定（移除机器会删掉它的凭证）。
      * @param reason 写给那台机器上的人看的原因，会出现在 runner 的日志里
      */
     kick(machineId: string, reason: string): void {

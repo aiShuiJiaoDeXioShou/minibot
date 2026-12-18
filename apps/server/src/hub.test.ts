@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Hello, REJECT_CODE } from "@minibot/protocol";
 import {
+  type Admission,
   type CallSource,
   createHub,
   type Hub,
@@ -9,12 +10,14 @@ import {
   type PartChange,
   storable,
 } from "./hub.ts";
+import { joinKeyOnly } from "./machine-auth.ts";
 import { connectRunner, FakeSocket } from "./testing.ts";
 
 const key = "k";
 
 // 这个文件里的 hub 都用加入密钥 "k"；不传 `over` 时是主机 `m1`。
-const connect = (hub: Hub, over: Partial<Hello> = {}) => connectRunner(hub, { key, ...over });
+const connect = (hub: Hub, over: Partial<Hello> = {}) =>
+  connectRunner(hub, { joinKey: key, ...over });
 
 const input = {
   machineId: "m1",
@@ -36,8 +39,8 @@ function collectEnded() {
 }
 
 test("加入密钥或协议版本不对时拒绝连接", () => {
-  const hub = createHub("k");
-  assert.equal(connect(hub, { key: "x" }).closed?.code, REJECT_CODE);
+  const hub = createHub(joinKeyOnly("k"));
+  assert.equal(connect(hub, { joinKey: "x" }).closed?.code, REJECT_CODE);
   assert.equal(connect(hub, { protocol: 99 }).closed?.code, REJECT_CODE);
   const notHello = new FakeSocket();
   hub.attach(notHello.asWebSocket());
@@ -49,7 +52,7 @@ test("加入密钥或协议版本不对时拒绝连接", () => {
 test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
   const ledgers: string[][] = [];
   const memories: string[][] = [];
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     onConnect: (h) => ledgers.push(["hello", h.machineId, h.ledger]),
     onLedger: (machineId, l) => ledgers.push(["done", machineId, l]),
     onMemory: (botId, m) => memories.push([botId, m]),
@@ -96,7 +99,7 @@ test("事件按 seq 去重，done 之后回 ack 并收回令牌", () => {
 test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失败，不认识的任务让 runner 停下", () => {
   const { ended, onJobEnd } = collectEnded();
   const order: string[] = [];
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     onJobEnd: (job) => {
       order.push(`结束 ${job.id}`);
       onJobEnd(job);
@@ -129,11 +132,11 @@ test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失�
 });
 
 test("机器不在线时不创建任务", () => {
-  assert.equal(createHub("k").startJob(input), undefined);
+  assert.equal(createHub(joinKeyOnly("k")).startJob(input), undefined);
 });
 
 test("同一个 Bot 的同一个会话，每个任务给上游的会话标识相同；换了会话或 Bot 就不同", () => {
-  const hub = createHub("k");
+  const hub = createHub(joinKeyOnly("k"));
   connect(hub);
   const session = (over: Partial<typeof input>) =>
     hub.authorize(hub.job(hub.startJob({ ...input, ...over })!)!.token)!.session;
@@ -156,7 +159,7 @@ const settled = () => new Promise((r) => setImmediate(r));
 
 test("call 交给处理函数，结果用 result 发回", async () => {
   const seen: [CallSource, unknown][] = [];
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       routine: async (source, args) => {
         seen.push([source, args]);
@@ -180,7 +183,9 @@ test("call 交给处理函数，结果用 result 发回", async () => {
 
 test("同一个 callId 重发时不再执行，回的是第一次的结果", async () => {
   const runs: ((content: string) => void)[] = [];
-  const hub = createHub("k", { calls: { routine: () => new Promise((r) => runs.push(r)) } });
+  const hub = createHub(joinKeyOnly("k"), {
+    calls: { routine: () => new Promise((r) => runs.push(r)) },
+  });
   const first = connect(hub);
   const jobId = hub.startJob(input)!;
   first.receive(routineCall(jobId));
@@ -210,7 +215,7 @@ test("同一个 callId 重发时不再执行，回的是第一次的结果", asy
 });
 
 test("没有处理函数、处理函数抛错时回失败的 result", async () => {
-  const bare = createHub("k");
+  const bare = createHub(joinKeyOnly("k"));
   const ws = connect(bare);
   ws.receive(routineCall(bare.startJob(input)!));
   await settled();
@@ -222,7 +227,7 @@ test("没有处理函数、处理函数抛错时回失败的 result", async () =
   });
 
   let mode = "reject";
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       routine: () => {
         if (mode === "throw") throw new Error("cron 写得不对");
@@ -248,7 +253,7 @@ test("别的机器发来的事件和 done 不算数：改不了这个任务的�
   const ledgers: string[] = [];
   const memories: string[] = [];
   const late: [string, string, string][] = [];
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     onLedger: (machineId) => ledgers.push(machineId),
     onMemory: (botId) => memories.push(botId),
     onLateMemory: (jobId, memory, machineId) => late.push([jobId, memory, machineId]),
@@ -273,7 +278,7 @@ test("别的机器发来的事件和 done 不算数：改不了这个任务的�
 
 test("任务已结束、不存在或在别的机器上时拒绝 call", async () => {
   let runs = 0;
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       routine: async () => {
         runs += 1;
@@ -302,7 +307,7 @@ test("任务已结束、不存在或在别的机器上时拒绝 call", async () 
 
 test("格式不对的 call 被丢掉，不调用处理函数也不回复", async () => {
   let runs = 0;
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       routine: async () => {
         runs += 1;
@@ -322,7 +327,7 @@ test("格式不对的 call 被丢掉，不调用处理函数也不回复", async
 
 test("连上、被新连接接替、断开时各调用一次对应的回调；回调抛错不影响 hub", () => {
   const seen: string[] = [];
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     onConnect: (h) => {
       seen.push(`连上 ${h.machineId}`);
       throw new Error("回调里出错");
@@ -358,7 +363,10 @@ test("连上、被新连接接替、断开时各调用一次对应的回调；�
 test("running 列出执行中的任务；stopBot 发 abort、立即收回令牌，之后的 done 只回 ack", () => {
   const { ended, onJobEnd } = collectEnded();
   const memories: string[] = [];
-  const hub = createHub("k", { onJobEnd, onMemory: (_, memory) => memories.push(memory) });
+  const hub = createHub(joinKeyOnly("k"), {
+    onJobEnd,
+    onMemory: (_, memory) => memories.push(memory),
+  });
   const ws = connect(hub);
   const mine = hub.startJob(input)!;
   const other = hub.startJob({ ...input, bot: { ...input.bot, id: "b2" } })!;
@@ -395,7 +403,7 @@ test("running 列出执行中的任务；stopBot 发 abort、立即收回令牌�
 test("kick 用拒绝码断开机器，上面的任务标成失败，不调用 onDisconnect", () => {
   const disconnected: string[] = [];
   const { ended, onJobEnd } = collectEnded();
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     onJobEnd,
     onDisconnect: (machineId) => disconnected.push(machineId),
   });
@@ -419,7 +427,7 @@ function collectChanges() {
 
 test("runner 的事件变成约定里的分段：增量拼成一段文字，写完时整段换掉，工具调用先 running 再带结果", () => {
   const { changes, onPart } = collectChanges();
-  const hub = createHub("k", { onPart });
+  const hub = createHub(joinKeyOnly("k"), { onPart });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   const job = hub.job(jobId)!;
@@ -462,7 +470,7 @@ test("runner 的事件变成约定里的分段：增量拼成一段文字，写�
 
 test("工具调用显示的对象从参数里取；不是 minibot 的工具不记进回复；只有空白的增量不留下", () => {
   const { changes, onPart } = collectChanges();
-  const hub = createHub("k", { onPart });
+  const hub = createHub(joinKeyOnly("k"), { onPart });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   const job = hub.job(jobId)!;
@@ -503,7 +511,7 @@ test("工具调用显示的对象从参数里取；不是 minibot 的工具不�
 });
 
 test("routine 工具成功创建、修改、删除时，工具调用带上动作和例行任务的名称；查看、失败的不带", async () => {
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       routine: async (_source, args) => {
         if (args.action === "list") return "两条";
@@ -568,7 +576,7 @@ test("routine 工具成功创建、修改、删除时，工具调用带上动作
 test("任务结束时还在执行的工具调用改成 error，没写完的文字留下；存不进数据库的字符去掉", () => {
   const { changes, onPart } = collectChanges();
   const { ended, onJobEnd } = collectEnded();
-  const hub = createHub("k", { onPart, onJobEnd });
+  const hub = createHub(joinKeyOnly("k"), { onPart, onJobEnd });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   let seq = 0;
@@ -606,7 +614,7 @@ test("任务结束时还在执行的工具调用改成 error，没写完的文�
 
 test("stop：机器在线时发 abort 并等 runner 的 done，离线时立即标成已停止；steer 只发给执行中的任务", () => {
   const { ended, onJobEnd } = collectEnded();
-  const hub = createHub("k", { onJobEnd });
+  const hub = createHub(joinKeyOnly("k"), { onJobEnd });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   const token = hub.job(jobId)!.token;
@@ -637,7 +645,7 @@ test("stop：机器在线时发 abort 并等 runner 的 done，离线时立即�
 
 test("listen 登记的回调和 createHub 传的回调都会收到", () => {
   const seen: string[] = [];
-  const hub = createHub("k", { onJobEnd: () => seen.push("选项") });
+  const hub = createHub(joinKeyOnly("k"), { onJobEnd: () => seen.push("选项") });
   hub.listen({
     onJobEnd: () => seen.push("后登记的"),
     onConnect: () => seen.push("连上"),
@@ -650,7 +658,7 @@ test("listen 登记的回调和 createHub 传的回调都会收到", () => {
 });
 
 test("按 tool 找处理函数：没登记的种类回失败；处理函数可以带回图片", async () => {
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       team_memory: async (_source, args) => ({
         content: `动作 ${args.action}`,
@@ -686,7 +694,7 @@ test("按 tool 找处理函数：没登记的种类回失败；处理函数可�
 
 test("appendPart 往执行中的回复末尾加一段；jobByToken 只认执行中任务的令牌", () => {
   const changes: unknown[] = [];
-  const hub = createHub("k", { onPart: (_job, change) => changes.push(change) });
+  const hub = createHub(joinKeyOnly("k"), { onPart: (_job, change) => changes.push(change) });
   const ws = connect(hub);
   const jobId = hub.startJob(input)!;
   const token = ws.sent.find((m) => m.type === "job").token;
@@ -708,7 +716,7 @@ test("appendPart 往执行中的回复末尾加一段；jobByToken 只认执行�
 });
 
 test("新的内置工具和连接工具记进回复，target 按工具取；只认这次任务下发过的连接工具，并填上 mcp 字段", () => {
-  const hub = createHub("k");
+  const hub = createHub(joinKeyOnly("k"));
   const ws = connect(hub);
   const search = {
     name: "mcp__github__search",
@@ -754,7 +762,7 @@ test("mcp 改动连接后：工具调用填上 connection，结果带回新的�
     connection: "fs",
     tool: "read",
   };
-  const hub = createHub("k", {
+  const hub = createHub(joinKeyOnly("k"), {
     calls: {
       mcp: async () => ({
         content: "已添加",
@@ -799,7 +807,7 @@ test("mcp 改动连接后：工具调用填上 connection，结果带回新的�
 
 test("replacePart 换掉执行中回复的一段并通知；任务不在或下标不对时什么都不做", () => {
   const changes: PartChange[] = [];
-  const hub = createHub("k", { onPart: (_, change) => void changes.push(change) });
+  const hub = createHub(joinKeyOnly("k"), { onPart: (_, change) => void changes.push(change) });
   connect(hub);
   const jobId = hub.startJob(input)!;
   const card = {
@@ -814,4 +822,34 @@ test("replacePart 换掉执行中回复的一段并通知；任务不在或下�
   assert.deepEqual(changes.at(-1), { index: 0, part: { ...card, state: "filled" } });
   assert.equal(hub.replacePart(jobId, 5, card), false);
   assert.equal(hub.replacePart("nope", 0, card), false);
+});
+
+test("握手鉴权还没有结果时：收到的消息丢掉；对方断开了就不登记；鉴权出错用 1011 关闭", async () => {
+  const settle: ((admission: Admission) => void)[] = [];
+  const pending = new Promise<Admission>((r) => void settle.push(r));
+  let received: Hello | undefined;
+  const hub = createHub((hello) => {
+    received = hello;
+    return pending;
+  });
+  const ws = connect(hub, { machineId: "m2" });
+  ws.receive({ type: "done", jobId: "j", seq: 1, status: "succeeded" });
+  assert.deepEqual(ws.sent, []);
+  assert.ok(!hub.isOnline("m2"));
+  ws.close();
+  settle[0]!({ ok: true, hello: received! });
+  await pending;
+  assert.ok(!hub.isOnline("m2"));
+
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const failing = createHub(() => Promise.reject(new Error("数据库断了")));
+    const ws2 = connect(failing);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(ws2.closed?.code, 1011);
+    assert.ok(!failing.isOnline("m1"));
+  } finally {
+    console.error = original;
+  }
 });

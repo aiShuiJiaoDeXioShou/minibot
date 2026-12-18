@@ -4,7 +4,7 @@ import type { Bot, Chat, Message, MessagePage, ServerEvent } from "@minibot/prot
 import { eq } from "drizzle-orm";
 import { bots, runs, settings } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -68,8 +68,8 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
     web = testClient(createApi(deps));
-    host = connectRunner(deps.hub);
-    backup = connectRunner(deps.hub, { machineId: "m2", name: "backup-01", host: false });
+    host = await joinRunner(deps.hub);
+    backup = await joinRunner(deps.hub, { machineId: "m2", name: "backup-01", host: false });
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await t.db.update(settings).set({ defaultModel: "faux/m" });

@@ -6,7 +6,7 @@ import { bots, channels, messages, settings, users } from "../schema.ts";
 import { createJoinKey } from "../join-key.ts";
 import { parseTimezone } from "../settings.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   TEST_JOIN_KEY,
@@ -77,7 +77,7 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
       await web.patch("/api/settings", { timezone: "UTC" }),
     ])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
-    connectRunner(deps.hub);
+    await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);
   });

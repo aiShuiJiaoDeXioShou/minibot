@@ -29,6 +29,7 @@ import { createFileStore } from "./files.ts";
 import { createHub, type Hub } from "./hub.ts";
 import { createJoinKey } from "./join-key.ts";
 import { createModels, type Models } from "./llm.ts";
+import { createMachineAuth } from "./machine-auth.ts";
 import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
 import { createTeamMemory } from "./team-memory.ts";
@@ -110,6 +111,9 @@ export function useTestDatabase(): { readonly db: Db; readonly url: string } {
 /** `testDeps` 里的加入密钥，测试里假扮 runner 发 `hello` 时用。 */
 export const TEST_JOIN_KEY = "test-join-key";
 
+/** `testDeps` 里的主机加入密钥（正式运行时每次启动随机生成，只交给主机 runner）。 */
+export const TEST_HOST_KEY = "test-host-key";
+
 let sharedModels: Promise<Models> | undefined;
 
 // 一个测试进程共用一份模型运行时：只有两个假模型 `faux/m` 和 `faux/m2`，凭证目录是空的临时目录，不读这台机器上的配置。
@@ -163,7 +167,8 @@ export function loginableProvider(options: {
  * 用到连接的测试结束时要调用 `connections.close()`（结束本机命令的进程）。文件存在一个临时目录里。
  * @param over 要换掉的字段，如 `{ serverUrl: "https://bot.example.com" }`；换 `models` 时 `runs` 用的也是换过的那一份，
  *   换 `serverUrl` 时 `routines` 用的也是它。`clock` 是例行任务用的时钟，不写就是系统时钟
- * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`（换了 `joinKey` 时 hub 也用换过的；
+ * @returns 可以直接传给 `createApi` 的依赖。模型只有 `faux/m` 和 `faux/m2`，加入密钥是 `TEST_JOIN_KEY`、主机加入密钥是 `TEST_HOST_KEY`
+ *   （换了 `joinKey` 时握手鉴权也用换过的；
  *   更换加入密钥会改数据库里的那一行，但这里起始的值不从数据库读）；
  *   Bot 拿到的 webhook 链接在没有网页请求过时是 `http://localhost:3000`
  */
@@ -176,7 +181,8 @@ export async function testDeps(
   const events = createEvents();
   const persist = createPersist(db, events);
   const teamMemory = createTeamMemory({ db, events });
-  const hub = createHub(joinKey.current, {
+  const admit = createMachineAuth({ db, events, joinKey: joinKey.current, hostKey: TEST_HOST_KEY });
+  const hub = createHub(admit, {
     onConnect: persist.connected,
     onDisconnect: persist.disconnected,
     onLedger: persist.ledger,
@@ -184,6 +190,7 @@ export async function testDeps(
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
   });
+  databases.set(hub, db);
   const models = over.models ?? (await testModels());
   const runs = createRuns({ db, hub, models, events });
   const skills = createSkills({ db, events });
@@ -242,15 +249,16 @@ export class FakeSocket extends EventEmitter {
 }
 
 /**
- * 假扮一台 runner 连上 hub 并发 `hello`。默认是机器 `m1`、名称「主机」、带 `host`、加入密钥 `TEST_JOIN_KEY`。
- * @param over 要换掉的 `hello` 字段
+ * 假扮一台 runner 连上 hub 并发 `hello`，不等握手鉴权的结果，给同步鉴权的 hub（`joinKeyOnly`）用。
+ * 默认是机器 `m1`、名称「主机」、带 `host`、加入密钥 `TEST_JOIN_KEY`。
+ * @param over 要换掉的 `hello` 字段；给了 `credential` 时不带加入密钥
  * @returns 这条假连接：`sent[0]` 是 hub 回的 `welcome`；被拒绝时 `closed` 有值
  */
 export function connectRunner(hub: Hub, over: Partial<Hello> = {}): FakeSocket {
   const hello: Hello = {
     type: "hello",
     protocol: PROTOCOL_VERSION,
-    key: TEST_JOIN_KEY,
+    ...(over.credential === undefined && { joinKey: TEST_JOIN_KEY }),
     machineId: "m1",
     name: "主机",
     os: "linux",
@@ -266,6 +274,49 @@ export function connectRunner(hub: Hub, over: Partial<Hello> = {}): FakeSocket {
   ws.receive(hello);
   return ws;
 }
+
+// `joinRunner` 记下的各台机器拿到的机器凭证，按数据库分开：同一个库上重新建的 hub（模拟 server 重启）也认得。
+// 不是 `testDeps` 建的 hub 按 hub 自己分开。
+const credentials = new WeakMap<object, Map<string, string>>();
+const databases = new WeakMap<Hub, Db>();
+const credentialsOf = (hub: Hub) => {
+  const owner = databases.get(hub) ?? hub;
+  const known = credentials.get(owner) ?? new Map<string, string>();
+  credentials.set(owner, known);
+  return known;
+};
+
+/**
+ * 假扮一台 runner 走一遍和真的一样的握手，等到 hub 回 `welcome` 或关闭连接，给 `testDeps` 建的 hub 用。
+ * 默认是主机 `m1`（名称「主机」，用 `TEST_HOST_KEY` 加入）；`host: false` 的用 `TEST_JOIN_KEY` 加入。
+ * 这台机器在这个 hub（`testDeps` 建的按它的数据库算）上加入过时，自动换成用上次拿到的机器凭证连接；`over` 里给了 `joinKey` 或 `credential` 时照给的发。
+ * @returns 这条假连接：`sent[0]` 是 `welcome`（新机器的带着 `credential`）；被拒绝时 `closed` 有值
+ */
+export async function joinRunner(hub: Hub, over: Partial<Hello> = {}): Promise<FakeSocket> {
+  const machineId = over.machineId ?? "m1";
+  const known = credentialsOf(hub);
+  const saved = known.get(machineId);
+  const proof =
+    over.joinKey !== undefined || over.credential !== undefined
+      ? {}
+      : saved !== undefined
+        ? { credential: saved }
+        : { joinKey: over.host === false ? TEST_JOIN_KEY : TEST_HOST_KEY };
+  const ws = connectRunner(hub, { ...proof, ...over });
+  const deadline = Date.now() + 5000;
+  while (ws.sent.length === 0 && !ws.closed) {
+    if (Date.now() > deadline) throw new Error("hub 一直没有回 welcome");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const welcome = ws.sent[0];
+  if (welcome?.type === "welcome" && welcome.credential) known.set(machineId, welcome.credential);
+  else if (welcome?.type === "welcome" && over.credential) known.set(machineId, over.credential);
+  return ws;
+}
+
+/** 测试里记下的 `machineId` 在 `hub` 上的机器凭证（`joinRunner` 加入时拿到的），没有时是 `undefined`。 */
+export const credentialOf = (hub: Hub, machineId: string): string | undefined =>
+  credentialsOf(hub).get(machineId);
 
 /** `testClient` 一次调用的结果。`body` 是响应的 JSON，不是 JSON 时是 `undefined`。 */
 export type TestResponse<T> = { status: number; body: T; setCookie: string[] };

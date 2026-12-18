@@ -2,8 +2,8 @@
  * 现在生效的加入密钥（PRD D-5）和更换它。数据库 `settings.join_key` 里存着一把；设了环境变量 `MINIBOT_JOIN_KEY` 时它盖过数据库里的，
  * 这时不能在网页上更换（改了数据库也不会生效，会让人以为换掉了）。
  *
- * 更换只影响之后的连接：hub 每收到一个 `hello` 就读一次 `current()`，已经连着的 runner 不会被断开；
- * 主机 runner 是 server 拉起的子进程，下次被拉起时（`main.ts` 的 `spawnHostRunner`）用新的。
+ * 加入密钥只用于新机器第一次加入（`machine-auth.ts`），已经加入的机器用各自的机器凭证连接。所以更换只影响之后加入的新机器：
+ * 握手鉴权每次有新机器加入时读一次 `current()`；已经加入的机器（连着的和没连着的）都不受影响。主机 runner 不用它。
  */
 import { randomBytes } from "node:crypto";
 import type { Db } from "./db.ts";

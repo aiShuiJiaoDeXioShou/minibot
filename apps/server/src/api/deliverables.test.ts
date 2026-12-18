@@ -13,7 +13,7 @@ import type {
 import { eq } from "drizzle-orm";
 import { bots, deliverables, files, settings } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -80,7 +80,7 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
     web = testClient(app);
-    host = connectRunner(deps.hub);
+    host = await joinRunner(deps.hub);
     await deps.persist.settled();
     const res = await web.post("/api/setup", boss);
     cookie = res.setCookie.map((line) => line.split(";")[0]).join("; ");

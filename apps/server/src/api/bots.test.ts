@@ -4,7 +4,7 @@ import type { Bot, Chat } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, messages, routines, runs } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   loginableProvider,
   skipWithoutDatabase,
@@ -50,8 +50,8 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       await web.delete("/api/bots/b"),
     ])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
-    runner = connectRunner(deps.hub);
-    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    runner = await joinRunner(deps.hub);
+    await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
     await web.post("/api/setup", boss);
   });

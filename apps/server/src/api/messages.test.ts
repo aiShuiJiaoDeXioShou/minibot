@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { REJECT_REASON } from "@minibot/protocol";
 import type {
   Bot,
   Chat,
@@ -13,7 +14,7 @@ import { eq } from "drizzle-orm";
 import type { EndedRun } from "../runs.ts";
 import { bots, messages, runs, settings } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   loginableProvider,
   skipWithoutDatabase,
@@ -92,8 +93,8 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     ])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
 
-    host = connectRunner(deps.hub);
-    fileServer = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    host = await joinRunner(deps.hub);
+    fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     [hostBot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
@@ -497,7 +498,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     onHost.say(lastJob(host).jobId, "在。");
     await deps.runs.settled();
     assert.equal((await t.db.select().from(runs).where(eq(runs.botId, backup.id))).length, 5);
-    fileServer = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
   });
 
@@ -530,7 +531,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
 
     // 重连：runner 还报着的那个恢复成执行中，没再报的（runner 重启过）标成失败并写明原因。
     events.length = 0;
-    fileServer = connectRunner(deps.hub, {
+    fileServer = await joinRunner(deps.hub, {
       machineId: "m2",
       name: "file-server",
       host: false,
@@ -581,7 +582,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(events.find((e) => e.type === "run")?.run.status, "cancelled");
     await deps.runs.settled();
     assert.equal((await runRow(job.jobId))!.status, "cancelled");
-    fileServer = connectRunner(deps.hub, {
+    fileServer = await joinRunner(deps.hub, {
       machineId: "m2",
       name: "file-server",
       host: false,
@@ -810,7 +811,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("移除机器：上面执行中的任务标成失败，原因写进回复", async () => {
-    connectRunner(deps.hub, { machineId: "m3", name: "web-01", host: false });
+    await joinRunner(deps.hub, { machineId: "m3", name: "web-01", host: false });
     await deps.persist.settled();
     await web.post<Bot>("/api/bots", { machineId: "m3", name: "web-01", prompt: "" });
     await send(group.id, "@web-01 看看 nginx");
@@ -822,7 +823,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(kept.parts, [
       {
         kind: "notice",
-        text: "任务失败：这台机器已经从 minibot 里移除。要重新加入，再启动一次 runner",
+        text: `任务失败：${REJECT_REASON.removed}`,
       },
     ]);
     // Bot 不随机器删除（D1），它的任务也留着。
@@ -878,7 +879,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(everything, []);
 
     // 主机的 runner 重连，还带着那个任务：让它停下，它补发的 done 只回 ack，库里不变。
-    const again = connectRunner(restarted.hub, { running: [job.jobId] });
+    const again = await joinRunner(restarted.hub, { running: [job.jobId] });
     assert.deepEqual(again.sent, [
       { type: "welcome", acked: { [job.jobId]: 0 } },
       { type: "abort", jobId: job.jobId },

@@ -25,8 +25,9 @@ import { createEvents } from "./events.ts";
 import { createFileStore, startSweeping } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 import { createHub } from "./hub.ts";
-import { createJoinKey } from "./join-key.ts";
+import { createJoinKey, newJoinKey } from "./join-key.ts";
 import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
+import { createMachineAuth } from "./machine-auth.ts";
 import { createPersist } from "./persist.ts";
 import { createTeamMemory } from "./team-memory.ts";
 import { createRoutines } from "./routines.ts";
@@ -65,7 +66,10 @@ const credentialEnv = await credentialEnvNames(models);
 const events = createEvents();
 const persist = createPersist(db, events);
 const teamMemory = createTeamMemory({ db, events });
-const hub = createHub(joinKey.current, {
+// 主机加入密钥：每次启动生成，只交给自己拉起的主机 runner，凭它以主机加入（团队的加入密钥不能）。不存库、不打印。
+const hostKey = newJoinKey();
+const admit = createMachineAuth({ db, events, joinKey: joinKey.current, hostKey });
+const hub = createHub(admit, {
   onConnect: persist.connected,
   onDisconnect: persist.disconnected,
   onLedger: persist.ledger,
@@ -163,12 +167,9 @@ function spawnHostRunner() {
     "主机",
     "--host",
   ];
-  // 加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
-  // 每次拉起时取现在生效的那一把：网页上更换之后，主机 runner 重连被拒绝、退出，再被拉起时就用新的。
-  const env = {
-    ...hostRunnerEnv(process.env, credentialEnv),
-    MINIBOT_JOIN_KEY: joinKey.current(),
-  };
+  // 主机加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
+  // 它只在主机 runner 第一次加入（或者数据目录被清掉）时用到，平时主机 runner 用数据目录里的机器凭证连接，和别的机器一样。
+  const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_JOIN_KEY: hostKey };
   hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
   hostRunner.on("exit", () => {
     if (!stopping) setTimeout(spawnHostRunner, 1000);

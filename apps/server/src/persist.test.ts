@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { ApiDeps } from "./api/http.ts";
 import { bots, channels, machines, runs, settings } from "./schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testDeps,
@@ -45,7 +45,12 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     const deps = await testDeps(t.db);
     const seen = watch(deps);
     const before = Date.now();
-    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false, version: "1.0" });
+    await joinRunner(deps.hub, {
+      machineId: "m2",
+      name: "file-server",
+      host: false,
+      version: "1.0",
+    });
     await deps.persist.settled();
 
     const row = (await machine("m2"))!;
@@ -66,7 +71,13 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     const deps = await testDeps(t.db);
     const seen = watch(deps);
     const over = { machineId: "m2", name: "file-server", host: false };
-    connectRunner(deps.hub, { ...over, os: "darwin", arch: "arm64", version: "1.1", ledger: "新" });
+    await joinRunner(deps.hub, {
+      ...over,
+      os: "darwin",
+      arch: "arm64",
+      version: "1.1",
+      ledger: "新",
+    });
     await deps.persist.settled();
     const row = (await machine("m2"))!;
     assert.deepEqual(
@@ -80,7 +91,13 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
     // 什么都没变的重连只发上线事件，网页不用重新取列表。
     seen.length = 0;
-    connectRunner(deps.hub, { ...over, os: "darwin", arch: "arm64", version: "1.1", ledger: "新" });
+    await joinRunner(deps.hub, {
+      ...over,
+      os: "darwin",
+      arch: "arm64",
+      version: "1.1",
+      ledger: "新",
+    });
     await deps.persist.settled();
     assert.deepEqual(
       seen.map((e) => e.type),
@@ -91,7 +108,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
   test("断开时更新最后在线时间，发下线事件", async () => {
     const deps = await testDeps(t.db);
-    const runner = connectRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
     await deps.persist.settled();
     const connectedAt = (await machine("m2"))!.lastSeenAt.getTime();
     const seen = watch(deps);
@@ -106,7 +123,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
   test("done 带回的台账和 Bot 记忆写进对应的表，连同同步时间", async () => {
     const deps = await testDeps(t.db);
     await t.db.insert(bots).values({ id: "b1", name: "备份助手", machineId: "m2" });
-    const runner = connectRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
     await deps.persist.settled();
     const seen = watch(deps);
     const before = Date.now();
@@ -145,12 +162,22 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
   test("已经结束的任务补报的 Bot 记忆，只认执行这个任务的那台机器", async () => {
     const deps = await testDeps(t.db);
-    await t.db
-      .insert(machines)
-      .values({ id: "late-a", name: "a", os: "linux", arch: "x64", runnerVersion: "1" });
-    await t.db
-      .insert(machines)
-      .values({ id: "late-b", name: "b", os: "linux", arch: "x64", runnerVersion: "1" });
+    await t.db.insert(machines).values({
+      id: "late-a",
+      name: "a",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "1",
+      credentialHash: "x",
+    });
+    await t.db.insert(machines).values({
+      id: "late-b",
+      name: "b",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "1",
+      credentialHash: "x",
+    });
     await t.db
       .insert(bots)
       .values({ id: "late-bot", name: "迟到", machineId: "late-a", memory: "原来的" });
@@ -175,14 +202,14 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
   test("主机换了机器 id：新的接替旧的，名称和 Bot 带过来，表里只有一台主机", async () => {
     const deps = await testDeps(t.db);
-    connectRunner(deps.hub, { machineId: "host-1", name: "主机" }).close();
+    (await joinRunner(deps.hub, { machineId: "host-1", name: "主机" })).close();
     await deps.persist.settled();
     await t.db.update(machines).set({ name: "办公室服务器" }).where(eq(machines.id, "host-1"));
     await t.db.insert(bots).values({ id: "hb", name: "总管", machineId: "host-1" });
     await t.db.insert(channels).values({ botId: "hb" });
 
     const seen = watch(deps);
-    connectRunner(deps.hub, { machineId: "host-2", name: "主机", ledger: "重装后的台账" });
+    await joinRunner(deps.hub, { machineId: "host-2", name: "主机", ledger: "重装后的台账" });
     await deps.persist.settled();
 
     assert.equal(await machine("host-1"), undefined);
@@ -213,15 +240,16 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     console.error = (...args) => logged.push(args);
     try {
       // 台账里有 PostgreSQL 的文本存不了的 0 字节，这一条会被数据库拒绝。
-      const runner = connectRunner(deps.hub, { machineId: "m3", host: false, ledger: "坏\0的" });
-      assert.deepEqual(runner.sent[0], { type: "welcome", acked: {} });
-      connectRunner(deps.hub, { machineId: "m4", host: false, name: "db-01" });
+      const runner = await joinRunner(deps.hub, { machineId: "m3", host: false, ledger: "坏\0的" });
+      assert.deepEqual(runner.sent[0].acked, {});
+      await joinRunner(deps.hub, { machineId: "m4", host: false, name: "db-01" });
       await deps.persist.settled();
     } finally {
       console.error = original;
     }
+    // 加入时登记的那一行去掉了 0 字节；连上之后按原样更新台账的那一次失败了。
     assert.equal(logged.length, 1);
-    assert.equal(await machine("m3"), undefined);
+    assert.equal((await machine("m3"))?.ledger, "坏的");
     assert.equal((await machine("m4"))?.name, "db-01");
     assert.ok(deps.hub.isOnline("m3"));
     // 这一组测试从头到尾没有账号，所以主机连上过也没有建主机 Bot。

@@ -19,7 +19,7 @@ import {
 import { FAKE_PNG, FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
 import { connectionSecrets, connections, machines, messages } from "./schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -218,7 +218,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
     web = testClient(createApi(deps));
-    host = connectRunner(deps.hub);
+    host = await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m" });

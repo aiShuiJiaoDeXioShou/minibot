@@ -95,7 +95,7 @@ describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
       JSON.stringify({
         type: "hello",
         protocol: PROTOCOL_VERSION,
-        key: TEST_JOIN_KEY,
+        joinKey: TEST_JOIN_KEY,
         machineId: "m2",
         name: "file-server",
         os: "linux",

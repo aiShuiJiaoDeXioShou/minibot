@@ -24,7 +24,7 @@ import { WebSocketServer } from "ws";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
 import { createModels, streamHandler } from "./llm.ts";
-import { skipWithoutDatabase, TEST_JOIN_KEY, testDeps, useTestDatabase } from "./testing.ts";
+import { skipWithoutDatabase, TEST_HOST_KEY, testDeps, useTestDatabase } from "./testing.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-attach-e2e-"));
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
@@ -105,7 +105,7 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
     const { port } = server.address() as AddressInfo;
 
     const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
-    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_JOIN_KEY];
+    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
       env: { ...process.env, MINIBOT_HOME: home },
       stdio: "inherit",

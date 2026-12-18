@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { REJECT_CODE } from "@minibot/protocol";
+import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import type { Bot, Chat, Machine } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, machines, routines, runs } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -54,7 +54,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
 
   test("列表：主机排第一，在线以 hub 为准，带台账副本", async () => {
     // 先连上的是 file-server，主机后连上，列表里主机仍然排第一。
-    fileServer = connectRunner(deps.hub, {
+    fileServer = await joinRunner(deps.hub, {
       machineId: "m2",
       name: "file-server",
       host: false,
@@ -63,8 +63,8 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       version: "1.2.3",
       ledger: "# file-server 的台账",
     });
-    connectRunner(deps.hub, { machineId: "m3", name: "db-01", host: false }).close();
-    connectRunner(deps.hub);
+    (await joinRunner(deps.hub, { machineId: "m3", name: "db-01", host: false })).close();
+    await joinRunner(deps.hub);
     await deps.persist.settled();
 
     const all = await list();
@@ -155,7 +155,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(events, [{ type: "changed", resource: "machines" }]);
     // 主机也可以改名；runner 重连时报的还是原来的名字，不会盖回去。
     assert.equal((await web.patch("/api/machines/m1", { name: "办公室服务器" })).status, 200);
-    connectRunner(deps.hub);
+    await joinRunner(deps.hub);
     await deps.persist.settled();
     assert.equal((await list())[0]!.name, "办公室服务器");
   });
@@ -187,7 +187,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     const res = await web.delete("/api/machines/m2");
     assert.deepEqual([res.status, res.body], [200, { ok: true }]);
     assert.equal(fileServer.closed?.code, REJECT_CODE);
-    assert.match(fileServer.closed!.reason, /已经从 minibot 里移除/);
+    assert.equal(fileServer.closed!.reason, REJECT_REASON.removed);
     assert.ok(!deps.hub.isOnline("m2"));
     // 上面执行中的任务立即结束，不再留在 hub 里。
     assert.equal(deps.hub.job(stillRunning.id), undefined);
@@ -210,19 +210,27 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     const chats = (await web.get<Chat[]>("/api/chats")).body;
     assert.ok(chats.some((c) => c.id === chat!.id));
 
-    // 有人在那台机器上重新启动 runner：作为一台新机器重新加入，上面没有 Bot。
-    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    // 它的机器凭证作废了：那个 runner 再连被拒绝，表里不会多出它来。
+    const stale = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    assert.deepEqual(stale.closed, { code: REJECT_CODE, reason: REJECT_REASON.unknown });
+    assert.ok(!deps.hub.isOnline("m2"));
+    // 在那台机器上删掉凭证再用加入密钥启动：作为一台新机器（新的机器 id）加入，上面没有 Bot。
+    await joinRunner(deps.hub, { machineId: "m2-new", name: "file-server", host: false });
     await deps.persist.settled();
-    const back = (await list()).find((m) => m.id === "m2")!;
+    assert.deepEqual(
+      (await list()).map((m) => m.id),
+      ["m1", "m3", "m2-new"],
+    );
+    const back = (await list()).find((m) => m.id === "m2-new")!;
     assert.deepEqual([back.name, back.online, back.running], ["file-server", true, 0]);
-    assert.deepEqual(await t.db.select().from(bots).where(eq(bots.machineId, "m2")), []);
+    assert.deepEqual(await t.db.select().from(bots).where(eq(bots.machineId, "m2-new")), []);
   });
 
   test("移除时这台机器的 hello 还没写完：等它写完再删，不会删掉之后又被写回来", async () => {
-    connectRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
+    await joinRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
     await deps.persist.settled();
     // 重连的 hello 刚排进队列，还没写库，这时移除。
-    const again = connectRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
+    const again = await joinRunner(deps.hub, { machineId: "m5", name: "web-01", host: false });
     const res = await web.delete("/api/machines/m5");
     assert.equal(res.status, 200);
     assert.equal(again.closed?.code, REJECT_CODE);
@@ -231,7 +239,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("移除一台离线、上面没有 Bot 的机器，只发 machines 的 changed", async () => {
-    connectRunner(deps.hub, { machineId: "m6", name: "空机器", host: false }).close();
+    (await joinRunner(deps.hub, { machineId: "m6", name: "空机器", host: false })).close();
     await deps.persist.settled();
     events.length = 0;
     assert.equal((await web.delete("/api/machines/m6")).status, 200);

@@ -20,6 +20,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { type CallSource, createHub, type JobState } from "./hub.ts";
+import { joinKeyOnly } from "./machine-auth.ts";
 import { createModels, findJobModel, streamHandler } from "./llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
@@ -28,7 +29,7 @@ const memories: [string, string][] = [];
 const routineCalls: [CallSource, unknown][] = [];
 // hub 只留着执行中的任务，结束的从 `onJobEnd` 收下来放在这里。
 const ended = new Map<string, JobState>();
-const hub = createHub("k", {
+const hub = createHub(joinKeyOnly("k"), {
   onJobEnd: (job) => ended.set(job.id, job),
   onMemory: (botId, m) => memories.push([botId, m]),
   calls: {

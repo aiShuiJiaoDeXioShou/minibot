@@ -4,7 +4,7 @@ import type { Bot, Member, Overview, Routine } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { connections, deliverables, files, routines, skills } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   type FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -48,8 +48,8 @@ describe("看板概况", { skip: skipWithoutDatabase }, () => {
   });
 
   test("刚建好：每个 Bot 一行，顺序和 GET /bots 相同，都是空闲、数字都是 0", async () => {
-    host = connectRunner(deps.hub);
-    connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    host = await joinRunner(deps.hub);
+    await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
     me = (await web.post<{ member: Member }>("/api/setup", boss)).body.member;
     await web.patch("/api/settings", { defaultModel: "faux/m" });

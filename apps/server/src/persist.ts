@@ -5,13 +5,10 @@
  * 回调都立即返回，真正的写库排进一条队列，按 runner 消息到达的先后一条一条执行：这样「连上」一定先于它之后的「断开」写完，
  * hub 处理 runner 的消息也不用等数据库。某一条失败时只打印，不影响后面的，也不会让进程退出。
  *
- * 主机换了机器 id 的处理（主机的数据目录被清掉、换了运行 server 的系统用户或 `MINIBOT_HOME` 之后，主机 runner 会生成一个新 id）：
- * 主机指的是 server 自己那台机器，同一时间只有一台。带着 `host` 的 `hello` 用新 id 连上时，表里原来那台主机被新的这台接替：
- * 它上面的 Bot 改挂到新的这台上，成员给它改过的名称带过来，原来那一行删掉。这样机器列表里不会留下一台永远离线又不能移除的「主机」，
- * Bot 和它们的对话也还能接着用（机器本地的会话文件和 Bot 记忆已经随数据目录没了，server 上的副本还在）。
+ * 机器表里的行由握手鉴权（`machine-auth.ts`）在新机器加入时插入，这里只更新已有的行：机器在连上之后被移除了，就不再写回来。
  */
 import type { Hello } from "@minibot/protocol";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { ensureHostBot } from "./host-bot.ts";
@@ -36,52 +33,32 @@ export function createPersist(db: Db, events: Events) {
       os: hello.os,
       arch: hello.arch,
       runnerVersion: hello.version,
-      isHost: hello.host,
       ledger: hello.ledger,
       ledgerSyncedAt: at,
       lastSeenAt: at,
     };
-    const result = await db.transaction(async (tx) => {
+    const listChanged = await db.transaction(async (tx) => {
       const [known] = await tx.select().from(machines).where(eq(machines.id, id));
-      const replaced = hello.host
-        ? await tx
-            .select({ id: machines.id, name: machines.name })
-            .from(machines)
-            .where(and(eq(machines.isHost, true), ne(machines.id, id)))
-        : [];
-      // 名称只在第一次见到这台机器时写：之后成员可能在网页上改过名，runner 每次报的还是启动参数里的那个。
-      if (known) await tx.update(machines).set(facts).where(eq(machines.id, id));
-      else
-        await tx.insert(machines).values({ id, name: replaced[0]?.name ?? hello.name, ...facts });
-      let movedBots = 0;
-      if (replaced.length > 0) {
-        const old = replaced.map((machine) => machine.id);
-        const moved = await tx
-          .update(bots)
-          .set({ machineId: id })
-          .where(inArray(bots.machineId, old))
-          .returning({ id: bots.id });
-        movedBots = moved.length;
-        await tx.delete(machines).where(inArray(machines.id, old));
-      }
-      const same =
-        known &&
-        replaced.length === 0 &&
+      if (!known) return undefined;
+      await tx.update(machines).set(facts).where(eq(machines.id, id));
+      return !(
         known.os === facts.os &&
         known.arch === facts.arch &&
         known.runnerVersion === facts.runnerVersion &&
-        known.isHost === facts.isHost &&
-        known.ledger === facts.ledger;
-      return { listChanged: !same, movedBots };
+        known.ledger === facts.ledger
+      );
     });
-    // 新机器要先让网页取到列表，再告诉它上线了。
-    if (result.listChanged) events.publish({ type: "changed", resource: "machines" });
-    if (result.movedBots > 0) events.publish({ type: "changed", resource: "bots" });
+    // 这台机器在握手之后、写库之前被移除了：不再写回来，也不通知上线。
+    if (listChanged === undefined) return;
+    if (listChanged) events.publish({ type: "changed", resource: "machines" });
     events.publish({ type: "machine", machineId: id, online: true, lastSeenAt: at.getTime() });
   }
 
   return {
-    /** 填给 `HubOptions.onConnect`：登记或更新这台机器，发 `machine` 上线事件；是主机时顺带检查要不要建主机 Bot。 */
+    /**
+     * 填给 `HubOptions.onConnect`：更新这台机器报上来的系统、版本、台账和在线时间，发 `machine` 上线事件；是主机时顺带检查要不要建主机 Bot。
+     * `hello.host` 要是握手鉴权核对过的（hub 交出来的就是）。
+     */
     connected(hello: Hello): void {
       const at = new Date();
       enqueue(`登记机器 ${hello.machineId} `, () => saveHello(hello, at));

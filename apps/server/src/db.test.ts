@@ -75,7 +75,13 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
   });
 
   test("Bot 名全团队唯一，不区分大小写", async () => {
-    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    const machine = {
+      name: "m",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      credentialHash: "x",
+    };
     await t.db.insert(machines).values({ id: "m-name", ...machine });
     await t.db.insert(bots).values({ name: "Web-01", machineId: "m-name" });
     await assert.rejects(t.db.insert(bots).values({ name: "web-01", machineId: "m-name" }));
@@ -87,7 +93,13 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
   });
 
   test("例行任务至少有一种触发方式", async () => {
-    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    const machine = {
+      name: "m",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      credentialHash: "x",
+    };
     await t.db.insert(machines).values({ id: "m-routine", ...machine });
     const [bot] = await t.db
       .insert(bots)
@@ -100,7 +112,13 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
   });
 
   test("移除机器时 Bot 留着、变成没有机器；删 Bot 时它的对话和任务一起删掉，它在群聊里说过的话留着", async () => {
-    const machine = { name: "m", os: "linux", arch: "x64", runnerVersion: "0" };
+    const machine = {
+      name: "m",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      credentialHash: "x",
+    };
     await t.db.insert(machines).values({ id: "m-gone", ...machine });
     const [bot] = await t.db
       .insert(bots)

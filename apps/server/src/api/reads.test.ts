@@ -12,7 +12,7 @@ import type {
 import { eq } from "drizzle-orm";
 import { chatReads, messages, users } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -54,7 +54,7 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     b = testClient(api);
     const anonymous = await a.post("/api/chats/x/read", { messageId: "m" });
     assert.deepEqual([anonymous.status, anonymous.body], [401, { error: "请先登录" }]);
-    runner = connectRunner(deps.hub);
+    runner = await joinRunner(deps.hub);
     await deps.persist.settled();
     aId = memberId((await a.post<SessionState>("/api/setup", boss)).body);
     await a.patch("/api/settings", { defaultModel: "faux/m" });

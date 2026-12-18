@@ -17,7 +17,7 @@ import {
 } from "./routines.ts";
 import { routines } from "./schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -251,8 +251,8 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
     web = testClient(createApi(deps));
-    host = connectRunner(deps.hub);
-    fileServer = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    host = await joinRunner(deps.hub);
+    fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m", timezone: SH });
@@ -587,7 +587,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     say(host, jobs(host).at(-1).jobId, "12:01");
     await settle();
     assert.equal((await row(id))!.lastStatus, "failed");
-    fileServer = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
   });
 
@@ -602,7 +602,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     assert.equal(fire.length, 2);
     assert.equal(fire[1]!.parts[0]!.kind, "notice");
     assert.equal((await row(mine!.id))!.lastStatus, "failed");
-    fileServer = connectRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
+    fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
   });
 

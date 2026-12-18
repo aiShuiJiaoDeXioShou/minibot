@@ -7,7 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { UPLOAD_TTL_MS } from "../attachments.ts";
 import { files, messageAttachments, settings } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testDeps,
@@ -66,7 +66,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    host = connectRunner(deps.hub);
+    host = await joinRunner(deps.hub);
     await deps.persist.settled();
     const setup = await app.request("/api/setup", {
       method: "POST",

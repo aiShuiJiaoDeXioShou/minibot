@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { Clock } from "../routines.ts";
 import { routines } from "../schema.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -43,7 +43,7 @@ describe("例行任务的接口", { skip: skipWithoutDatabase }, () => {
       await web.post("/api/routines/r/trigger"),
     ])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
-    connectRunner(deps.hub);
+    await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m", timezone: "Asia/Shanghai" });

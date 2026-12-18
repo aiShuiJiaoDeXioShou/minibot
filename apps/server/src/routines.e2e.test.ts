@@ -27,7 +27,7 @@ import { createModels, streamHandler } from "./llm.ts";
 import { runs } from "./schema.ts";
 import {
   skipWithoutDatabase,
-  TEST_JOIN_KEY,
+  TEST_HOST_KEY,
   testClient,
   testDeps,
   useTestDatabase,
@@ -101,7 +101,7 @@ describe("例行任务的端到端流程", { skip: skipWithoutDatabase }, () => 
     const { port } = server.address() as AddressInfo;
 
     const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
-    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_JOIN_KEY];
+    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
       env: { ...process.env, MINIBOT_HOME: home },
       stdio: "inherit",

@@ -20,7 +20,7 @@ import { createApi } from "./api/index.ts";
 import { checkSkill, jobSkills, parseBundle, pathProblem, splitSkillMd } from "./skills.ts";
 import type { UploadFile } from "./skills.ts";
 import {
-  connectRunner,
+  joinRunner,
   FakeSocket,
   skipWithoutDatabase,
   testClient,
@@ -301,7 +301,7 @@ describe("skill 工具和接口", { skip: skipWithoutDatabase }, () => {
     browser.send = (text) => void events.push(JSON.parse(text));
     app = createApi(deps);
     web = testClient(app);
-    host = connectRunner(deps.hub);
+    host = await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/m" });
