@@ -11,7 +11,6 @@
     // D2 成果、D7 附件：下载和预览的地址
     "apps/web/src/lib/files.ts": ["files"],
     "apps/web/src/lib/queries/deliverables.ts": ["files"],
-    "apps/web/src/lib/queries/reads.ts": ["files"],
     "apps/web/src/lib/queries/skills.ts": ["files"],
     "apps/web/src/lib/queries/connections.ts": ["files"],
     "apps/web/src/lib/queries/overview.ts": ["files"],
