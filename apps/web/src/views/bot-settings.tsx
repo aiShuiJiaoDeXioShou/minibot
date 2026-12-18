@@ -90,7 +90,7 @@ function MachineCard({
       ) : null}
       <p className="text-label-sm text-muted-foreground">
         {bot.running
-          ? "它正在执行任务，等它做完再换。"
+          ? "它正在执行任务，等它做完或者先停止，再换机器。"
           : "换过去后，对话、记忆、例行任务、技能、连接、成果都跟着它；它在原来那台机器上的工作日志留在原处，在新机器上从一段新的上下文开始。"}
       </p>
     </Card>

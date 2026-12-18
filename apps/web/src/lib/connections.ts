@@ -3,6 +3,7 @@
  * 状态只用 DESIGN.md 用词表里的五个词：已连上、正在连接、等待凭证、已停用、出错。
  */
 import type { Bot, Chat, Connection, ConnectionStatus, Part } from "@minibot/protocol/api";
+import { zh } from "@/lib/spacing.ts";
 
 /** 连接状态对应的词。 */
 export const CONNECTION_STATUS_TEXT: Record<ConnectionStatus, string> = {
@@ -121,7 +122,7 @@ export function connectionEventText(
   if (part.tool !== "mcp" || part.state !== "ok" || !change) return undefined;
   const text = `${ACTION_TEXT[change.action]}连接「${change.name}」`;
   if (change.action !== "add") return text;
-  return `${text}（${change.owner.kind === "team" ? "团队共享" : `${botName ?? "Bot"} 自己的`}）`;
+  return `${text}（${change.owner.kind === "team" ? "团队共享" : zh`${botName ?? "Bot"}自己的`}）`;
 }
 
 /** `mcp` 的 `request_secret` 成功时不显示那一行工具调用，只显示它加的凭证卡片（DESIGN.md 的工具表）。 */
