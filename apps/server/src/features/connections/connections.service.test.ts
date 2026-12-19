@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { after, describe, test } from "node:test";
-import { type McpArgs, type Result, RESULT_TEXT_MAX } from "@minibot/protocol";
+import type { McpArgs, Result } from "@minibot/protocol";
 import type { Bot, Connection, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import {
-  checkName,
-  checkTransport,
-  expand,
-  jobMcpTools,
-  modelNames,
-  scrub,
-  secretRefs,
-  toolReply,
-} from "./connections.ts";
+import { mcpTool } from "./mcp.tool.ts";
 import {
   FAKE_PNG,
   FAKE_STDIO_PATH,
@@ -25,126 +16,6 @@ import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
-
-const textItem = (t: string) => ({ type: "text", text: t });
-
-describe("名称、设置、值的展开", () => {
-  test("名称同技能的规则，最多 32 个字符", () => {
-    assert.equal(checkName(" github "), "github");
-    assert.equal(checkName("my-svc-2"), "my-svc-2");
-    for (const bad of ["GitHub", "-a", "a-", "a--b", "a_b", "我的", "", "a".repeat(33)])
-      assert.throws(() => checkName(bad), /连接的名称/, bad);
-  });
-
-  test("设置：地址、请求头、命令、环境变量和 ${…} 的写法", () => {
-    assert.deepEqual(checkTransport({ kind: "http", url: " https://x.com/mcp " }), {
-      kind: "http",
-      url: "https://x.com/mcp",
-      headers: {},
-    });
-    const ok = { Authorization: "Bearer ${secret:GH_TOKEN}", "X-Env": "${env:HOME}/a" };
-    assert.equal(checkTransport({ kind: "http", url: "http://a", headers: ok }).kind, "http");
-    const bad: [Parameters<typeof checkTransport>[0], RegExp][] = [
-      [{ kind: "http", url: "ftp://a" }, /http:\/\/ 或 https:\/\//],
-      [{ kind: "http", url: "https://a?t=${secret:T}" }, /地址里不能写/],
-      [{ kind: "http", url: "https://a", headers: { "a b": "x" } }, /请求头的名称不对/],
-      [{ kind: "http", url: "https://a", headers: { A: "${secret:gh}" } }, /只能用大写字母/],
-      [{ kind: "http", url: "https://a", headers: { A: "${secret:GH" } }, /没有写完整/],
-      [{ kind: "http", url: "https://a", headers: { A: "a\nb" } }, /换行/],
-      [{ kind: "stdio", command: "x", args: ["${secret:T}"] }, /参数里不能写/],
-      [{ kind: "stdio", command: "x", env: { "1A": "x" } }, /环境变量的名称不对/],
-    ];
-    for (const [t, pattern] of bad) assert.throws(() => checkTransport(t), pattern);
-  });
-
-  test("引用的凭证、展开、抹掉", () => {
-    assert.deepEqual(secretRefs({ A: "${secret:B} ${secret:A}", C: "${secret:B}", D: "x" }), [
-      "A",
-      "B",
-    ]);
-    const hidden = new Set<string>();
-    const secrets = new Map([["T", "s3cret"]]);
-    assert.equal(
-      expand("Bearer ${secret:T} ${env:U}", secrets, { U: "u-val" }, hidden),
-      "Bearer s3cret u-val",
-    );
-    assert.deepEqual([...hidden], ["s3cret", "u-val"]);
-    assert.throws(() => expand("${env:NOPE}", secrets, {}, hidden), /环境变量 NOPE/);
-    assert.throws(() => expand("${secret:X}", secrets, {}, hidden), /凭证 X 还没有填/);
-    assert.equal(scrub("token s3cret 和 s3cret2", ["s3cret", "s3cret2"]), "token *** 和 ***");
-  });
-
-  test("${env:…} 取不到 server 自己的数据库地址、加入密钥和模型凭证", () => {
-    const env = {
-      DATABASE_URL: "postgres://u:pw@h/db",
-      MINIBOT_JOIN_KEY: "jk",
-      PGPASSWORD: "pgpw",
-      OPENAI_API_KEY: "sk-x",
-      GH_HOST: "github.example.com",
-    };
-    const reserved = new Set(["OPENAI_API_KEY"]);
-    for (const name of ["DATABASE_URL", "MINIBOT_JOIN_KEY", "PGPASSWORD", "OPENAI_API_KEY"]) {
-      const hidden = new Set<string>();
-      assert.throws(
-        () => expand(`X \${env:${name}}`, new Map(), env, hidden, reserved),
-        new RegExp(`环境变量 ${name} 是 server 自己用的`),
-      );
-      assert.equal(hidden.size, 0);
-    }
-    assert.equal(
-      expand("${env:GH_HOST}", new Map(), env, new Set(), reserved),
-      "github.example.com",
-    );
-  });
-
-  test("交给模型的名字：重名时加哈希", () => {
-    const names = modelNames([
-      { connection: "a.b", tool: "x" },
-      { connection: "a_b", tool: "x" },
-      { connection: "gh", tool: "search" },
-    ]);
-    assert.equal(names[0], "mcp__a_b__x");
-    assert.match(names[1]!, /^mcp__a_b__x_[0-9a-f]{8}$/);
-    assert.equal(names[2], "mcp__gh__search");
-  });
-
-  test("调用结果：文字截断、图片的张数和大小、别的内容写成一行、出错时抛", () => {
-    const long = toolReply(
-      { content: [textItem("x".repeat(RESULT_TEXT_MAX + 5))], isError: false },
-      [],
-    );
-    assert.match(long.content, /结果太长，后面 5 个字符没有带上/);
-    const image = { type: "image", data: FAKE_PNG, mimeType: "image/png" };
-    const many = toolReply(
-      { content: [textItem("图"), ...Array.from({ length: 5 }, () => image)], isError: false },
-      [],
-    );
-    assert.equal(many.images?.length, 4);
-    assert.match(many.content, /一次最多 4 张/);
-    const big = { ...image, data: "A".repeat(8 * 1024 * 1024) };
-    assert.match(toolReply({ content: [big], isError: false }, []).content, /超过 5 MB/);
-    const other = toolReply(
-      {
-        content: [
-          { type: "audio", data: "x" },
-          { type: "resource_link", uri: "file:///a", name: "a" },
-        ],
-        isError: false,
-      },
-      [],
-    );
-    assert.match(other.content, /audio 类型的内容/);
-    assert.match(other.content, /资源链接：a file:\/\/\/a/);
-    assert.equal(
-      toolReply({ content: [], isError: false, structuredContent: { a: 1 } }, []).content,
-      '{"a":1}',
-    );
-    assert.throws(
-      () => toolReply({ content: [textItem("坏了 tok")], isError: true }, ["tok"]),
-      /^Error: 坏了 \*\*\*$/,
-    );
-  });
-});
 
 const boss = { name: "老板", email: "boss@example.com", password: "password123" };
 const TOKEN = "tok-9f8e7d6c5b4a";
@@ -484,21 +355,21 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     const far = { jobId: "far", machineId: "m2", botId: other.id, sessionId: "far" };
     const command = { kind: "stdio" as const, command: process.execPath, args: [FAKE_STDIO_PATH] };
     await assert.rejects(
-      deps.connections.handle(far, { action: "add", name: "far-cmd", transport: command }),
+      mcpTool(deps.connections)(far, { action: "add", name: "far-cmd", transport: command }),
       /只有在主机上干活的 Bot 能添加和修改/,
     );
     assert.equal((await list()).filter((c) => c.name === "far-cmd").length, 0);
-    const added = await deps.connections.handle(far, {
+    const added = await mcpTool(deps.connections)(far, {
       action: "add",
       name: "far-http",
       transport: { kind: "http", url: fake.url, headers: {} },
     });
     assert.match(typeof added === "string" ? added : added.content, /已添加你自己的连接 far-http/);
     await assert.rejects(
-      deps.connections.handle(far, { action: "update", name: "far-http", transport: command }),
+      mcpTool(deps.connections)(far, { action: "update", name: "far-http", transport: command }),
       /只有在主机上干活的 Bot 能添加和修改/,
     );
-    await deps.connections.handle(far, { action: "remove", name: "far-http" });
+    await mcpTool(deps.connections)(far, { action: "remove", name: "far-http" });
   });
 
   test("团队共享的另一个 Bot 也能用；同名时用自己的", async () => {
@@ -513,7 +384,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       job.jobId,
     );
     await finish(job.jobId);
-    const tools = await jobMcpTools(t.db, other.id);
+    const tools = await deps.connections.jobTools(other.id);
     assert.ok(tools.some((tool) => tool.name === "mcp__shared__echo"));
     assert.ok(!tools.some((tool) => tool.connection === "local"));
     const theirs = await ask("加一个同名的", other);
@@ -527,7 +398,9 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     );
     const own = (await find("shared")) && (await list()).filter((c) => c.name === "shared");
     assert.equal(own.length, 2);
-    const mine = (await jobMcpTools(t.db, other.id)).filter((tool) => tool.connection === "shared");
+    const mine = (await deps.connections.jobTools(other.id)).filter(
+      (tool) => tool.connection === "shared",
+    );
     assert.ok(
       mine.every((tool) => own.find((c) => c.id === tool.connectionId)!.owner.kind === "bot"),
     );

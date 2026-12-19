@@ -22,11 +22,11 @@ import type { Bot, Connection, MessagePage } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
-import { FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
-import { skipWithoutDatabase, useTestDatabase } from "./database.ts";
-import { TEST_HOST_KEY } from "./runner.ts";
-import { testClient } from "./client.ts";
-import { testDeps, type TestDeps } from "./app.ts";
+import { FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { TEST_HOST_KEY } from "#testing/runner.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-mcp-e2e-"));
 const TOKEN = "e2e-token-0a1b2c";
@@ -121,7 +121,7 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
     closeServer = () => server.close();
     const { port } = server.address() as AddressInfo;
 
-    const cli = fileURLToPath(new URL("../../../cli/src/cli.ts", import.meta.url));
+    const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
     const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
       env: { ...process.env, MINIBOT_HOME: home },
