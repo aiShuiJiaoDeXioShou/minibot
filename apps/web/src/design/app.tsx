@@ -20,7 +20,7 @@ import { DESIGN_CONNECTIONS } from "./connections.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
-import { addMachineCommands } from "#lib/commands.ts";
+import { addMachineCommands } from "#lib/machines/commands.ts";
 import { type BoardTab, PathBaseProvider, paths } from "#lib/paths.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BoardFrame } from "#views/board/frame.tsx";
@@ -39,7 +39,7 @@ import type { ChatImpact } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/onboarding.tsx";
 import { ResetPasswordView } from "#views/reset-password.tsx";
 import { SettingsView } from "#views/settings.tsx";
-import { commonTimezones } from "#lib/timezones.ts";
+import { commonTimezones } from "#lib/text/timezones.ts";
 
 import { useDesignSkills } from "./skills.ts";
 

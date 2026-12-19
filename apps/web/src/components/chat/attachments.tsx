@@ -1,11 +1,11 @@
 /**
  * 附件（D7）的界面零件：消息里的附件、输入框里待发送的附件（`attachment-chip`）、把文件拖进对话区时盖在上面的提示。
- * 状态怎么变在 `lib/attachments.ts`，输入框本身在 `composer.tsx`。
+ * 状态怎么变在 `lib/chats/attachments.ts`，输入框本身在 `composer.tsx`。
  */
 import type { FileRef } from "@minibot/protocol/api";
 import { FileCard } from "#components/file-card.tsx";
 import { Icon } from "#components/icon.tsx";
-import { fileSize, middleEllipsis, type PendingAttachment } from "#lib/attachments.ts";
+import { fileSize, middleEllipsis, type PendingAttachment } from "#lib/chats/attachments.ts";
 import { cn } from "#lib/utils.ts";
 
 /**

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { FilePreviewDialog } from "./file-preview.tsx";
 import { Icon } from "./icon.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { fileAction, fileUrl, formatFileSize, splitName } from "#lib/files.ts";
+import { fileAction, fileUrl, formatFileSize, splitName } from "#lib/files/files.ts";
 import { cn } from "#lib/utils.ts";
 
 /** 文件名：超长时省略主体的末尾，扩展名总是看得见。 */

@@ -9,7 +9,7 @@ import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";
-import { sessionQuery, useLogin } from "#lib/queries/account.ts";
+import { accountQueries, useLogin } from "#lib/account/queries.ts";
 import { AppShell } from "./shell.tsx";
 import { EntryCard, LoginView } from "#views/onboarding.tsx";
 
@@ -49,7 +49,7 @@ function LoginPage() {
 /** 按登录状态显示首次访问流程、登录页或正常页面。挂在路由表里所有要登录的页面外面。 */
 export function Gate() {
   const paths = usePaths();
-  const session = useQuery(sessionQuery);
+  const session = useQuery(accountQueries.session());
   if (!session.data)
     return <EntryWait error={session.error} onRetry={() => void session.refetch()} />;
   switch (session.data.state) {

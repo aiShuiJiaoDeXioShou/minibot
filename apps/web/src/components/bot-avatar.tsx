@@ -11,7 +11,7 @@
 import type { BotAvatarLook } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
-import { botsQuery } from "#lib/queries/bots.ts";
+import { botQueries } from "#lib/bots/queries.ts";
 import { cn } from "#lib/utils.ts";
 
 /** 身体的形状。 */
@@ -61,7 +61,7 @@ export function botLook(id: string): BotAvatarLook {
 // 只订阅缓存，不发请求：缓存里没有（登录前、设计稿）就按 id 算。
 function useLook(id: string, avatar: BotAvatarLook | undefined): BotAvatarLook {
   const cached = useQuery({
-    ...botsQuery,
+    ...botQueries.list(),
     enabled: false,
     select: (bots) => bots.find((b) => b.id === id)?.avatar,
   }).data;

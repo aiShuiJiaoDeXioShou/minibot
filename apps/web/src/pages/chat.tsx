@@ -10,8 +10,8 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import { LoadError, Loading, NotFound } from "#components/layout.tsx";
 import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { chatImpactQuery, chatsQuery, useDeleteChat } from "#lib/queries/chats.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { chatQueries, useDeleteChat } from "#lib/chats/queries.ts";
 import { useConversation } from "#lib/use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat-menu.tsx";
@@ -22,8 +22,8 @@ function useChatMenu(chatId: string): ChatMenu {
   const navigate = useNavigate();
   const paths = usePaths();
   const [asked, setAsked] = useState(false);
-  const impact = useQuery({ ...chatImpactQuery(chatId), enabled: asked });
-  const bots = useQuery(botsQuery);
+  const impact = useQuery({ ...chatQueries.impact(chatId), enabled: asked });
+  const bots = useQuery(botQueries.list());
   const remove = useDeleteChat();
   return {
     impact: impact.data
@@ -78,7 +78,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
 export function ChatPage() {
   const { chatId } = useParams();
   const paths = usePaths();
-  const chats = useQuery(chatsQuery);
+  const chats = useQuery(chatQueries.list());
   // 这一页上见过的群聊 id：用来区分「被删掉了」和「地址本来就不对」。
   const [seen, setSeen] = useState<string>();
   if (!chats.data)

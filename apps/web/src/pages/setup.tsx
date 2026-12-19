@@ -9,11 +9,11 @@ import { Navigate, useNavigate } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
 import { ModelLoginDialog } from "#components/model-login.tsx";
 import { errorText } from "#lib/api.ts";
-import { useLiveConnection } from "#lib/live.ts";
+import { useLiveConnection } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
-import { sessionQuery, useSetup } from "#lib/queries/account.ts";
-import { providersQuery, settingsQuery, useUpdateSettings } from "#lib/queries/settings.ts";
-import { useModelLogin } from "#lib/use-model-login.ts";
+import { accountQueries, useSetup } from "#lib/account/queries.ts";
+import { settingsQueries, useUpdateSettings } from "#lib/settings/queries.ts";
+import { useModelLogin } from "#lib/settings/use-model-login.ts";
 import { EntryWait } from "./gate.tsx";
 import { SetupView } from "#views/onboarding.tsx";
 
@@ -43,8 +43,8 @@ function ChooseModel() {
   useLiveConnection();
   const paths = usePaths();
   const navigate = useNavigate();
-  const providers = useQuery(providersQuery);
-  const settings = useQuery(settingsQuery);
+  const providers = useQuery(settingsQueries.providers());
+  const settings = useQuery(settingsQueries.settings());
   const update = useUpdateSettings();
   const login = useModelLogin(providers.data);
   // 用户在这一页上做过的选择：点过「接入」就留在第 2 步，直到点「下一步」。没做过选择时按 server 上有没有可用的模型定。
@@ -102,7 +102,7 @@ function ChooseModel() {
 /** 首次访问流程。已经有账号而没登录时回首页，由那里显示登录页。 */
 export function SetupPage() {
   const paths = usePaths();
-  const session = useQuery(sessionQuery);
+  const session = useQuery(accountQueries.session());
   if (!session.data)
     return <EntryWait error={session.error} onRetry={() => void session.refetch()} />;
   switch (session.data.state) {

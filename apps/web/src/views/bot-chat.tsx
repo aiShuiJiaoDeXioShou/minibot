@@ -16,7 +16,7 @@ import type { Bot, Machine, Message } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
 

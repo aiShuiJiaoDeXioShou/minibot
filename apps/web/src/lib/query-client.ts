@@ -4,7 +4,7 @@
 import type { SessionState } from "@minibot/protocol/api";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiFailure, isUnauthorized } from "./api.ts";
-import { keys } from "./keys.ts";
+import { accountQueries } from "#lib/account/queries.ts";
 
 /**
  * 建请求缓存。
@@ -15,7 +15,7 @@ import { keys } from "./keys.ts";
 export function createQueryClient(): QueryClient {
   const onError = (error: unknown) => {
     if (!isUnauthorized(error)) return;
-    client.setQueryData<SessionState>(keys.session, (session) =>
+    client.setQueryData<SessionState>(accountQueries.session().queryKey, (session) =>
       session?.state === "signedIn" ? { state: "signedOut" } : session,
     );
   };

@@ -1,7 +1,7 @@
 /**
  * 设置页里的「通知」一节（D3，DESIGN.md「设置页的『通知』」）：每个成员为这个浏览器自己打开（要浏览器授权），只存在这个浏览器里。
  * 网页不在前台时，任务结束、有凭证要填时弹一条系统通知。默认关闭。
- * 开关的状态来自浏览器（`lib/notification-prefs.ts`），不经 server；界面本身是 `NotificationSettingsView`，设计稿直接给它各种状态。
+ * 开关的状态来自浏览器（`lib/notify/prefs.ts`），不经 server；界面本身是 `NotificationSettingsView`，设计稿直接给它各种状态。
  */
 import { Icon } from "#components/icon.tsx";
 import { Card, CardTitle } from "#components/ui/card.tsx";
@@ -11,7 +11,7 @@ import {
   enableNotifications,
   type NotifyPrefs,
   useNotifyPrefs,
-} from "#lib/notification-prefs.ts";
+} from "#lib/notify/prefs.ts";
 import { cn } from "#lib/utils.ts";
 
 const HINTS = {

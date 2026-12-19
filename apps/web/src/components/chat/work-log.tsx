@@ -1,14 +1,14 @@
 /**
  * 工作记录（DESIGN.md「工作记录」）：一条回复里连续的工具调用，先收起成一句灰色的摘要，点开是一列单行的步骤，
- * 再点某一步，在它下面显示完整的命令和输出。哪些段落算作一步、摘要怎么写，见 `lib/work-log.ts`。
+ * 再点某一步，在它下面显示完整的命令和输出。哪些段落算作一步、摘要怎么写，见 `lib/chats/work-log.ts`。
  *
  * 还有步骤在执行时默认展开，全部结束后默认收起；成员点过之后以成员的选择为准，不再跟着状态变。
  */
 import { useState } from "react";
 import { Icon, type IconName } from "#components/icon.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { highlightShell, type ShellTokenKind } from "#lib/shell-highlight.ts";
-import { stepText, type ToolPart, workSummary } from "#lib/work-log.ts";
+import { highlightShell, type ShellTokenKind } from "#lib/text/shell-highlight.ts";
+import { stepText, type ToolPart, workSummary } from "#lib/chats/work-log.ts";
 import { cn } from "#lib/utils.ts";
 
 const TOOL_ICONS: Partial<Record<string, IconName>> = {

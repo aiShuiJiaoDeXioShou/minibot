@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useState } from "react";
 import { Input } from "#components/ui/input.tsx";
-import { filterProviders, sortProviders } from "#lib/providers.ts";
+import { filterProviders, sortProviders } from "#lib/settings/providers.ts";
 import type { Provider } from "@minibot/protocol/api";
 
 // 少于这个数量时不显示筛选框：一眼就能看完。

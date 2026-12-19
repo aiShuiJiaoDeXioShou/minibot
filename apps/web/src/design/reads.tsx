@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { type SidebarBot, Sidebar } from "#components/sidebar.tsx";
 import { useDesign } from "./store.ts";
-import type { NotifyPrefs } from "#lib/notification-prefs.ts";
+import type { NotifyPrefs } from "#lib/notify/prefs.ts";
 import { useNow } from "#lib/use-now.ts";
 import { NotificationSettingsView } from "#views/notification-settings.tsx";
 

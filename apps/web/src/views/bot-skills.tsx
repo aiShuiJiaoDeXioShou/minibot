@@ -2,7 +2,7 @@
  * Bot 设置里「自己的技能」一节（D4）：列出这个 Bot 自己的技能（名称和说明），点一行进看板里的详情，标题旁链接到看板的「技能」。
  * 只读，没有新建、导入、删除。
  *
- * 这一节自己从 `lib/queries/skills.ts` 取数据：它嵌在「设置」标签（D1 的 `bot-settings.tsx`）里，那边只传 `bot`。
+ * 这一节自己从 `lib/skills/queries.ts` 取数据：它嵌在「设置」标签（D1 的 `bot-settings.tsx`）里，那边只传 `bot`。
  * 界面部分是只收数据的 `BotSkillsList`。
  */
 import type { Bot, Skill } from "@minibot/protocol/api";
@@ -12,7 +12,7 @@ import { Icon } from "#components/icon.tsx";
 import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";
-import { skillsQuery } from "#lib/queries/skills.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
 
 /**
  * 「自己的技能」一节的界面。
@@ -74,7 +74,7 @@ function BotSkillsList({
  * @param props.bot 这个 Bot
  */
 export function BotSkillsSection({ bot }: { bot: Bot }) {
-  const skills = useQuery(skillsQuery);
+  const skills = useQuery(skillQueries.list());
   return (
     <BotSkillsList
       skills={skills.data?.filter((s) => s.owner.kind === "bot" && s.owner.botId === bot.id)}

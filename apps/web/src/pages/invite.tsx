@@ -7,9 +7,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { ApiFailure, errorText } from "#lib/api.ts";
-import { keys } from "#lib/keys.ts";
 import { usePaths } from "#lib/paths.ts";
-import { inviteQuery, useAcceptInvite } from "#lib/queries/account.ts";
+import { accountQueries, useAcceptInvite } from "#lib/account/queries.ts";
 import { EntryWait } from "./gate.tsx";
 import { EntryCard, LoginView } from "#views/onboarding.tsx";
 
@@ -19,7 +18,7 @@ export function InvitePage() {
   const paths = usePaths();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const invite = useQuery(inviteQuery(token));
+  const invite = useQuery(accountQueries.invite(token));
   const accept = useAcceptInvite(token);
   if (!invite.data) return <EntryWait error={invite.error} onRetry={() => void invite.refetch()} />;
   if (!invite.data.valid)
@@ -47,7 +46,7 @@ export function InvitePage() {
           // 410 是邀请在打开页面之后失效了（过期，或刚被别人用掉）：重新问一遍，页面换成失效的说明。
           onError: (error) => {
             if (error instanceof ApiFailure && error.status === 410)
-              void client.invalidateQueries({ queryKey: keys.invite(token) });
+              void client.invalidateQueries({ queryKey: accountQueries.invite(token).queryKey });
           },
         })
       }

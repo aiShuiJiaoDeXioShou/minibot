@@ -21,7 +21,7 @@ import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { Switch } from "#components/ui/switch.tsx";
-import { formatTime } from "#lib/format.ts";
+import { formatTime } from "#lib/text/format.ts";
 import type { Bot, Routine } from "@minibot/protocol/api";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";

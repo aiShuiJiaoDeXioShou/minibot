@@ -7,9 +7,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { ApiFailure, errorText } from "#lib/api.ts";
-import { keys } from "#lib/keys.ts";
 import { usePaths } from "#lib/paths.ts";
-import { resetQuery, useAcceptReset } from "#lib/queries/account.ts";
+import { accountQueries, useAcceptReset } from "#lib/account/queries.ts";
 import { EntryWait } from "./gate.tsx";
 import { EntryCard } from "#views/onboarding.tsx";
 import { ResetPasswordView } from "#views/reset-password.tsx";
@@ -20,7 +19,7 @@ export function ResetPage() {
   const paths = usePaths();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const reset = useQuery(resetQuery(token));
+  const reset = useQuery(accountQueries.reset(token));
   const accept = useAcceptReset(token);
   if (!reset.data) return <EntryWait error={reset.error} onRetry={() => void reset.refetch()} />;
   if (!reset.data.valid)
@@ -48,7 +47,7 @@ export function ResetPage() {
           // 410 是链接在打开页面之后失效了（过期、被用掉、被新的作废）：重新问一遍，页面换成失效的说明。
           onError: (error) => {
             if (error instanceof ApiFailure && error.status === 410)
-              void client.invalidateQueries({ queryKey: keys.reset(token) });
+              void client.invalidateQueries({ queryKey: accountQueries.reset(token).queryKey });
           },
         })
       }

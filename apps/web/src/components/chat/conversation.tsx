@@ -15,11 +15,11 @@ import { MessageAttachments } from "./attachments.tsx";
 import { renderPart } from "./part-kinds.tsx";
 import { EventLine, RunLine } from "./parts.tsx";
 import { WorkLog } from "./work-log.tsx";
-import { formatTime } from "#lib/format.ts";
+import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
-import { zh } from "#lib/spacing.ts";
-import { segmentParts } from "#lib/work-log.ts";
+import { zh } from "#lib/text/spacing.ts";
+import { segmentParts } from "#lib/chats/work-log.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {

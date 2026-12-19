@@ -1,0 +1,268 @@
+/**
+ * `/ws` 上收到的事件怎么改请求缓存。这里只有纯函数，缓存键取自各领域的 `queries.ts`：连接和重连在 `socket.ts`，
+ * 把两者接到 TanStack Query 上在 `live.ts`。每种事件的含义见 `@minibot/protocol/api` 里 `ServerEvent` 的注释。
+ *
+ * 两种改法：事件里带了完整的新值就直接改缓存（机器上下线、对话里的消息）；只说「某类数据变了」的就作废对应的缓存，
+ * 正在显示它的页面会重新取一遍。
+ *
+ * 对话里的消息只改已经取过的对话：没取过的不凭空造一份不完整的列表，打开时自然会取。
+ * 手里的消息缺了中间的事件（例如断线期间）时，作废这个对话的消息，整份重新取。
+ *
+ * 看板「概况」（D6）不单独有事件：`run`、`message` 和几种 `changed` 之后作废它（`touchesOverview`）。
+ * 未读（D3）的三处改法（`read`、新消息、任务结束）在 `lib/chats/reads.ts`。
+ */
+import type {
+  Bot,
+  ChangedResource,
+  Chat,
+  Machine,
+  Message,
+  Run,
+  ServerEvent,
+} from "@minibot/protocol/api";
+import { accountQueries } from "#lib/account/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { chatQueries } from "#lib/chats/queries.ts";
+import { connectionQueries } from "#lib/connections/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
+import { routineQueries } from "#lib/routines/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
+import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
+import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
+import {
+  appendDelta,
+  insertMessage,
+  type MessagePages,
+  type PartsChange,
+  replacePart,
+  updateMessage,
+} from "#lib/chats/messages.ts";
+
+/**
+ * 改缓存要用到的两个操作，TanStack Query 的 `QueryClient` 满足它。单独写出来是为了测试时不用真的建一个。
+ */
+export type EventCache = {
+  /** 改一个键下的数据；这个键还没有数据时 `update` 收到 `undefined`，返回 `undefined` 表示不改。 */
+  setQueryData<T>(key: readonly unknown[], update: (old: T | undefined) => T | undefined): unknown;
+  /**
+   * 作废缓存：给了 `queryKey` 就只作废这个键，给了 `predicate` 就作废它返回真的那些。
+   * `cancelRefetch` 为假时，正在取的不打断重来。
+   */
+  invalidateQueries(
+    filters: {
+      queryKey?: readonly unknown[];
+      predicate?: (query: { state: { dataUpdatedAt: number } }) => boolean;
+    },
+    options?: { cancelRefetch?: boolean },
+  ): unknown;
+};
+
+const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+  "message",
+  "part.delta",
+  "part",
+  "run",
+  "machine",
+  "changed",
+  "login",
+  "read",
+]);
+
+// 看板「概况」要重新取的事件：见 `@minibot/protocol/api` 的 `Overview`。
+const OVERVIEW_CHANGES: ReadonlySet<string> = new Set([
+  "bots",
+  "machines",
+  "routines",
+  "skills",
+  "connections",
+  "deliverables",
+]);
+
+function touchesOverview(event: ServerEvent): boolean {
+  if (event.type === "run" || event.type === "message") return true;
+  return event.type === "changed" && OVERVIEW_CHANGES.has(event.resource);
+}
+
+/**
+ * 把一条 WebSocket 消息解析成事件。
+ * @returns 不是 JSON、或者 `type` 不是认识的事件时返回 `undefined`（server 比网页新时可能多出没见过的事件，忽略它）
+ */
+export function parseEvent(data: unknown): ServerEvent | undefined {
+  if (typeof data !== "string") return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    // 不是 JSON 的消息不是 server 按约定发的，忽略。
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null || !("type" in value)) return undefined;
+  return typeof value.type === "string" && EVENT_TYPES.has(value.type)
+    ? (value as ServerEvent)
+    : undefined;
+}
+
+// `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
+const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
+  machines: machineQueries.list().queryKey,
+  bots: botQueries.list().queryKey,
+  chats: chatQueries.list().queryKey,
+  members: accountQueries.members().queryKey,
+  settings: settingsQueries.settings().queryKey,
+  memory: teamMemoryQueries.memory().queryKey,
+  providers: settingsQueries.providers().queryKey,
+  deliverables: fileQueries.allDeliverables(),
+  skills: skillQueries.all(),
+  connections: connectionQueries.list().queryKey,
+};
+
+function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly unknown[] {
+  return event.resource === "routines"
+    ? routineQueries.list(event.botId).queryKey
+    : CHANGED_KEYS[event.resource];
+}
+
+/** 对话里的消息相关的事件（`message`、`part.delta`、`part`、`run`）属于哪个对话；别的事件返回 `undefined`。 */
+export function chatOfEvent(event: ServerEvent): string | undefined {
+  switch (event.type) {
+    case "message":
+      return event.message.chatId;
+    case "part.delta":
+    case "part":
+    case "run":
+      return event.chatId;
+    default:
+      return undefined;
+  }
+}
+
+// 手里的消息跟不上事件了：重新取这个对话。增量一秒几十条，正在取的不打断，否则一直重来、永远取不完。
+function resync(cache: EventCache, chatId: string) {
+  cache.invalidateQueries(
+    { queryKey: chatQueries.messages(chatId).queryKey },
+    { cancelRefetch: false },
+  );
+}
+
+function patchMessage(
+  cache: EventCache,
+  chatId: string,
+  messageId: string,
+  update: (message: Message) => Message,
+) {
+  let missing = false;
+  cache.setQueryData<MessagePages>(chatQueries.messages(chatId).queryKey, (data) => {
+    if (!data) return undefined;
+    const next = updateMessage(data, messageId, update);
+    missing = next === undefined;
+    return next;
+  });
+  // 消息在任务开始时就建好并先发 `message`，手里没有它说明漏了那条事件。
+  if (missing) resync(cache, chatId);
+}
+
+function patchParts(
+  cache: EventCache,
+  event: { chatId: string; messageId: string },
+  change: (message: Message) => PartsChange,
+) {
+  let stale = false;
+  patchMessage(cache, event.chatId, event.messageId, (m) => {
+    const result = change(m);
+    if (result.kind === "stale") stale = true;
+    return result.kind === "ok" ? { ...m, parts: result.parts } : m;
+  });
+  if (stale) resync(cache, event.chatId);
+}
+
+function onMessage(cache: EventCache, message: Message) {
+  markUnread(cache, message);
+  cache.setQueryData<MessagePages>(
+    chatQueries.messages(message.chatId).queryKey,
+    (data) => data && insertMessage(data, message),
+  );
+  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
+    chats?.map((c) =>
+      c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
+        ? { ...c, lastMessageAt: message.createdAt }
+        : c,
+    ),
+  );
+  // Bot 的回复在任务开始时发出：这个 Bot 从现在起在执行。
+  const author = message.author;
+  if (author.kind === "bot" && message.run?.status === "running")
+    cache.setQueryData<Bot[]>(botQueries.list().queryKey, (bots) =>
+      bots?.map((b) => (b.id === author.id && !b.running ? { ...b, running: true } : b)),
+    );
+}
+
+function setRun(m: Message, run: Run): Message {
+  const old = m.run;
+  return old?.status === run.status && old.endedAt === run.endedAt ? m : { ...m, run };
+}
+
+/**
+ * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
+ */
+export function applyEvent(cache: EventCache, event: ServerEvent): void {
+  if (touchesOverview(event)) cache.invalidateQueries({ queryKey: botQueries.overview().queryKey });
+  switch (event.type) {
+    case "machine": {
+      let known = false;
+      cache.setQueryData<Machine[]>(machineQueries.list().queryKey, (machines) =>
+        machines?.map((m) => {
+          if (m.id !== event.machineId) return m;
+          known = true;
+          return { ...m, online: event.online, lastSeenAt: event.lastSeenAt };
+        }),
+      );
+      // 列表里没有这台机器：它是刚加入的，整份重新取。
+      if (!known) cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
+      return;
+    }
+    case "changed":
+      cache.invalidateQueries({ queryKey: changedKey(event) });
+      return;
+    case "run":
+      // 事件里只有这一次任务：恢复成执行中时这个 Bot 一定在执行，可以直接标上；结束时它可能还有别的任务在执行
+      // （例行任务和对话并发，PRD R-5），所以重新取。机器的「正在执行」和「最近任务」也跟着任务变。
+      if (event.run.status === "running")
+        cache.setQueryData<Bot[]>(botQueries.list().queryKey, (bots) =>
+          bots?.map((b) => (b.id === event.botId ? { ...b, running: true } : b)),
+        );
+      else cache.invalidateQueries({ queryKey: botQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
+      markRunEnded(cache, event);
+      patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event.run));
+      return;
+    case "login":
+      // 接入成功后可选的模型变了；默认模型由用户接着选，设置也可能被 server 改过。
+      if (event.step.kind === "done") {
+        cache.invalidateQueries({ queryKey: settingsQueries.providers().queryKey });
+        cache.invalidateQueries({ queryKey: settingsQueries.settings().queryKey });
+      }
+      return;
+    case "message":
+      onMessage(cache, event.message);
+      return;
+    case "part.delta":
+      patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
+      return;
+    case "part":
+      patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));
+      return;
+    case "read":
+      applyRead(cache, event);
+      return;
+  }
+}
+
+/**
+ * 连上（含断线后重连）之后调用：事件只管连上之后发生的事，所以把手里已有的数据全部作废、重新取一遍。
+ * 还在第一次请求途中的不用管，它们取回来的就是新的。
+ */
+export function refreshAfterConnect(cache: EventCache): void {
+  cache.invalidateQueries({ predicate: (query) => query.state.dataUpdatedAt > 0 });
+}

@@ -18,7 +18,7 @@ import {
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import type { LoginStep, Provider } from "@minibot/protocol/api";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 function TextAnswer({
   label,

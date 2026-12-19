@@ -6,7 +6,7 @@ import { EventLine } from "#components/chat/parts.tsx";
 import { WorkLog } from "#components/chat/work-log.tsx";
 import { SecretCard, SecretFilledLine } from "#components/chat/secret-card.tsx";
 import { Card } from "#components/ui/card.tsx";
-import { connectionEventText } from "#lib/connections.ts";
+import { connectionEventText } from "#lib/connections/connections.ts";
 import type { Connection, Part } from "@minibot/protocol/api";
 
 const HOUR = 3600_000;

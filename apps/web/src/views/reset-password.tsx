@@ -5,7 +5,7 @@
 import { type SubmitEvent, useState } from "react";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
-import { newPasswordProblems, PASSWORD_MIN } from "#lib/password.ts";
+import { newPasswordProblems, PASSWORD_MIN } from "#lib/account/password.ts";
 import type { Member } from "@minibot/protocol/api";
 import { EntryCard } from "./onboarding.tsx";
 

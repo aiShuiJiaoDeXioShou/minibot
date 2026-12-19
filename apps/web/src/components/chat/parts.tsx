@@ -7,7 +7,7 @@ import { BotAvatar } from "#components/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/icon.tsx";
 import { RUN_STATUS_TEXT } from "#components/status.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { formatDuration } from "#lib/format.ts";
+import { formatDuration } from "#lib/text/format.ts";
 import type { Run } from "@minibot/protocol/api";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";

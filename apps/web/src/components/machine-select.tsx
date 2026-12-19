@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#components/ui/select.tsx";
-import { machineChoices, NO_MACHINE } from "#lib/bot-machine.ts";
+import { machineChoices, NO_MACHINE } from "#lib/bots/machine.ts";
 import type { Machine } from "@minibot/protocol/api";
 
 /**

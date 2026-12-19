@@ -28,14 +28,14 @@ import { Button } from "#components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint, Label } from "#components/ui/input.tsx";
 import { TimezonePicker } from "#components/timezone-picker.tsx";
-import { formatFileSize } from "#lib/files.ts";
-import { formatTime } from "#lib/format.ts";
-import { disconnectImpact } from "#lib/providers.ts";
+import { formatFileSize } from "#lib/files/files.ts";
+import { formatTime } from "#lib/text/format.ts";
+import { disconnectImpact } from "#lib/settings/providers.ts";
 import { setTheme, type Theme, useTheme } from "#lib/theme.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import type { Bot, Member, Provider } from "@minibot/protocol/api";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 /**
  * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。

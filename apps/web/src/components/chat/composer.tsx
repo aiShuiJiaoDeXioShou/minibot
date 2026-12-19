@@ -1,7 +1,7 @@
 /**
  * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 弹出 Bot 列表；
  * 左边的按钮附上文件，也可以把文件拖进对话区、在输入框里粘贴图片（D7）。
- * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `lib/mention.ts`，附件的状态变化在 `lib/attachments.ts`。
+ * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `lib/mention.ts`，附件的状态变化在 `lib/chats/attachments.ts`。
  * 发送成功后才清空文字和附件；失败时原因显示在输入框上面，写的内容和附件都留着，可以直接再发。
  *
  * - 附件选好就开始上传，每个一个 `AbortController`：移除还在传的附件时中止它。上传的结果回来时附件已经被移除了的，什么都不改。
@@ -31,10 +31,10 @@ import {
   type PendingAttachment,
   pasteName,
   reduceAttachments,
-} from "#lib/attachments.ts";
+} from "#lib/chats/attachments.ts";
 import { getDraft, setDraft } from "#lib/drafts.ts";
 import { activeMention, applyMention } from "#lib/mention.ts";
-import { type Uploader, uploadFile } from "#lib/queries/uploads.ts";
+import { type Uploader, uploadFile } from "#lib/files/queries.ts";
 import { cn } from "#lib/utils.ts";
 
 let nextKey = 0;

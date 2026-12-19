@@ -12,9 +12,9 @@ import { Icon } from "#components/icon.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Input } from "#components/ui/input.tsx";
-import { secretAnchor, secretFilledText } from "#lib/connections.ts";
-import { formatTime } from "#lib/format.ts";
-import { connectionsQuery, useFillSecret } from "#lib/queries/connections.ts";
+import { secretAnchor, secretFilledText } from "#lib/connections/connections.ts";
+import { formatTime } from "#lib/text/format.ts";
+import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { useAction } from "#lib/use-action.ts";
 import type { Part } from "@minibot/protocol/api";
 
@@ -100,7 +100,7 @@ function WaitingCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
 
 // 不再需要的卡片：连接还在说明只是不再引用这条凭证，否则是连接被删了。
 function VoidCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
-  const connections = useQuery(connectionsQuery);
+  const connections = useQuery(connectionQueries.list());
   const exists = connections.data?.some((c) => c.id === part.connectionId);
   return (
     <div className={line}>

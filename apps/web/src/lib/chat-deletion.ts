@@ -2,7 +2,7 @@
  * 删除群聊的确认弹窗里那段说明：会删掉多少条消息、哪几条例行任务（PRD C-1）。数据来自 `GET /api/chats/:id/impact`。
  */
 import type { ChatImpact } from "@minibot/protocol/api";
-import { zh } from "./spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 /**
  * 写成两句话：第一句是消息，第二句是例行任务（没有就不写）。例行任务写成「Bot 名的「名称」」，用顿号隔开。

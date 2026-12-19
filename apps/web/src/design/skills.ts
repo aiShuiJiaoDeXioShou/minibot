@@ -6,7 +6,8 @@
 import type { Bot, Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { keys } from "#lib/keys.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
 
 const hour = 3600_000;
 
@@ -135,13 +136,14 @@ export function useDesignSkills(bots: readonly Bot[]): void {
   const client = useQueryClient();
   useState(() => {
     const { list, details, files } = fixtures();
-    for (const key of [keys.skills, keys.bots])
+    for (const key of [skillQueries.all(), botQueries.list().queryKey])
       client.setQueryDefaults(key, { staleTime: Infinity });
-    client.setQueryData(keys.bots, bots);
-    client.setQueryData(keys.skills, list);
-    for (const detail of details) client.setQueryData(keys.skill(detail.id), detail);
+    client.setQueryData(botQueries.list().queryKey, [...bots]);
+    client.setQueryData(skillQueries.list().queryKey, list);
+    for (const detail of details)
+      client.setQueryData(skillQueries.detail(detail.id).queryKey, detail);
     for (const { id, content } of files)
-      client.setQueryData(keys.skillFile(id, content.path), content);
+      client.setQueryData(skillQueries.file(id, content.path).queryKey, content);
     return true;
   });
 }

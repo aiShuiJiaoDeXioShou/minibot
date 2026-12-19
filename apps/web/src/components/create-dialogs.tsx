@@ -18,8 +18,8 @@ import {
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import { MachineSelect } from "./machine-select.tsx";
-import { initialMachine, NO_MACHINE } from "#lib/bot-machine.ts";
-import { nameProblem } from "#lib/bot-form.ts";
+import { initialMachine, NO_MACHINE } from "#lib/bots/machine.ts";
+import { nameProblem } from "#lib/bots/form.ts";
 import { useAction } from "#lib/use-action.ts";
 import type { BotAvatarLook, Machine, Provider } from "@minibot/protocol/api";
 

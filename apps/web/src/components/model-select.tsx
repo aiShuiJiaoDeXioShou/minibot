@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#components/ui/select.tsx";
-import { modelAvailable } from "#lib/providers.ts";
+import { modelAvailable } from "#lib/settings/providers.ts";
 import type { Provider } from "@minibot/protocol/api";
 
 // Radix Select 不允许空串作为选项的值，用它代表「用默认模型」。

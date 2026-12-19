@@ -5,8 +5,8 @@
 import type { Part } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { EventLine } from "./parts.tsx";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { skillEventText } from "#lib/skills.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { skillEventText } from "#lib/skills/skills.ts";
 
 /**
  * 技能改动的事件行。只用在 `skillEventText` 有文字的工具调用上。
@@ -14,7 +14,7 @@ import { skillEventText } from "#lib/skills.ts";
  */
 export function SkillEventLine({ part }: { part: Extract<Part, { kind: "tool" }> }) {
   const owner = part.skill?.owner;
-  const bots = useQuery({ ...botsQuery, enabled: owner?.kind === "bot" });
+  const bots = useQuery({ ...botQueries.list(), enabled: owner?.kind === "bot" });
   const name =
     owner?.kind === "bot" ? bots.data?.find((b) => b.id === owner.botId)?.name : undefined;
   return <EventLine icon="skill">{skillEventText(part, name)}</EventLine>;

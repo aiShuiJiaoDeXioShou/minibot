@@ -28,10 +28,10 @@ import {
   SelectValue,
 } from "#components/ui/select.tsx";
 import { MachineSelect } from "#components/machine-select.tsx";
-import { botLook, NO_MACHINE } from "#lib/bot-machine.ts";
-import { formatTime } from "#lib/format.ts";
-import { nameProblem } from "#lib/bot-form.ts";
-import { modelAvailable, thinkingUnsupported } from "#lib/providers.ts";
+import { botLook, NO_MACHINE } from "#lib/bots/machine.ts";
+import { formatTime } from "#lib/text/format.ts";
+import { nameProblem } from "#lib/bots/form.ts";
+import { modelAvailable, thinkingUnsupported } from "#lib/settings/providers.ts";
 import { useAction } from "#lib/use-action.ts";
 import { THINKING_LEVELS, type Thinking } from "@minibot/protocol";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";

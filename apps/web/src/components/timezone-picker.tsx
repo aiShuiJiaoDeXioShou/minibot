@@ -1,12 +1,12 @@
 /**
  * 选时区：样子和下拉选择一样，点开后上面是筛选框、下面是列表（IANA 时区有 400 多个，Radix Select 不能输入筛选）。
- * 常用的几个排在最前面，排法和筛选在 `lib/timezones.ts`。键盘：输入筛选，上下键移动，回车选中，Esc 关闭。
+ * 常用的几个排在最前面，排法和筛选在 `lib/text/timezones.ts`。键盘：输入筛选，上下键移动，回车选中，Esc 关闭。
  */
 import { type KeyboardEvent, useId, useState } from "react";
 import { Icon } from "./icon.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
-import { filterTimezones } from "#lib/timezones.ts";
+import { filterTimezones } from "#lib/text/timezones.ts";
 import { cn } from "#lib/utils.ts";
 
 // 列表里一组的名称（「常用」「全部」），不能选。

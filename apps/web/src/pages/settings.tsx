@@ -7,25 +7,23 @@ import { useState } from "react";
 import { ModelLoginDialog } from "#components/model-login.tsx";
 import { errorText } from "#lib/api.ts";
 import { paths } from "#lib/paths.ts";
-import { fileUsageQuery } from "#lib/queries/deliverables.ts";
+import { fileQueries } from "#lib/files/queries.ts";
 import {
-  membersQuery,
-  sessionQuery,
+  accountQueries,
   useChangePassword,
   useCreateInvite,
   useCreateReset,
   useRemoveMember,
-} from "#lib/queries/account.ts";
+} from "#lib/account/queries.ts";
 import {
-  providersQuery,
-  settingsQuery,
+  settingsQueries,
   useDisconnectProvider,
   useRotateJoinKey,
   useUpdateSettings,
-} from "#lib/queries/settings.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { commonTimezones } from "#lib/timezones.ts";
-import { useModelLogin } from "#lib/use-model-login.ts";
+} from "#lib/settings/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { commonTimezones } from "#lib/text/timezones.ts";
+import { useModelLogin } from "#lib/settings/use-model-login.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ResetLink } from "#views/account-settings.tsx";
 import { SettingsView } from "#views/settings.tsx";
@@ -48,14 +46,14 @@ function waiting(...queries: UseQueryResult[]) {
 /** 设置页。邀请链接和重置链接由网页用当前地址拼，只在生成它的这一页上看得到。 */
 export function SettingsPage() {
   const now = useNow(false);
-  const settings = useQuery(settingsQuery);
-  const providers = useQuery(providersQuery);
-  const members = useQuery(membersQuery);
-  const bots = useQuery(botsQuery);
+  const settings = useQuery(settingsQueries.settings());
+  const providers = useQuery(settingsQueries.providers());
+  const members = useQuery(accountQueries.members());
+  const bots = useQuery(botQueries.list());
   const update = useUpdateSettings();
   const disconnect = useDisconnectProvider();
   const invite = useCreateInvite();
-  const session = useQuery(sessionQuery);
+  const session = useQuery(accountQueries.session());
   const changePassword = useChangePassword();
   const createReset = useCreateReset();
   const removeMember = useRemoveMember();
@@ -64,7 +62,7 @@ export function SettingsPage() {
   const [resets, setResets] = useState<ResetLink[]>([]);
   const login = useModelLogin(providers.data);
   const timezone = settings.data?.timezone;
-  const usage = useQuery(fileUsageQuery);
+  const usage = useQuery(fileQueries.usage());
   return (
     <>
       <SettingsView

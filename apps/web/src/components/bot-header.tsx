@@ -6,9 +6,9 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { BotAvatar } from "./bot-avatar.tsx";
 import type { Bot, Machine } from "@minibot/protocol/api";
-import { botLook } from "#lib/bot-machine.ts";
+import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 const tab =
   "inline-flex h-7 items-center rounded-full px-3 text-label-md font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border";

@@ -7,14 +7,14 @@ import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "#components/
 import { Button } from "#components/ui/button.tsx";
 import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { machinesQuery } from "#lib/queries/machines.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
 
 /** 首页：有 Bot 时跳到该进的那个 Bot，没有时显示空状态。 */
 export function HomePage() {
   const paths = usePaths();
-  const bots = useQuery(botsQuery);
-  const machines = useQuery(machinesQuery);
+  const bots = useQuery(botQueries.list());
+  const machines = useQuery(machineQueries.list());
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (

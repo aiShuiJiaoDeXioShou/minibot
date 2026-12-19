@@ -30,13 +30,13 @@ import {
   DialogTitle,
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
-import type { AddCommands } from "#lib/commands.ts";
-import { formatTime } from "#lib/format.ts";
+import type { AddCommands } from "#lib/machines/commands.ts";
+import { formatTime } from "#lib/text/format.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import type { Bot, Machine } from "@minibot/protocol/api";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 /** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
 function AddMachineDialog({

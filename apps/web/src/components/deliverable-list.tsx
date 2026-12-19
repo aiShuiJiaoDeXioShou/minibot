@@ -21,8 +21,8 @@ import {
 } from "#components/ui/alert-dialog.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card } from "#components/ui/card.tsx";
-import { DAY_GROUP_TITLES, fileUrl, formatFileSize, groupByDay } from "#lib/files.ts";
-import { formatTime } from "#lib/format.ts";
+import { DAY_GROUP_TITLES, fileUrl, formatFileSize, groupByDay } from "#lib/files/files.ts";
+import { formatTime } from "#lib/text/format.ts";
 import type { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 

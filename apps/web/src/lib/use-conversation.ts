@@ -1,6 +1,6 @@
 /**
  * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字、发送和停止。
- * 消息缓存由 `/ws` 的事件保持最新（`lib/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
+ * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -8,12 +8,12 @@ import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import { errorText } from "./api.ts";
-import { flattenMessages } from "./messages.ts";
-import { membersQuery, sessionQuery } from "#lib/queries/account.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { messagesQuery, useSendMessage, useStopRun } from "#lib/queries/chats.ts";
-import { machinesQuery } from "#lib/queries/machines.ts";
-import { useMarkReadWhenSeen } from "./use-read-tracking.ts";
+import { flattenMessages } from "#lib/chats/messages.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { chatQueries, useSendMessage, useStopRun } from "#lib/chats/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
+import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 
 /**
  * 一个对话要显示的全部东西。
@@ -21,11 +21,11 @@ import { useMarkReadWhenSeen } from "./use-read-tracking.ts";
  *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onStop` 是稳定的函数，失败时抛 `ApiFailure`
  */
 export function useConversation(chatId: string) {
-  const query = useInfiniteQuery(messagesQuery(chatId));
-  const members = useQuery(membersQuery);
-  const bots = useQuery(botsQuery);
-  const machines = useQuery(machinesQuery);
-  const session = useQuery(sessionQuery);
+  const query = useInfiniteQuery(chatQueries.messages(chatId));
+  const members = useQuery(accountQueries.members());
+  const bots = useQuery(botQueries.list());
+  const machines = useQuery(machineQueries.list());
+  const session = useQuery(accountQueries.session());
   const send = useSendMessage(chatId);
   const stop = useStopRun();
   const { mutateAsync: sendBody } = send;

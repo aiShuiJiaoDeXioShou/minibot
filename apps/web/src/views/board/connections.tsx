@@ -20,7 +20,7 @@ import {
   namesLine,
   transportLine,
   transportText,
-} from "#lib/connections.ts";
+} from "#lib/connections/connections.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
 import type { Bot, Chat, Connection } from "@minibot/protocol/api";

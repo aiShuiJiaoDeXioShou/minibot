@@ -25,13 +25,19 @@ import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardTitle } from "#components/ui/card.tsx";
 import { ApiFailure, errorText } from "#lib/api.ts";
-import { formatTime } from "#lib/format.ts";
+import { formatTime } from "#lib/text/format.ts";
 import { usePaths } from "#lib/paths.ts";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 import { useNow } from "#lib/use-now.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { skillFileQuery, skillQuery, skillsQuery } from "#lib/queries/skills.ts";
-import { filesText, frontmatterFields, groupSkills, ownerText, sizeText } from "#lib/skills.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
+import {
+  filesText,
+  frontmatterFields,
+  groupSkills,
+  ownerText,
+  sizeText,
+} from "#lib/skills/skills.ts";
 import { cn } from "#lib/utils.ts";
 
 const botName = (bots: readonly Bot[] | undefined, id: string | undefined) =>
@@ -142,7 +148,7 @@ function SkillListView({
 
 // 一个文件的内容，展开时才取。
 function FileContent({ skillId, file }: { skillId: string; file: SkillFile }) {
-  const content = useQuery({ ...skillFileQuery(skillId, file.path), enabled: file.text });
+  const content = useQuery({ ...skillQueries.file(skillId, file.path), enabled: file.text });
   const box =
     "max-h-120 overflow-auto border-t bg-muted px-3.5 py-2.5 font-mono text-mono-sm whitespace-pre-wrap break-words";
   if (!file.text)
@@ -273,8 +279,8 @@ function SkillDetailView({
 }
 
 function DetailTab({ id, now }: { id: string; now: number }) {
-  const detail = useQuery(skillQuery(id));
-  const bots = useQuery(botsQuery);
+  const detail = useQuery(skillQueries.detail(id));
+  const bots = useQuery(botQueries.list());
   if (!detail.data) {
     if (detail.error instanceof ApiFailure && detail.error.status === 404)
       return <NotFound what="技能" />;
@@ -303,8 +309,8 @@ function DetailTab({ id, now }: { id: string; now: number }) {
 /** 「技能」标签的内容：地址里有 `skillId` 时是这条技能的详情，否则是列表。 */
 export function BoardSkillsView() {
   const { skillId } = useParams();
-  const skills = useQuery({ ...skillsQuery, enabled: !skillId });
-  const bots = useQuery(botsQuery);
+  const skills = useQuery({ ...skillQueries.list(), enabled: !skillId });
+  const bots = useQuery(botQueries.list());
   const now = useNow(false);
   if (skillId) return <DetailTab id={skillId} now={now} />;
   if (!skills.data)

@@ -1,6 +1,6 @@
 /**
  * Bot 设置里「自己的连接」一节（D5）：列出这个 Bot 自己的连接（名称、类型、状态），点一行进看板的「连接」并展开这一条。
- * 只读，不能填凭证、不能增删改。这一节嵌在设置页里，自己取连接列表（`lib/queries/connections.ts`）。
+ * 只读，不能填凭证、不能增删改。这一节嵌在设置页里，自己取连接列表（`lib/connections/queries.ts`）。
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -8,9 +8,9 @@ import { Icon } from "#components/icon.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { errorText } from "#lib/api.ts";
-import { transportText } from "#lib/connections.ts";
+import { transportText } from "#lib/connections/connections.ts";
 import { usePaths } from "#lib/paths.ts";
-import { connectionsQuery } from "#lib/queries/connections.ts";
+import { connectionQueries } from "#lib/connections/queries.ts";
 import type { Bot } from "@minibot/protocol/api";
 import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connections.tsx";
 
@@ -20,7 +20,7 @@ import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connection
  */
 export function BotConnectionsSection({ bot }: { bot: Bot }) {
   const paths = usePaths();
-  const query = useQuery(connectionsQuery);
+  const query = useQuery(connectionQueries.list());
   const own = (query.data ?? []).filter((c) => c.owner.kind === "bot" && c.owner.botId === bot.id);
   return (
     <Card>

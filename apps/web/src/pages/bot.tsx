@@ -10,22 +10,22 @@ import { BotFrame } from "#components/bot-header.tsx";
 import { deliverableWhere } from "#components/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout.tsx";
 import { errorText } from "#lib/api.ts";
-import { botPatch } from "#lib/bot-form.ts";
-import { isRunning } from "#lib/messages.ts";
+import { botPatch } from "#lib/bots/form.ts";
+import { isRunning } from "#lib/chats/messages.ts";
 import { usePaths } from "#lib/paths.ts";
-import { routineTarget, routineTargetText } from "#lib/routines.ts";
-import { membersQuery } from "#lib/queries/account.ts";
-import { botsQuery, useDeleteBot, useUpdateBot } from "#lib/queries/bots.ts";
-import { chatsQuery } from "#lib/queries/chats.ts";
-import { botDeliverablesQuery, useDeleteDeliverable } from "#lib/queries/deliverables.ts";
-import { machinesQuery } from "#lib/queries/machines.ts";
+import { routineTarget, routineTargetText } from "#lib/routines/routines.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { botQueries, useDeleteBot, useUpdateBot } from "#lib/bots/queries.ts";
+import { chatQueries } from "#lib/chats/queries.ts";
+import { fileQueries, useDeleteDeliverable } from "#lib/files/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
 import {
-  routinesQuery,
+  routineQueries,
   useDeleteRoutine,
   useToggleRoutine,
   useTriggerRoutine,
-} from "#lib/queries/routines.ts";
-import { providersQuery, settingsQuery } from "#lib/queries/settings.ts";
+} from "#lib/routines/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
 import { useConversation } from "#lib/use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot-chat.tsx";
@@ -58,10 +58,10 @@ function RoutinesTab({ bot }: { bot: Bot }) {
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
-  const routines = useQuery(routinesQuery(bot.id));
-  const chats = useQuery(chatsQuery);
-  const bots = useQuery(botsQuery);
-  const members = useQuery(membersQuery);
+  const routines = useQuery(routineQueries.list(bot.id));
+  const chats = useQuery(chatQueries.list());
+  const bots = useQuery(botQueries.list());
+  const members = useQuery(accountQueries.members());
   const toggle = useToggleRoutine();
   const remove = useDeleteRoutine();
   const trigger = useTriggerRoutine();
@@ -111,9 +111,9 @@ function RoutinesTab({ bot }: { bot: Bot }) {
 function DeliverablesTab({ bot }: { bot: Bot }) {
   const paths = usePaths();
   const now = useNow(false);
-  const items = useQuery(botDeliverablesQuery(bot.id));
-  const chats = useQuery(chatsQuery);
-  const settings = useQuery(settingsQuery);
+  const items = useQuery(fileQueries.botDeliverables(bot.id));
+  const chats = useQuery(chatQueries.list());
+  const settings = useQuery(settingsQueries.settings());
   const remove = useDeleteDeliverable();
   if (!items.data || !chats.data || !settings.data) {
     const failed = [items, chats, settings].find((q) => q.isError);
@@ -152,10 +152,10 @@ function SettingsTab({
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
-  const bots = useQuery(botsQuery);
-  const providers = useQuery(providersQuery);
-  const settings = useQuery(settingsQuery);
-  const machines = useQuery(machinesQuery);
+  const bots = useQuery(botQueries.list());
+  const providers = useQuery(settingsQueries.providers());
+  const settings = useQuery(settingsQueries.settings());
+  const machines = useQuery(machineQueries.list());
   const updateBot = useUpdateBot();
   const deleteBot = useDeleteBot();
   if (!providers.data || !settings.data) {
@@ -197,11 +197,11 @@ function SettingsTab({
  */
 export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
   const { botId } = useParams();
-  const bots = useQuery(botsQuery);
-  const machines = useQuery(machinesQuery);
+  const bots = useQuery(botQueries.list());
+  const machines = useQuery(machineQueries.list());
   // 只在 Bot 还在列表里时取：删掉这个 Bot 后、跳走之前，页面还会再渲染一次，这时不能再请求它的例行任务。
   const known = Boolean(botId && bots.data?.some((b) => b.id === botId));
-  const routines = useQuery({ ...routinesQuery(botId ?? ""), enabled: known });
+  const routines = useQuery({ ...routineQueries.list(botId ?? ""), enabled: known });
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (

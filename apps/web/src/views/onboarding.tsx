@@ -13,7 +13,7 @@ import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import type { Provider } from "@minibot/protocol/api";
 import { cn } from "#lib/utils.ts";
-import { zh } from "#lib/spacing.ts";
+import { zh } from "#lib/text/spacing.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
 export type AccountDraft = { name: string; email: string; password: string };

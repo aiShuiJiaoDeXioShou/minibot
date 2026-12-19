@@ -10,11 +10,11 @@ import { SecretCard, SecretFilledLine } from "./secret-card.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
-import { parseBlocks } from "#lib/markdown.ts";
-import { connectionEventText, hidesToolLine } from "#lib/connections.ts";
-import { routineEventText } from "#lib/routines.ts";
-import { skillEventText } from "#lib/skills.ts";
-import { zh } from "#lib/spacing.ts";
+import { parseBlocks } from "#lib/text/markdown.ts";
+import { connectionEventText, hidesToolLine } from "#lib/connections/connections.ts";
+import { routineEventText } from "#lib/routines/routines.ts";
+import { skillEventText } from "#lib/skills/skills.ts";
+import { zh } from "#lib/text/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
 /**

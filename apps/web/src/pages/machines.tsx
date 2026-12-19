@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Loading } from "#components/layout.tsx";
 import { errorText } from "#lib/api.ts";
-import { addMachineCommands } from "#lib/commands.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { machinesQuery, useRemoveMachine, useRenameMachine } from "#lib/queries/machines.ts";
-import { settingsQuery } from "#lib/queries/settings.ts";
+import { addMachineCommands } from "#lib/machines/commands.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { machineQueries, useRemoveMachine, useRenameMachine } from "#lib/machines/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
 import { useNow } from "#lib/use-now.ts";
 import { NewBot } from "./new-bot.tsx";
 import { MachinesView } from "#views/machines.tsx";
@@ -14,9 +14,9 @@ import { MachinesView } from "#views/machines.tsx";
 /** 机器页。加机器的命令用设置里的 server 地址和加入密钥拼。 */
 export function MachinesPage() {
   const now = useNow(false);
-  const machines = useQuery(machinesQuery);
-  const bots = useQuery(botsQuery);
-  const settings = useQuery(settingsQuery);
+  const machines = useQuery(machineQueries.list());
+  const bots = useQuery(botQueries.list());
+  const settings = useQuery(settingsQueries.settings());
   const rename = useRenameMachine();
   const remove = useRemoveMachine();
   const [newBotOn, setNewBotOn] = useState<string>();

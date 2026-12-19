@@ -1,7 +1,7 @@
 /**
  * 文件的预览（DESIGN.md「预览弹窗」）：成果和附件（D2、D7）共用，只认 `FileRef`。
  * 点开占满整个窗口（盖住 Bot 聊天框），顶部保留文件名、大小、下载和关闭，内容区按类型显示：
- * 文字和 Markdown 从 server 取内容（`lib/queries/deliverables.ts` 的 `fileTextQuery`，只在打开时取），图片直接用预览地址；
+ * 文字和 Markdown 从 server 取内容（`lib/files/queries.ts` 的 `fileQueries.text`，只在打开时取），图片直接用预览地址；
  * HTML 同样按纯文本取回，放进禁用脚本、不同源的沙箱 iframe 里渲染，不把文件内容当页面插进本站。
  * 这里不会收到 `pdf`（调用方直接用浏览器默认方式打开）和不能预览的文件（调用方直接下载）。
  */
@@ -13,11 +13,11 @@ import { Markdown } from "./markdown.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#components/ui/dialog.tsx";
 import { errorText } from "#lib/api.ts";
-import { fileUrl, formatFileSize } from "#lib/files.ts";
-import { fileTextQuery } from "#lib/queries/deliverables.ts";
+import { fileUrl, formatFileSize } from "#lib/files/files.ts";
+import { fileQueries } from "#lib/files/queries.ts";
 
 function TextContent({ file }: { file: FileRef }) {
-  const text = useQuery(fileTextQuery(file.id));
+  const text = useQuery(fileQueries.text(file.id));
   if (text.data === undefined)
     return text.isError ? (
       <div className="flex flex-col items-center gap-3 py-10 text-body-sm text-muted-foreground">

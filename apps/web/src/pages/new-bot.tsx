@@ -6,9 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { NewBotDialog } from "#components/create-dialogs.tsx";
 import { usePaths } from "#lib/paths.ts";
-import { botsQuery, useCreateBot } from "#lib/queries/bots.ts";
-import { machinesQuery } from "#lib/queries/machines.ts";
-import { providersQuery, settingsQuery } from "#lib/queries/settings.ts";
+import { botQueries, useCreateBot } from "#lib/bots/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
 
 /**
  * @param props.machineId 预先选中的机器
@@ -25,10 +25,10 @@ export function NewBot({
   const paths = usePaths();
   const navigate = useNavigate();
   // 这几样没取到时弹窗照样能开：机器为空就只能先不安排，模型为空就只能用默认模型，创建时 server 会说明原因。
-  const machines = useQuery(machinesQuery);
-  const bots = useQuery(botsQuery);
-  const providers = useQuery(providersQuery);
-  const settings = useQuery(settingsQuery);
+  const machines = useQuery(machineQueries.list());
+  const bots = useQuery(botQueries.list());
+  const providers = useQuery(settingsQueries.providers());
+  const settings = useQuery(settingsQueries.settings());
   const createBot = useCreateBot();
   return (
     <NewBotDialog

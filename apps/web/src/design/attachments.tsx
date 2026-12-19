@@ -7,8 +7,8 @@ import { MessageAttachments } from "#components/chat/attachments.tsx";
 import { Composer } from "#components/chat/composer.tsx";
 import { Bubble } from "#components/chat/parts.tsx";
 import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
-import type { PendingAttachment } from "#lib/attachments.ts";
-import type { Uploader } from "#lib/queries/uploads.ts";
+import type { PendingAttachment } from "#lib/chats/attachments.ts";
+import type { Uploader } from "#lib/files/queries.ts";
 
 let fakeId = 0;
 

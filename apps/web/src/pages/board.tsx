@@ -1,7 +1,7 @@
 /**
  * 看板页（D6）：一页只读的总览，五个标签各有自己的地址（`routes.tsx`）。这里只按标签取数据、交给 `views/board/` 下对应的界面。
  * 「概况」除了 `GET /api/overview` 还要 Bot、机器、成员和对话列表（机器名和状态、交给它任务的成员、群聊的名称）；
- * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/events.ts` 处理。
+ * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/live/events.ts` 处理。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
@@ -9,15 +9,14 @@ import { deliverableWhere } from "#components/deliverable-list.tsx";
 import { LoadError, Loading } from "#components/layout.tsx";
 import { errorText } from "#lib/api.ts";
 import { type BoardTab, usePaths } from "#lib/paths.ts";
-import { membersQuery } from "#lib/queries/account.ts";
-import { botsQuery } from "#lib/queries/bots.ts";
-import { chatsQuery } from "#lib/queries/chats.ts";
-import { connectionsQuery } from "#lib/queries/connections.ts";
-import { deliverablesQuery } from "#lib/queries/deliverables.ts";
-import { machinesQuery } from "#lib/queries/machines.ts";
-import { memoryQuery } from "#lib/queries/memory.ts";
-import { overviewQuery } from "#lib/queries/overview.ts";
-import { settingsQuery } from "#lib/queries/settings.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { chatQueries } from "#lib/chats/queries.ts";
+import { connectionQueries } from "#lib/connections/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
+import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BoardConnectionsView, connectionAnchor } from "#views/board/connections.tsx";
 import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
@@ -40,11 +39,11 @@ function useAll<
 
 function OverviewTab() {
   const now = useNow(false);
-  const overview = useQuery(overviewQuery);
-  const bots = useQuery(botsQuery);
-  const machines = useQuery(machinesQuery);
-  const members = useQuery(membersQuery);
-  const chats = useQuery(chatsQuery);
+  const overview = useQuery(botQueries.overview());
+  const bots = useQuery(botQueries.list());
+  const machines = useQuery(machineQueries.list());
+  const members = useQuery(accountQueries.members());
+  const chats = useQuery(chatQueries.list());
   const all = useAll({ overview, bots, machines, members, chats });
   if (!overview.data || !bots.data || !machines.data || !members.data || !chats.data)
     return all.error ? (
@@ -66,8 +65,8 @@ function OverviewTab() {
 
 function MemoryTab() {
   const now = useNow(false);
-  const memory = useQuery(memoryQuery);
-  const bots = useQuery(botsQuery);
+  const memory = useQuery(teamMemoryQueries.memory());
+  const bots = useQuery(botQueries.list());
   const all = useAll({ memory, bots });
   if (!memory.data || !bots.data)
     return all.error ? (
@@ -81,10 +80,10 @@ function MemoryTab() {
 function DeliverablesTab() {
   const paths = usePaths();
   const now = useNow(false);
-  const items = useInfiniteQuery(deliverablesQuery);
-  const bots = useQuery(botsQuery);
-  const chats = useQuery(chatsQuery);
-  const settings = useQuery(settingsQuery);
+  const items = useInfiniteQuery(fileQueries.teamDeliverables());
+  const bots = useQuery(botQueries.list());
+  const chats = useQuery(chatQueries.list());
+  const settings = useQuery(settingsQueries.settings());
   if (!items.data || !bots.data || !chats.data || !settings.data) {
     const failed = [items, bots, chats, settings].find((q) => q.isError);
     return failed ? (
@@ -117,9 +116,9 @@ function DeliverablesTab() {
 
 // 「连接」（D5）：连接列表，加上写组头用的 Bot 列表、找卡片所在页面用的对话列表。地址带 `#connection-<id>` 时展开那一条。
 function ConnectionsTab() {
-  const connections = useQuery(connectionsQuery);
-  const bots = useQuery(botsQuery);
-  const chats = useQuery(chatsQuery);
+  const connections = useQuery(connectionQueries.list());
+  const bots = useQuery(botQueries.list());
+  const chats = useQuery(chatQueries.list());
   const { hash } = useLocation();
   if (!connections.data)
     return connections.isError ? (
