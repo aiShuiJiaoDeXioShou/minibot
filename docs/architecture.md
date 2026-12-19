@@ -1,0 +1,316 @@
+# 代码结构与写法
+
+这份文件规定代码放在哪个目录、分几层、每层写什么，以及所有包通用的写法。仓库现在有哪些文件、各管什么，见 [PRD 6.1 节](prd/v1-prd.md)；工具查不出来的、反复出现的错误，见 [AGENTS.md](../AGENTS.md)。
+
+规定来自 2026-12 对一批高 star 开源仓库的研究：
+
+- 后端分层：immich、n8n、outline、lobehub、Dokploy。
+- 「中心 server 加每台机器上的 agent」：t3code、pi、n8n 的 task runner、gemini-cli、woodpecker、coder。
+- 前端：bulletproof-react、twenty。
+- 写法：Hono 官方的 Best Practices、nodebestpractices、Google TypeScript Style Guide、Matt Pocock 的 tsconfig 速查表、TanStack Query 的官方文档和 TkDodo 的博客。
+
+每条规定后面括号里写着出处。
+
+## 迁移状态
+
+2026-12-19 起按这份文件重构，旧代码迁完之前还在原来的位置。新写的代码一律按这里的规定写。
+
+| 部分 | 状态 |
+|---|---|
+| TypeScript 严格选项、`#` 别名 | 未开始 |
+| `packages/protocol` 改用 zod | 未开始 |
+| web | 未开始 |
+| runner | 未开始 |
+| server | 未开始 |
+| lint 规则 | 未开始 |
+
+全部迁完后删掉这一节。
+
+## 1. 包和依赖方向
+
+```text
+apps/cli         发布的包，只有命令行入口
+apps/server      HTTP、WebSocket、数据库；只有它连数据库
+apps/runner      每台机器上的常驻进程
+apps/web         React 页面
+packages/protocol  runner ↔ server 的消息、网页 ↔ server 的接口：zod schema 和由它得到的类型
+packages/service   把进程注册成 systemd 服务
+packages/lint-rules  本仓库自己的 oxlint 规则
+```
+
+- server、runner、web 都依赖 protocol。
+- server 和 runner 互相不引用（woodpecker 用 depguard 禁止 agent 和 server 互相引用）。
+- web 从 protocol 只引用类型和常量，不在浏览器里跑 schema 校验。
+
+## 2. 所有包通用的写法
+
+### TypeScript
+
+- `tsconfig.base.json` 开着这些选项：
+  - `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`
+  - `noImplicitOverride`、`noFallthroughCasesInSwitch`
+  - `verbatimModuleSyntax`、`erasableSyntaxOnly`
+
+  严格选项的出处是 t3code 和 Matt Pocock 的速查表。
+- 开发时 Node 直接运行 `.ts`，所以不用 enum、namespace、类的参数属性和 decorator（`erasableSyntaxOnly` 会报错；Google 的规范也禁止 namespace 和新定义 decorator）。
+- 外部传进来的数据在校验之前是 `unknown`，不写 `any`。确实要用 `any` 时，在旁边写原因。
+
+### 文件和导出
+
+- 文件名用 kebab-case，React 组件文件也一样。
+- 一种角色一个后缀（n8n、immich 的写法）：
+
+  | 后缀 | 放什么 | 在哪个包 |
+  |---|---|---|
+  | `.routes.ts` | 一个资源的 Hono 子应用 | server |
+  | `.tool.ts` | 一种 Bot 工具在 server 这边的处理函数 | server |
+  | `.service.ts` | 业务规则、事务、发事件 | server |
+  | `.repository.ts` | 数据库查询 | server |
+  | `.presenter.ts` | 把数据库的行转成 protocol 里的类型 | server |
+  | `.logic.ts` | 只给同目录里一个组件用的纯逻辑 | web |
+  | `.test.ts` | 测试 | 全部 |
+
+  不带后缀的文件是不碰数据库的普通模块，比如纯函数、客户端、常量。
+- 只用具名导出（Google 的规范）。`default export` 只用在工具要求的地方，比如 `vite.config.ts`、oxlint 插件的入口，并在旁边写原因。
+- 不写只用来汇总导出的 `index.ts`（twenty、t3code 的做法）。例外只有两种：包的入口（`package.json` 的 `exports` 指向的文件），以及 `core/db/schema/index.ts`（Drizzle 要一个包含全部表的对象）。
+
+### 导入
+
+- 同一目录里的文件：`./x.ts`。
+- 本包里跨目录：用 `#` 别名，不写 `../`。别名在本包 `package.json` 的 `imports` 里定义，一个顶层目录一项。Node、tsc、Vite、tsdown、Bun 都能直接解析，网页的单元测试也能用；做法来自 Matt Pocock 对「Node 直接跑 `.ts`」的建议。
+
+  | 包 | 别名 |
+  |---|---|
+  | server | `#core/*`、`#features/*`、`#cli/*`、`#testing/*` |
+  | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#machine/*`、`#cli/*` |
+  | web | `#pages/*`、`#views/*`、`#components/*`、`#lib/*`、`#design/*` |
+  | protocol | `#common/*`、`#runner/*`、`#api/*` |
+
+  写法示例：`import { presentBot } from "#features/bots/bots.presenter.ts"`，扩展名照常写 `.ts`。
+- 跨包用包名，并在本包的 `package.json` 里声明依赖。
+
+### 校验外部数据（zod）
+
+- 外部传进来的数据在入口用 zod 校验一次，里面只传校验过的类型。这里的外部数据包括：
+  - runner 和 server 之间的消息；
+  - 网页的请求体、路径参数和查询参数；
+  - webhook 的请求；
+  - 模型给工具填的参数。
+
+  出处：immich、n8n、outline、lobehub、trigger.dev 都这样做；Hono 也推荐用第三方 validator。
+- schema 写在 `packages/protocol` 里，两端共用。类型用 `z.infer` 从 schema 得到，不再另写一份 TypeScript 类型。
+- 给人看的报错写在 schema 里，用中文，和现在接口返回的原文一字不差。测试、`docs/deploy.md` 和 README 里引用的是这些原文。
+
+### 错误
+
+- server 的业务错误是 `core/errors.ts` 里的 `AppError`。它带一个种类，不带 HTTP 状态码，因为 server 有两种入口：网页的 HTTP 接口，和 Bot 的工具调用。
+
+  | 种类 | 什么时候用 | 网页接口返回的状态码 |
+  |---|---|---|
+  | `invalid` | 请求或参数不合法 | 400 |
+  | `unauthenticated` | 没登录，或者凭证不对 | 401 |
+  | `not-found` | 要找的东西不存在 | 404 |
+  | `conflict` | 和现在的状态冲突，比如重名、正在执行 | 409 |
+  | `gone` | 链接已经用过或者过期了 | 410 |
+  | `too-large` | 超过大小上限 | 413 |
+
+- 这些错误在一处统一转换（Hono 的 `app.onError`、nodebestpractices 2.4）：
+  - 网页接口的 `onError` 把 `AppError` 转成状态码和 `{ error: 原因 }`。其余错误先打日志，再返回 500「server 出错了，请看 server 的日志」。
+  - 工具的处理函数把 `AppError` 的原因写进失败的结果，交给模型。
+- 数据库的错误码（`23505` 重名、`23503` 外键）在 repository 里换成 `AppError`，service 和 routes 不认识 PostgreSQL 的错误码。
+
+### 测试
+
+- 测试放在被测文件旁边，文件名是 `<被测文件名>.test.ts`，不建 `__tests__` 目录（t3code、outline 的做法）。
+- 需要数据库的测试用 `useTestDatabase()`，每个测试文件一个临时库。
+- 接口的测试经 HTTP 调接口，断言外部行为。这样拆层、改函数时测试不用跟着改（practica 和 nodebestpractices 推荐的写法）。
+- presenter、校验、提示词、`*.logic.ts` 这类纯函数直接写单元测试。
+
+### 注释
+
+沿用 AGENTS.md 的「注释」一节：只用中文，每个源文件开头写模块说明，每个导出前写 JSDoc。
+
+## 3. server
+
+### 目录
+
+```text
+apps/server/src/
+├── main.ts              进程入口：读配置、连数据库、启动 HTTP 和 WebSocket、拉起本机 runner
+├── app.ts               装配：按依赖顺序建好各功能的 service，挂上 routes，把工具登记表交给 hub。
+│                        main.ts 和测试共用这里的装配函数，测试不自己再拼一遍
+├── tools.ts             Bot 工具在 server 这边的处理函数，一种一行（原 calls.ts）
+├── job-context.ts       下发任务时由各功能提供的字段，一种一行。由 app.ts 交给 runs，功能不 import 它
+├── core/                不认识任何具体功能；需要业务能力时（比如用 cookie 认成员），由 app.ts 把函数传进来
+│   ├── db/
+│   │   ├── client.ts    连接、检查版本、执行迁移；Db、Executor（Db 或事务对象）类型；byBytes、pgErrorCode
+│   │   └── schema/      表定义，一组相关的表一个文件；index.ts 汇总，给 Drizzle 和 drizzle-kit 用
+│   ├── http/            ApiEnv、当前成员、cookie、请求体的 zod 校验、AppError 转状态码、任务令牌鉴权
+│   ├── ws/              /ws 和 /ws/runner 两个入口、推给网页的事件
+│   ├── hub/             runner 的连接、任务下发与事件汇总、任务令牌
+│   ├── llm/             和 pi 打交道的代码只在这里：模型目录、模型转发、网页登录
+│   └── errors.ts        AppError
+├── features/            一个功能一个目录（见下面两张表）
+├── cli/                 终端子命令：auth.ts、reset-password.ts、service.ts（--install-service）
+└── testing/             只给测试用：临时数据库、测试客户端、假 runner、假 MCP 服务
+```
+
+### 分层
+
+一个功能目录的样子（照 n8n 的 `modules/favorites/`）：
+
+```text
+features/bots/
+├── bots.routes.ts       Hono 子应用：校验请求，调 service，回 JSON
+├── bots.service.ts      业务规则、开事务、发事件
+├── bots.repository.ts   Drizzle 查询，接收 Executor，返回行
+├── bots.presenter.ts    把行转成 protocol 的 Bot
+└── *.test.ts
+```
+
+| 层 | 负责 | 不做 |
+|---|---|---|
+| routes | 用 schema 校验请求体、路径参数和查询参数，调 service，用 `c.json()` 回结果。处理函数直接写在路径后面，这样参数类型能推断出来（Hono 的 Best Practices） | 查库、拼返回类型、判断业务规则 |
+| tool | 拿到已经校验过的工具参数，调 service，把结果写成给模型看的文字 | 同上 |
+| service | 要查库或看 hub 才能判断的规则（重名、机器在不在、有没有任务在跑）；事务的范围；和 hub、事件、别的功能协调；写成功后发事件 | import `hono`、`drizzle-orm`、表定义；写状态码 |
+| repository | Drizzle 查询，返回行或计数；把数据库错误码换成 `AppError` | 业务规则、发事件、拼 protocol 类型 |
+| presenter | 把行（以及 hub 里的实时状态这类额外参数）转成 protocol 的类型。`Date` 转毫秒只在这里做 | 查库、调 service |
+
+依赖只往一个方向走：
+
+```text
+main.ts → app.ts → routes、tool → service → repository、presenter → core
+```
+
+- `core/` 不 import `features/`。
+- 功能之间可以调用别的功能的 service 和 presenter，比如 bots 用 chats 的 service 替 Bot 发一条消息、用 `presentMessage`。不能调用别的功能的 repository：repository 可以查任何表，但只能被本功能的 service 调用。
+
+### 各层的写法
+
+- **repository**：模块里导出 async 函数，第一个参数是 `db: Executor`（`Db` 或事务对象），不写成类。返回 Drizzle 推断出的行类型，或者只选几列的对象。
+- **service**：
+  - 用工厂函数 `createBotsService(deps)` 返回一个对象，`deps` 里显式列出要用的东西，比如 `db`、`hub`、`events`、别的 service。
+  - 不用 DI 容器，也不用类（lobehub、outline、practica、pi 都是手工接线）。
+  - 事务在 service 里开，事务对象传给各个 repository 函数（immich、n8n 的做法）：
+
+    ```ts
+    const row = await db.transaction(async (tx) => {
+      const bot = await insertBot(tx, values);
+      await insertChannel(tx, { botId: bot.id });
+      return bot;
+    });
+    ```
+
+- **presenter**：
+  - 写成 `presentBot(row, extra)` 这样的纯函数。一种 protocol 类型只有一个 presenter，HTTP 响应、`/ws` 事件、工具结果都用它（outline 的 presenters、immich 的 `mapXxx`）。
+  - 同一种类型的几种变体，用参数或组合来区分，不复制一份。
+- **routes**：
+  - 写成 `createBotsRoutes(bots)` 这样的函数，返回 `new Hono<ApiEnv>()`。参数只有它用得到的 service，没有包含一切的依赖对象。
+  - 一个功能有几种资源时，一种资源一个 routes 文件。`app.ts` 用 `app.route()` 把它们挂上去（Hono 的 Best Practices）。
+- **tool**：写成 `routineTool(routines)` 这样的函数，返回处理函数，在 `tools.ts` 里登记。
+
+### 功能目录
+
+| 功能 | routes | tool | service | repository | presenter | 不碰数据库的模块 |
+|---|---|---|---|---|---|---|
+| `account/` | session、invites、members、password | — | account | account | account | passwords（scrypt 哈希） |
+| `bots/` | bots、overview | — | bots、overview、host-bot | bots、overview | bots | — |
+| `chats/` | chats、messages、reads | — | chats、messages、runs、reads | chats、messages、runs、reads | messages、chats | prompt |
+| `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner |
+| `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | — |
+| `skills/` | skills | skill | skills | skills | skills | rules（按 Agent Skills 规范校验） |
+| `connections/` | connections | mcp、连接工具 | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client |
+| `routines/` | routines（含 webhook） | routine | routines、scheduler | routines | routines | schedule（cron 和时区换算） |
+| `team-memory/` | team-memory | team_memory | team-memory | team-memory | team-memory | — |
+| `settings/` | settings、providers | — | settings、join-key | settings | settings | — |
+
+表里只写了文件名的前半部分，实际文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`。这张表是起点：拆的时候发现某个文件太大，可以按职责再拆，只要遵守上面的分层就行。
+
+## 4. runner
+
+```text
+apps/runner/src/
+├── main.ts          进程入口：解析参数、读机器凭证、启动连接
+├── bin.ts           可执行文件 minibot-runner 的入口
+├── connection/      和 server 的连接：握手、断线重连、发件箱补发、call/result
+├── jobs/            一次任务：并发任务的状态、pi.ts（和 pi 打交道的代码只在这里）、sessions.ts、prompt.ts
+├── tools/           四个基本工具，一个工具一个文件：bash.ts、read.ts、write.ts、edit.ts；tools.ts 是登记处
+├── features/        每条功能的工具、系统提示词段落、开始前的准备；features.ts 是登记处
+├── machine/         本机的数据：home.ts、ledger.ts、oplog.ts
+└── cli/             launch.ts、reject.ts、service.ts
+```
+
+- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。
+- 并发任务的状态集中写在 `jobs/` 里的一个文件（n8n 的 `task-state.ts`）。
+- 一个工具一个文件，导出参数 schema、说明文字和执行函数，再在一处登记（pi 的 `core/tools/`）。
+- `features/` 里的功能之间不互相引用。
+- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）。
+
+## 5. web
+
+```text
+apps/web/src/
+├── main.tsx  routes.tsx  index.css
+├── pages/            路由组件：取数据、处理跳转，把数据和回调交给 views
+├── views/            页面的界面：只接收数据和回调，正式页面和设计稿共用；子目录和 pages/ 对应
+├── components/
+│   ├── ui/           从 shadcn/ui 拷进来的组件
+│   ├── graphics/     图标、logo、Bot 头像：全站只有这里能写 <svg>
+│   ├── layout/       外框、侧栏、页面骨架
+│   ├── <领域>/       chat、files、models、bots 等领域的零件
+│   └── *.tsx         不属于任何领域的通用零件
+├── lib/              不含界面的代码，按领域分，目录名和 server 的 features 一致
+│   ├── <领域>/       queries.ts（查询键和 queryOptions 写在一起），以及这类资源的纯函数
+│   ├── live/         /ws：会重连的连接、事件怎么合进缓存的纯函数、接到 QueryClient 上
+│   ├── text/         和业务无关的文字处理：时间格式、中英文空格、markdown、时区
+│   └── *.ts          全站共用：api.ts（唯一发请求的地方）、query-client.ts、paths.ts、theme.ts 等
+└── design/           设计稿：假数据和模拟的 Bot 执行
+```
+
+- `pages/` 取数据，`views/` 只显示。设计稿给 views 喂假数据就能跑起来，所以 views 和 components 不能直接取数据。这一条是我们自己的业务要求：bulletproof-react 让功能组件自己取数据，这一点我们不照搬。
+- 每个领域的查询写成一个 query factory：只有查询键的条目用来分层和作废缓存，叶子条目用 `queryOptions` 生成（TanStack Query 官方文档、TkDodo 的「The Query Options API」）。查询键不再集中放在一个文件里。
+- `/ws` 推来的事件由纯函数合进缓存，形式是 `(旧数据, 事件) => 新数据`，并写测试（t3code 的 `shellReducer`、outline 的 WebsocketProvider）。
+- 只给一个组件用的纯逻辑，放在这个组件旁边的 `<组件名>.logic.ts`，测试写在它旁边（t3code 的做法）。
+- 依赖方向：
+  - `lib/` 不引用 `components/`、`views/`、`pages/`；
+  - `views/`、`components/` 不引用取数据的代码；
+  - 正式代码不引用 `design/`。
+
+## 6. protocol
+
+```text
+packages/protocol/src/
+├── common/      两边都用到的 schema：消息的段落、工具名、思考强度、id 等
+├── runner/      runner ↔ server：hello、welcome、job、事件、call 和 result、拒绝的原因
+├── api/         网页 ↔ server：一类资源一个文件，加上 /ws 推送的事件
+├── index.ts     包入口 @minibot/protocol（common 和 runner）
+└── api/index.ts 包入口 @minibot/protocol/api
+```
+
+- 一个领域一个文件（t3code 的 `packages/contracts`）。
+- 每种消息、每种请求体一个 schema，类型用 `z.infer` 得到。
+- 入口解析函数（比如 `parseRunnerMessage`、`parseServerMessage`）用 schema 实现，对外的函数名和行为保持不变。
+- 握手时带协议版本号，版本不一致就明确拒绝（现有做法，woodpecker、pi-env 也是这样）。
+
+## 7. 用 lint 守住的规定
+
+只写在文档里的约定会慢慢走样，所以下面这些规定写成 lint 规则。研究过的仓库里，有 lint 守着的约定代码都遵守了；只写在文档里的，四个前端仓库全都没守住。
+
+规则一律设成 `error`，不设 `warn`（t3code：warnings fail nothing, so nobody fixes them）。
+
+| 包 | 规则 | 出处 |
+|---|---|---|
+| server | `drizzle-orm` 和表定义只能在 `*.repository.ts`、`core/db/` 里 import；只引类型的不算 | n8n 的 `typeorm-persistence-boundary` |
+| server | `hono` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/`、`core/ws/` 里 import | nodebestpractices：web 框架只出现在入口层 |
+| server | `*.routes.ts`、`*.tool.ts` 不能 import repository | n8n 的 `no-repository-in-public-api-handler` |
+| server | `core/` 不能 import `features/` | woodpecker 的 depguard |
+| server | pi 的包只能在 `core/llm/` 里 import | 原有约定 |
+| runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
+| runner | `features/` 里的功能之间不互相 import | 原有约定 |
+| runner | 只有名单里的文件能 import `node:child_process` | coder 的 `noExecInAgent` |
+| web | `views/`、`components/` 不能 import `lib/api.ts`、各领域的 `queries.ts`、`@tanstack/react-query`、`lib/live/` | 保证设计稿能跑 |
+| web | `lib/` 不能 import `components/`、`views/`、`pages/` | bulletproof-react 的单向依赖 |
+| web | 正式代码不能 import `design/` | 原有约定 |
+| 全部 | 不写 `../` 相对导入，跨目录用 `#` 别名 | twenty 禁止 `../` |
+
+能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`。
