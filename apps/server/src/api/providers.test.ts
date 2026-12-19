@@ -66,6 +66,7 @@ describe("模型接入的接口", { skip: skipWithoutDatabase }, () => {
       connected: false,
       auth: ["apiKey"],
       models: ["webco/w1", "webco/w2"],
+      thinkingModels: [],
     });
     const list = (await web.get<Provider[]>("/api/providers")).body;
     const firstOff = list.findIndex((p) => !p.connected);

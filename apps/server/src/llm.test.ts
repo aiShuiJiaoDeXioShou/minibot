@@ -110,9 +110,12 @@ async function acme(envVar: string, oauth?: Script) {
   return { dir, models, find, stored };
 }
 
-test("provider 列表：接入方式、模型，已接入的排在前面", async () => {
+test("provider 列表：接入方式、模型、支持思考的模型，已接入的排在前面", async () => {
   const { models } = await acme("ACME_LIST_KEY", async () => {});
-  models.registerNativeProvider(fauxProvider({ provider: "faux", models: [{ id: "m" }] }).provider);
+  models.registerNativeProvider(
+    fauxProvider({ provider: "faux", models: [{ id: "m" }, { id: "r", reasoning: true }] })
+      .provider,
+  );
   const list = await listProviders(models);
   const byId = new Map(list.map((p) => [p.id, p]));
 
@@ -122,6 +125,7 @@ test("provider 列表：接入方式、模型，已接入的排在前面", async
     connected: false,
     auth: ["apiKey", "oauth"],
     models: ["acme/a1", "acme/a2"],
+    thinkingModels: [],
   });
   // faux 不用凭证，一直是已接入；它没有登录这一步，所以没有接入方式。
   assert.deepEqual(byId.get("faux"), {
@@ -129,12 +133,14 @@ test("provider 列表：接入方式、模型，已接入的排在前面", async
     name: "faux",
     connected: true,
     auth: [],
-    models: ["faux/m"],
+    models: ["faux/m", "faux/r"],
+    thinkingModels: ["faux/r"],
   });
   // pi 自带的：只有账号登录的、两种都有的。
   assert.deepEqual(byId.get("openai-codex")?.auth, ["oauth"]);
   assert.deepEqual(byId.get("anthropic")?.auth, ["apiKey", "oauth"]);
   assert.ok(byId.get("opencode-go")!.models.includes("opencode-go/deepseek-v4.1-flash"));
+  assert.ok(byId.get("opencode-go")!.thinkingModels.includes("opencode-go/deepseek-v4.1-flash"));
 
   const firstOff = list.findIndex((p) => !p.connected);
   assert.ok(list.slice(firstOff).every((p) => !p.connected));

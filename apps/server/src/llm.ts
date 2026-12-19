@@ -124,6 +124,9 @@ export async function listProviders(models: Models): Promise<Provider[]> {
         connected,
         auth: authMethods(provider),
         models: list.map((model) => `${provider.id}/${model.id}`),
+        thinkingModels: list
+          .filter((model) => model.reasoning)
+          .map((model) => `${provider.id}/${model.id}`),
       };
     })
     .toSorted((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name));

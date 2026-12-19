@@ -9,6 +9,8 @@
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
  * - 头像（`avatar`）只在新建时选，形状和颜色都要是网页认得的值；不写就存空，网页按 id 算。
+ * - `thinking`（思考强度）只认 `THINKING_LEVELS` 的四档。不看它选的模型支不支持思考：不支持时值照旧存下，
+ *   由 `runs.ts` 在下发任务时决定带不带。
  * - `running` 来自 hub，Bot 记忆由 `persist.ts` 在任务结束时写入，接口只读。
  * - `machineId` 可以没有（D1）：新建时不写就是「先不安排」；`PATCH` 里写别的机器是换机器，写 `null` 是取消安排。
  * - 换机器排在 `runs.ts` 的派发队列里执行（`runs.exclusive`）：判断「它有没有正在执行的任务」和改 `machine_id` 之间，
@@ -16,6 +18,7 @@
  *   换成功后在它自己的对话里替它发一条只有 `machine-changed` 一段的消息，不唤醒它。写的机器和现在的一样时不算换，不发这一行。
  *   会话的接续在 `runs.ts` 里按「Bot + 会话 + 机器」判断，这里不用管。
  */
+import { isThinking, type Thinking } from "@minibot/protocol";
 import type {
   Bot,
   BotAvatarLook,
@@ -84,6 +87,11 @@ async function parseCreate(body: Record<string, unknown>, models: Models): Promi
   };
 }
 
+function thinkingLevel(value: unknown): Thinking {
+  if (!isThinking(value)) throw new HttpError(400, "思考强度只能是 off、low、medium、high 之一");
+  return value;
+}
+
 async function parseUpdate(body: Record<string, unknown>, models: Models): Promise<UpdateBotBody> {
   const { machineId } = body;
   if (
@@ -99,6 +107,7 @@ async function parseUpdate(body: Record<string, unknown>, models: Models): Promi
     ...(body.model !== undefined && {
       model: body.model === null ? null : await modelRef(models, body.model),
     }),
+    ...(body.thinking !== undefined && { thinking: thinkingLevel(body.thinking) }),
   };
 }
 
@@ -131,6 +140,7 @@ async function listBots(db: Db, hub: Hub): Promise<Bot[]> {
     ...(bot.machineId !== null && { machineId: bot.machineId }),
     prompt: bot.prompt,
     ...(bot.model !== null && { model: bot.model }),
+    thinking: bot.thinking,
     chatId,
     memory: bot.memory,
     ...(bot.memoryUpdatedAt && { memoryUpdatedAt: bot.memoryUpdatedAt.getTime() }),

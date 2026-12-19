@@ -18,6 +18,7 @@
  * - 机器是否在线不落库，以 hub 里有没有它的连接为准：落库的话 server 异常退出后会留下错的值。
  */
 import { randomUUID } from "node:crypto";
+import type { Thinking } from "@minibot/protocol";
 import type { Part } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
@@ -118,7 +119,8 @@ export const machines = pgTable("machines", {
  * Bot。名称全团队唯一，不区分大小写（`@名称` 要能唯一确定一个 Bot）。`model` 是 `provider/id`，为空时用默认模型；
  * `machine_id` 是它现在在哪台机器上干活，为空是「没有机器」（D1）。`memory` 是 Bot 记忆的主本（D1），
  * `memory_updated_at` 是 runner 最近一次报回改动的时间。`avatar_shape`、`avatar_color` 是新建时选的头像，
- * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。
+ * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。`thinking` 是思考强度（`THINKING_LEVELS` 之一），
+ * 只由接口写入，接口已经校验过；加这一列之前就有的 Bot 是 `off`。
  */
 export const bots = pgTable(
   "bots",
@@ -128,6 +130,7 @@ export const bots = pgTable(
     machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
     prompt: text("prompt").notNull().default(""),
     model: text("model"),
+    thinking: text("thinking").$type<Thinking>().notNull().default("off"),
     memory: text("memory").notNull().default(""),
     memoryUpdatedAt: time("memory_updated_at"),
     avatarShape: text("avatar_shape"),

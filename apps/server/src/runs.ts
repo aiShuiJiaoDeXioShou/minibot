@@ -78,7 +78,7 @@ type RunRow = typeof runs.$inferSelect;
 type ChatRow = typeof channels.$inferSelect;
 type BotRow = Pick<
   typeof bots.$inferSelect,
-  "id" | "name" | "machineId" | "prompt" | "model" | "memory"
+  "id" | "name" | "machineId" | "prompt" | "model" | "thinking" | "memory"
 >;
 
 // 一次还没落库完的任务。`job` 是 hub 里的那个对象，回复和状态从它身上读；`endedAt` 有值表示已经结束、正等着写库。
@@ -595,6 +595,8 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
     });
     events.publish({ type: "message", message: present(message, run) });
 
+    // 思考强度每次开任务时按 Bot 现在的设置取，所以改了之后从下一次任务开始生效。模型不支持思考时不带，Bot 存的值不动。
+    const thinking = bot.thinking !== "off" && model.reasoning === true ? bot.thinking : undefined;
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
     grantAttachments(hub, id, context.attachments);
     const [machine] = await db
@@ -608,6 +610,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
         sessionId,
         bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
         model,
+        ...(thinking && { thinking }),
         teamMemory: wake.teamMemory,
         ...context,
         prompt,
@@ -761,6 +764,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
         machineId: bots.machineId,
         prompt: bots.prompt,
         model: bots.model,
+        thinking: bots.thinking,
         memory: bots.memory,
       })
       .from(bots);
