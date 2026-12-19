@@ -6,6 +6,7 @@
  * webhook 的几个约定：GET 和 POST 都算触发，立即返回 202 和这次的触发标记，不等 Bot 做完；
  * 随机串不存在 404；例行任务被停用时 409（调用方看得到原因，监控系统一般也不会对 4xx 反复重试）；
  * 正文超过 `WEBHOOK_BODY_MAX` 时 413，不截断；HEAD 返回 405，不触发。
+ * 先认随机串，再查正文的大小：随机串不对一律 404，不管正文多大。
  */
 import {
   type ApiError,
@@ -62,10 +63,15 @@ export function createHookRoutes(routines: RoutinesService) {
   return new Hono<ApiEnv>().on(
     ["GET", "POST"],
     "/hook/:token",
+    // 写在 bodyLimit 前面：随机串不对的请求不管多大都是 404。处理函数里 `hook` 再认一次。
+    async (c, next) => {
+      // Hono 把 HEAD 交给 GET 的路由。HEAD 多半是链接预览、探活，不算调用，也不触发，随机串对不对都是 405。
+      if (c.req.method === "HEAD") return c.body(null, 405);
+      await routines.checkHook(c.req.param("token"));
+      await next();
+    },
     bodyLimit({ maxSize: WEBHOOK_BODY_MAX, onError: tooLarge }),
     async (c) => {
-      // Hono 把 HEAD 交给 GET 的路由。HEAD 多半是链接预览、探活，不算调用，也不触发。
-      if (c.req.method === "HEAD") return c.body(null, 405);
       const url = new URL(c.req.url);
       const contentType = c.req.header("content-type");
       const fireId = await routines.hook(c.req.param("token"), {

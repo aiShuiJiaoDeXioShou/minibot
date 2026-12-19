@@ -115,6 +115,13 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     };
   }
 
+  // webhook 链接里的随机串对应的例行任务，没有时抛 404。
+  async function hookTarget(token: string) {
+    const target = await findHookTarget(db, token);
+    if (!target) throw new AppError("not-found", "没有这个 webhook");
+    return target;
+  }
+
   async function assertUniqueName(botId: string, name: string, except?: string) {
     const same = await findSameName(db, botId, name);
     if (same !== undefined && same !== except)
@@ -340,13 +347,20 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     },
 
     /**
+     * 认 webhook 链接里的随机串，不触发。和 `hook` 的第一步一样，单独拿出来是为了能在读请求的正文之前调用。
+     * @throws 没有这个随机串时 `not-found`
+     */
+    async checkHook(token: string): Promise<void> {
+      await hookTarget(token);
+    },
+
+    /**
      * webhook 被调用（PRD R-4）。请求带来的内容附在指令后面交给 Bot（`webhookText`）。返回时 Bot 已经唤醒，还没做完。
      * @returns 这次的触发标记
      * @throws 没有这个随机串时 `not-found`；这条例行任务被停用了时 `conflict`，不触发
      */
     async hook(token: string, request: HookRequest): Promise<string> {
-      const target = await findHookTarget(db, token);
-      if (!target) throw new AppError("not-found", "没有这个 webhook");
+      const target = await hookTarget(token);
       if (!target.enabled) throw new AppError("conflict", "这条例行任务已经停用，这次调用没有触发");
       const fireId = await scheduler.fire(target.id, "webhook", request);
       if (!fireId) throw new AppError("not-found", "没有这个 webhook");

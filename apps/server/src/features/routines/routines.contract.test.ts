@@ -356,4 +356,12 @@ describe("例行任务的契约", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(Object.keys(body), ["fireId"]);
     assert.equal((await list()).find((r) => r.id === alert.id)!.count, 1);
   });
+
+  test("webhook：先认随机串再查正文大小，随机串不对时正文再大也是 404，原文逐字；HEAD 不认随机串，都是 405", async () => {
+    for (const body of ["x", "x".repeat(256 * 1024 + 1)]) {
+      const wrong = await hook("nope", { method: "POST", body });
+      assert.deepEqual([wrong.status, await wrong.json()], [404, { error: "没有这个 webhook" }]);
+    }
+    assert.equal((await hook("nope", { method: "HEAD" })).status, 405);
+  });
 });
