@@ -10,16 +10,16 @@
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop` 要是稳定的函数，否则 `memo` 不起作用。
  */
 import { memo, type ReactNode, useMemo } from "react";
-import { BotAvatar, MemberAvatar } from "@/components/bot-avatar.tsx";
-import { MessageAttachments } from "@/components/chat/attachments.tsx";
-import { renderPart } from "@/components/chat/part-kinds.tsx";
-import { EventLine, RunLine } from "@/components/chat/parts.tsx";
-import { WorkLog } from "@/components/chat/work-log.tsx";
-import { formatTime } from "@/lib/format.ts";
-import { messageAnchor } from "@/lib/paths.ts";
+import { BotAvatar, MemberAvatar } from "#components/bot-avatar.tsx";
+import { MessageAttachments } from "./attachments.tsx";
+import { renderPart } from "./part-kinds.tsx";
+import { EventLine, RunLine } from "./parts.tsx";
+import { WorkLog } from "./work-log.tsx";
+import { formatTime } from "#lib/format.ts";
+import { messageAnchor } from "#lib/paths.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
-import { segmentParts } from "@/lib/work-log.ts";
+import { zh } from "#lib/spacing.ts";
+import { segmentParts } from "#lib/work-log.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {

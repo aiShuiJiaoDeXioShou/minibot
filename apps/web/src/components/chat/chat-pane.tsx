@@ -10,10 +10,10 @@
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { EventLine } from "@/components/chat/parts.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { MESSAGE_PARAM, messageAnchor } from "@/lib/paths.ts";
-import { reportAtBottom } from "@/lib/use-read-tracking.ts";
+import { EventLine } from "./parts.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { MESSAGE_PARAM, messageAnchor } from "#lib/paths.ts";
+import { reportAtBottom } from "#lib/use-read-tracking.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
 export type OlderMessages = {

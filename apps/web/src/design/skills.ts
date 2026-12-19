@@ -6,7 +6,7 @@
 import type { Bot, Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { keys } from "@/lib/keys.ts";
+import { keys } from "#lib/keys.ts";
 
 const hour = 3600_000;
 

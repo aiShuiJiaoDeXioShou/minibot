@@ -7,15 +7,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { Bubble } from "@/components/chat/parts.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { secretAnchor, secretFilledText } from "@/lib/connections.ts";
-import { formatTime } from "@/lib/format.ts";
-import { connectionsQuery, useFillSecret } from "@/lib/queries/connections.ts";
-import { useAction } from "@/lib/use-action.ts";
+import { Bubble } from "./parts.tsx";
+import { Icon } from "#components/icon.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Input } from "#components/ui/input.tsx";
+import { secretAnchor, secretFilledText } from "#lib/connections.ts";
+import { formatTime } from "#lib/format.ts";
+import { connectionsQuery, useFillSecret } from "#lib/queries/connections.ts";
+import { useAction } from "#lib/use-action.ts";
 import type { Part } from "@minibot/protocol/api";
 
 const URL_PATTERN = /(https?:\/\/[^\s，。、）)]+)/;

@@ -5,13 +5,13 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "react-router";
-import { PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { errorText } from "@/lib/api.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { sessionQuery, useLogin } from "@/lib/queries/account.ts";
-import { AppShell } from "@/pages/shell.tsx";
-import { EntryCard, LoginView } from "@/views/onboarding.tsx";
+import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { errorText } from "#lib/api.ts";
+import { usePaths } from "#lib/paths.ts";
+import { sessionQuery, useLogin } from "#lib/queries/account.ts";
+import { AppShell } from "./shell.tsx";
+import { EntryCard, LoginView } from "#views/onboarding.tsx";
 
 /**
  * 登录前的页面等 server 回话时显示的东西：还在等时是空白（通常只有几十毫秒，不值得闪一下），

@@ -8,11 +8,11 @@
 import type { Bot, Skill } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { Icon } from "@/components/icon.tsx";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { errorText } from "@/lib/api.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { skillsQuery } from "@/lib/queries/skills.ts";
+import { Icon } from "#components/icon.tsx";
+import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { errorText } from "#lib/api.ts";
+import { usePaths } from "#lib/paths.ts";
+import { skillsQuery } from "#lib/queries/skills.ts";
 
 /**
  * 「自己的技能」一节的界面。

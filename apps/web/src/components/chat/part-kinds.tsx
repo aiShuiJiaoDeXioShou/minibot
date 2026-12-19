@@ -3,18 +3,18 @@
  * 加一种段落：在 `@minibot/protocol/api` 的 `Part` 里加上，写一个组件，在这里登记一行；漏了登记类型检查会报错。
  */
 import type { ReactNode } from "react";
-import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
-import { DeliverableCard, placeDeliverables } from "@/components/chat/deliverable-card.tsx";
-import { Bubble, EventLine } from "@/components/chat/parts.tsx";
-import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
-import { SkillEventLine } from "@/components/chat/skill-event.tsx";
-import { WorkLog } from "@/components/chat/work-log.tsx";
-import { MarkdownBlock } from "@/components/markdown.tsx";
-import { parseBlocks } from "@/lib/markdown.ts";
-import { connectionEventText, hidesToolLine } from "@/lib/connections.ts";
-import { routineEventText } from "@/lib/routines.ts";
-import { skillEventText } from "@/lib/skills.ts";
-import { zh } from "@/lib/spacing.ts";
+import type { ConversationDirectory } from "./conversation.tsx";
+import { DeliverableCard, placeDeliverables } from "./deliverable-card.tsx";
+import { Bubble, EventLine } from "./parts.tsx";
+import { SecretCard, SecretFilledLine } from "./secret-card.tsx";
+import { SkillEventLine } from "./skill-event.tsx";
+import { WorkLog } from "./work-log.tsx";
+import { MarkdownBlock } from "#components/markdown.tsx";
+import { parseBlocks } from "#lib/markdown.ts";
+import { connectionEventText, hidesToolLine } from "#lib/connections.ts";
+import { routineEventText } from "#lib/routines.ts";
+import { skillEventText } from "#lib/skills.ts";
+import { zh } from "#lib/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
 /**

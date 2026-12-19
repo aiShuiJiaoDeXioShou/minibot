@@ -11,8 +11,8 @@
 import type { BotAvatarLook } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { cn } from "@/lib/utils.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 身体的形状。 */
 export type BotShape = BotAvatarLook["shape"];

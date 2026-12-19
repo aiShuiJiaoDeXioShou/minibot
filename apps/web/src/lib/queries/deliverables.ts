@@ -8,9 +8,9 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { fetchFileText } from "@/lib/files.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { fetchFileText } from "#lib/files.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 看板一次取几份成果（PRD F-5）。 */
 const BOARD_PAGE = 50;

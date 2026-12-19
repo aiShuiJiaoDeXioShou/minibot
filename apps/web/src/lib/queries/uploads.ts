@@ -5,7 +5,7 @@
  */
 import { FILE_MAX_BYTES } from "@minibot/protocol";
 import type { ApiError, FileRef, RawApi } from "@minibot/protocol/api";
-import { ApiFailure } from "@/lib/api.ts";
+import { ApiFailure } from "#lib/api.ts";
 
 /**
  * 上传一个文件的函数：`onProgress` 收到 0～100 的进度；`signal` 中止时放弃上传，Promise 以 `AbortError` 拒绝。

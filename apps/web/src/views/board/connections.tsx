@@ -5,12 +5,12 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { EmptyState, PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card } from "@/components/ui/card.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Icon } from "#components/icon.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card } from "#components/ui/card.tsx";
 import {
   CONNECTION_STATUS_TEXT,
   CONNECTION_STATUS_VARIANT,
@@ -20,9 +20,9 @@ import {
   namesLine,
   transportLine,
   transportText,
-} from "@/lib/connections.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#lib/connections.ts";
+import { usePaths } from "#lib/paths.ts";
+import { cn } from "#lib/utils.ts";
 import type { Bot, Chat, Connection } from "@minibot/protocol/api";
 
 /** 一条连接的状态标签。 */

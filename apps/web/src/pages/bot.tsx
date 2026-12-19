@@ -6,32 +6,32 @@
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { BotFrame } from "@/components/bot-header.tsx";
-import { deliverableWhere } from "@/components/deliverable-list.tsx";
-import { LoadError, Loading, NotFound } from "@/components/layout.tsx";
-import { errorText } from "@/lib/api.ts";
-import { botPatch } from "@/lib/bot-form.ts";
-import { isRunning } from "@/lib/messages.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { routineTarget, routineTargetText } from "@/lib/routines.ts";
-import { membersQuery } from "@/lib/queries/account.ts";
-import { botsQuery, useDeleteBot, useUpdateBot } from "@/lib/queries/bots.ts";
-import { chatsQuery } from "@/lib/queries/chats.ts";
-import { botDeliverablesQuery, useDeleteDeliverable } from "@/lib/queries/deliverables.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
+import { BotFrame } from "#components/bot-header.tsx";
+import { deliverableWhere } from "#components/deliverable-list.tsx";
+import { LoadError, Loading, NotFound } from "#components/layout.tsx";
+import { errorText } from "#lib/api.ts";
+import { botPatch } from "#lib/bot-form.ts";
+import { isRunning } from "#lib/messages.ts";
+import { usePaths } from "#lib/paths.ts";
+import { routineTarget, routineTargetText } from "#lib/routines.ts";
+import { membersQuery } from "#lib/queries/account.ts";
+import { botsQuery, useDeleteBot, useUpdateBot } from "#lib/queries/bots.ts";
+import { chatsQuery } from "#lib/queries/chats.ts";
+import { botDeliverablesQuery, useDeleteDeliverable } from "#lib/queries/deliverables.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
 import {
   routinesQuery,
   useDeleteRoutine,
   useToggleRoutine,
   useTriggerRoutine,
-} from "@/lib/queries/routines.ts";
-import { providersQuery, settingsQuery } from "@/lib/queries/settings.ts";
-import { useConversation } from "@/lib/use-conversation.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { BotChatView } from "@/views/bot-chat.tsx";
-import { BotDeliverablesView } from "@/views/bot-deliverables.tsx";
-import { BotRoutinesView } from "@/views/bot-routines.tsx";
-import { BotSettingsView } from "@/views/bot-settings.tsx";
+} from "#lib/queries/routines.ts";
+import { providersQuery, settingsQuery } from "#lib/queries/settings.ts";
+import { useConversation } from "#lib/use-conversation.ts";
+import { useNow } from "#lib/use-now.ts";
+import { BotChatView } from "#views/bot-chat.tsx";
+import { BotDeliverablesView } from "#views/bot-deliverables.tsx";
+import { BotRoutinesView } from "#views/bot-routines.tsx";
+import { BotSettingsView } from "#views/bot-settings.tsx";
 
 function ChatTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
   const now = useNow(false);

@@ -4,9 +4,9 @@
  */
 import type { Part } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import { EventLine } from "@/components/chat/parts.tsx";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { skillEventText } from "@/lib/skills.ts";
+import { EventLine } from "./parts.tsx";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { skillEventText } from "#lib/skills.ts";
 
 /**
  * 技能改动的事件行。只用在 `skillEventText` 有文字的工具调用上。

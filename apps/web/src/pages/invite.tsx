@@ -4,14 +4,14 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import { PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { ApiFailure, errorText } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { inviteQuery, useAcceptInvite } from "@/lib/queries/account.ts";
-import { EntryWait } from "@/pages/gate.tsx";
-import { EntryCard, LoginView } from "@/views/onboarding.tsx";
+import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { ApiFailure, errorText } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
+import { usePaths } from "#lib/paths.ts";
+import { inviteQuery, useAcceptInvite } from "#lib/queries/account.ts";
+import { EntryWait } from "./gate.tsx";
+import { EntryCard, LoginView } from "#views/onboarding.tsx";
 
 /** 邀请注册页。 */
 export function InvitePage() {

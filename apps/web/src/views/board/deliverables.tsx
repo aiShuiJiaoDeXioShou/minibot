@@ -3,9 +3,9 @@
  * 一次显示 50 条，底部「再显示 50 条」接着取。只接收数据和回调。
  */
 import type { Bot, Deliverable } from "@minibot/protocol/api";
-import { DeliverableList, type DeliverableWhere } from "@/components/deliverable-list.tsx";
-import { EmptyState, PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { DeliverableList, type DeliverableWhere } from "#components/deliverable-list.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { Button } from "#components/ui/button.tsx";
 
 /** 往下接着取的状态。`error` 是上一次没取到的原因。 */
 export type MoreDeliverables = {

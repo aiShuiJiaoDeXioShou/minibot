@@ -3,8 +3,8 @@
  * 解析在 `lib/markdown.ts`。`@名称` 只有是已知的 Bot 或成员时才高亮。
  */
 import { Fragment } from "react";
-import { type Block, type ListItem, parseBlocks, parseInline } from "@/lib/markdown.ts";
-import { cn } from "@/lib/utils.ts";
+import { type Block, type ListItem, parseBlocks, parseInline } from "#lib/markdown.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 一行文字里的加粗、行内代码和 @提及。`onPrimary` 表示放在墨色气泡里，提及换成浅一点的蓝。 */
 export function InlineText({

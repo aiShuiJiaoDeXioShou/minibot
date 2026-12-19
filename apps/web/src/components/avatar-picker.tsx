@@ -5,9 +5,9 @@
  */
 import type { BotAvatarLook } from "@minibot/protocol/api";
 import { useState } from "react";
-import { BOT_COLORS, BOT_SHAPES, BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
+import { BOT_COLORS, BOT_SHAPES, BotAvatar } from "./bot-avatar.tsx";
+import { Icon } from "./icon.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
 
 /**
  * 头像预览加「编辑头像」按钮。

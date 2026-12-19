@@ -5,12 +5,12 @@
  */
 import type { Bot, TeamMemory } from "@minibot/protocol/api";
 import { useState } from "react";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Markdown } from "@/components/markdown.tsx";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { formatBytes, formatTime } from "@/lib/format.ts";
-import { zh } from "@/lib/spacing.ts";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Icon } from "#components/icon.tsx";
+import { Markdown } from "#components/markdown.tsx";
+import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { formatBytes, formatTime } from "#lib/format.ts";
+import { zh } from "#lib/spacing.ts";
 
 const utf8 = new TextEncoder();
 

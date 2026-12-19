@@ -6,19 +6,19 @@ import type { Member } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Outlet, useNavigate } from "react-router";
-import { NewChatDialog } from "@/components/create-dialogs.tsx";
-import { Shell } from "@/components/layout.tsx";
-import { Sidebar } from "@/components/sidebar.tsx";
-import { errorText } from "@/lib/api.ts";
-import { useLiveConnection, useLiveStatus } from "@/lib/live.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { useLogout } from "@/lib/queries/account.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { chatsQuery, useCreateChat } from "@/lib/queries/chats.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
-import { useNotifications } from "@/lib/use-notifications.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { NewBot } from "@/pages/new-bot.tsx";
+import { NewChatDialog } from "#components/create-dialogs.tsx";
+import { Shell } from "#components/layout.tsx";
+import { Sidebar } from "#components/sidebar.tsx";
+import { errorText } from "#lib/api.ts";
+import { useLiveConnection, useLiveStatus } from "#lib/live.ts";
+import { usePaths } from "#lib/paths.ts";
+import { useLogout } from "#lib/queries/account.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { chatsQuery, useCreateChat } from "#lib/queries/chats.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
+import { useNotifications } from "#lib/use-notifications.ts";
+import { useNow } from "#lib/use-now.ts";
+import { NewBot } from "./new-bot.tsx";
 
 /**
  * 外框。里面的页面由路由表决定，渲染在 `<Outlet />` 的位置。

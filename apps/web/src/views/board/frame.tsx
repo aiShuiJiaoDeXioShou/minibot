@@ -4,8 +4,8 @@
  */
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
-import { Page } from "@/components/layout.tsx";
-import { type BoardTab, usePaths } from "@/lib/paths.ts";
+import { Page } from "#components/layout.tsx";
+import { type BoardTab, usePaths } from "#lib/paths.ts";
 
 const TABS: { tab: BoardTab; label: string }[] = [
   { tab: "overview", label: "概况" },

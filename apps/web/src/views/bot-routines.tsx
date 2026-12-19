@@ -3,11 +3,11 @@
  * 成员只能启用、停用、立即触发、删除，不能新建和修改；要改，到「对话」里让 Bot 用 routine 工具改。
  */
 import { useState } from "react";
-import { CopyField } from "@/components/copy-field.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { EmptyState } from "@/components/layout.tsx";
-import { InlineText } from "@/components/markdown.tsx";
-import { RunBadge } from "@/components/status.tsx";
+import { CopyField } from "#components/copy-field.tsx";
+import { Icon } from "#components/icon.tsx";
+import { EmptyState } from "#components/layout.tsx";
+import { InlineText } from "#components/markdown.tsx";
+import { RunBadge } from "#components/status.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,15 +16,15 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { Switch } from "@/components/ui/switch.tsx";
-import { formatTime } from "@/lib/format.ts";
+} from "#components/ui/alert-dialog.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { Switch } from "#components/ui/switch.tsx";
+import { formatTime } from "#lib/format.ts";
 import type { Bot, Routine } from "@minibot/protocol/api";
-import { useAction } from "@/lib/use-action.ts";
-import { cn } from "@/lib/utils.ts";
+import { useAction } from "#lib/use-action.ts";
+import { cn } from "#lib/utils.ts";
 
 function scheduleText(routine: Routine, now: number) {
   const s = routine.schedule;

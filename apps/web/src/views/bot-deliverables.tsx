@@ -3,8 +3,8 @@
  * 数据在 `pages/bot.tsx` 里取好再传进来。
  */
 import type { Bot, Deliverable } from "@minibot/protocol/api";
-import { DeliverableList, type DeliverableWhere } from "@/components/deliverable-list.tsx";
-import { EmptyState } from "@/components/layout.tsx";
+import { DeliverableList, type DeliverableWhere } from "#components/deliverable-list.tsx";
+import { EmptyState } from "#components/layout.tsx";
 
 /**
  * 「成果」标签的内容。

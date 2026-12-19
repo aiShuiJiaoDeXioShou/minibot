@@ -4,10 +4,10 @@
  * 弹窗关上后表单清空：内容放在只在打开时才挂载的子组件里。
  */
 import { type SubmitEvent, useState } from "react";
-import { AvatarPicker } from "@/components/avatar-picker.tsx";
-import { botLook } from "@/components/bot-avatar.tsx";
-import { ModelSelect } from "@/components/model-select.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { AvatarPicker } from "./avatar-picker.tsx";
+import { botLook } from "./bot-avatar.tsx";
+import { ModelSelect } from "./model-select.tsx";
+import { Button } from "#components/ui/button.tsx";
 import {
   Dialog,
   DialogContent,
@@ -15,12 +15,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog.tsx";
-import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
-import { MachineSelect } from "@/components/machine-select.tsx";
-import { initialMachine, NO_MACHINE } from "@/lib/bot-machine.ts";
-import { nameProblem } from "@/lib/bot-form.ts";
-import { useAction } from "@/lib/use-action.ts";
+} from "#components/ui/dialog.tsx";
+import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
+import { MachineSelect } from "./machine-select.tsx";
+import { initialMachine, NO_MACHINE } from "#lib/bot-machine.ts";
+import { nameProblem } from "#lib/bot-form.ts";
+import { useAction } from "#lib/use-action.ts";
 import type { BotAvatarLook, Machine, Provider } from "@minibot/protocol/api";
 
 /**

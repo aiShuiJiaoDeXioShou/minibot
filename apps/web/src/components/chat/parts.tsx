@@ -3,15 +3,15 @@
  * 工具调用在同目录的 `work-log.tsx`；怎么把一串消息排成这些零件，见 `conversation.tsx`。
  */
 import type { ReactNode } from "react";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon, type IconName } from "@/components/icon.tsx";
-import { RUN_STATUS_TEXT } from "@/components/status.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { formatDuration } from "@/lib/format.ts";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Icon, type IconName } from "#components/icon.tsx";
+import { RUN_STATUS_TEXT } from "#components/status.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { formatDuration } from "#lib/format.ts";
 import type { Run } from "@minibot/protocol/api";
-import { useAction } from "@/lib/use-action.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { cn } from "@/lib/utils.ts";
+import { useAction } from "#lib/use-action.ts";
+import { useNow } from "#lib/use-now.ts";
+import { cn } from "#lib/utils.ts";
 
 /**
  * 气泡。`self` 是当前成员自己说的话：墨色、靠右；否则是灰色、靠左。

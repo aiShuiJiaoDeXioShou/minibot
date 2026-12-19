@@ -2,7 +2,7 @@
  * 卡片，拷自 shadcn/ui（new-york-v4），按 DESIGN.md「卡片」一条改过：白底、1px 描边、16px 圆角、没有阴影。
  */
 import type * as React from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 卡片外框，内边距 16px。 */
 function Card({ className, ...props }: React.ComponentProps<"div">) {

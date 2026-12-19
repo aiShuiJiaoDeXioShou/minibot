@@ -2,11 +2,11 @@
  * 设计稿里连接（D5）的假数据和组件一览：看板「连接」用的连接列表，以及对话里凭证卡片的几种样子、填完之后的那一行、
  * `mcp` 的事件行和连接工具的调用。正式页面不引用这里。
  */
-import { EventLine } from "@/components/chat/parts.tsx";
-import { WorkLog } from "@/components/chat/work-log.tsx";
-import { SecretCard, SecretFilledLine } from "@/components/chat/secret-card.tsx";
-import { Card } from "@/components/ui/card.tsx";
-import { connectionEventText } from "@/lib/connections.ts";
+import { EventLine } from "#components/chat/parts.tsx";
+import { WorkLog } from "#components/chat/work-log.tsx";
+import { SecretCard, SecretFilledLine } from "#components/chat/secret-card.tsx";
+import { Card } from "#components/ui/card.tsx";
+import { connectionEventText } from "#lib/connections.ts";
 import type { Connection, Part } from "@minibot/protocol/api";
 
 const HOUR = 3600_000;

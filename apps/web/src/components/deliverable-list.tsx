@@ -7,9 +7,9 @@
 import type { Bot, Chat, Deliverable } from "@minibot/protocol/api";
 import { useState } from "react";
 import { Link } from "react-router";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { DownloadButton, FileName, FileThumb, useFileOpener } from "@/components/file-card.tsx";
-import { Icon } from "@/components/icon.tsx";
+import { BotAvatar } from "./bot-avatar.tsx";
+import { DownloadButton, FileName, FileThumb, useFileOpener } from "./file-card.tsx";
+import { Icon } from "./icon.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,13 +18,13 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card } from "@/components/ui/card.tsx";
-import { DAY_GROUP_TITLES, fileUrl, formatFileSize, groupByDay } from "@/lib/files.ts";
-import { formatTime } from "@/lib/format.ts";
-import type { usePaths } from "@/lib/paths.ts";
-import { useAction } from "@/lib/use-action.ts";
+} from "#components/ui/alert-dialog.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card } from "#components/ui/card.tsx";
+import { DAY_GROUP_TITLES, fileUrl, formatFileSize, groupByDay } from "#lib/files.ts";
+import { formatTime } from "#lib/format.ts";
+import type { usePaths } from "#lib/paths.ts";
+import { useAction } from "#lib/use-action.ts";
 
 /** 一份成果在哪个对话：显示的文字，和跳到那条消息的地址（所在的群聊已删除时没有）。 */
 export type DeliverableWhere = { text: string; to?: string };

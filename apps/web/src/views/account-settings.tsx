@@ -4,7 +4,7 @@
  * 确认弹窗等结果出来再关。
  */
 import { type SubmitEvent, useState } from "react";
-import { CopyField } from "@/components/copy-field.tsx";
+import { CopyField } from "#components/copy-field.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,9 +13,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
+} from "#components/ui/alert-dialog.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
 import {
   Dialog,
   DialogContent,
@@ -23,13 +23,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog.tsx";
-import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
-import { formatTime } from "@/lib/format.ts";
-import { newPasswordProblems } from "@/lib/password.ts";
-import { useAction } from "@/lib/use-action.ts";
+} from "#components/ui/dialog.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
+import { formatTime } from "#lib/format.ts";
+import { newPasswordProblems } from "#lib/password.ts";
+import { useAction } from "#lib/use-action.ts";
 import type { Member } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
+import { zh } from "#lib/spacing.ts";
 
 /** 已经生成的一条重置链接：给谁的、完整的链接、失效的时间。 */
 export type ResetLink = { memberId: string; link: string; expiresAt: number };

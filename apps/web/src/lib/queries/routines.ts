@@ -5,8 +5,8 @@
  */
 import type { Routine } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 一个 Bot 名下的例行任务，按创建的先后排。 */
 export const routinesQuery = (botId: string) =>

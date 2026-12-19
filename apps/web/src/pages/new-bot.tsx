@@ -4,11 +4,11 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { NewBotDialog } from "@/components/create-dialogs.tsx";
-import { usePaths } from "@/lib/paths.ts";
-import { botsQuery, useCreateBot } from "@/lib/queries/bots.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
-import { providersQuery, settingsQuery } from "@/lib/queries/settings.ts";
+import { NewBotDialog } from "#components/create-dialogs.tsx";
+import { usePaths } from "#lib/paths.ts";
+import { botsQuery, useCreateBot } from "#lib/queries/bots.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
+import { providersQuery, settingsQuery } from "#lib/queries/settings.ts";
 
 /**
  * @param props.machineId 预先选中的机器

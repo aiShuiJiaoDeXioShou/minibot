@@ -1,15 +1,15 @@
 /** 机器页：机器列表、每台机器的台账和上面的 Bot、改名、移除、在这台机器上新建 Bot、加机器的命令（PRD P-3）。 */
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { LoadError, Loading } from "@/components/layout.tsx";
-import { errorText } from "@/lib/api.ts";
-import { addMachineCommands } from "@/lib/commands.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { machinesQuery, useRemoveMachine, useRenameMachine } from "@/lib/queries/machines.ts";
-import { settingsQuery } from "@/lib/queries/settings.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { NewBot } from "@/pages/new-bot.tsx";
-import { MachinesView } from "@/views/machines.tsx";
+import { LoadError, Loading } from "#components/layout.tsx";
+import { errorText } from "#lib/api.ts";
+import { addMachineCommands } from "#lib/commands.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { machinesQuery, useRemoveMachine, useRenameMachine } from "#lib/queries/machines.ts";
+import { settingsQuery } from "#lib/queries/settings.ts";
+import { useNow } from "#lib/use-now.ts";
+import { NewBot } from "./new-bot.tsx";
+import { MachinesView } from "#views/machines.tsx";
 
 /** 机器页。加机器的命令用设置里的 server 地址和加入密钥拼。 */
 export function MachinesPage() {

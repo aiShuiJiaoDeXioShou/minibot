@@ -4,7 +4,7 @@
  */
 import { Dialog as SheetPrimitive } from "radix-ui";
 import type * as React from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 抽屉的根，`open` 和 `onOpenChange` 控制开关。 */
 function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {

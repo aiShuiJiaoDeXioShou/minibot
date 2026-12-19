@@ -1,7 +1,7 @@
 /** 团队记忆的取法（D6：网页上只读，由 Bot 用 `team_memory` 工具改）。 */
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 团队记忆的全文、大小和最后的修改者。 */
 export const memoryQuery = queryOptions({

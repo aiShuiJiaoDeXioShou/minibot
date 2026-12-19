@@ -3,16 +3,16 @@
  * 网页不在前台时，任务结束、有凭证要填时弹一条系统通知。默认关闭。
  * 开关的状态来自浏览器（`lib/notification-prefs.ts`），不经 server；界面本身是 `NotificationSettingsView`，设计稿直接给它各种状态。
  */
-import { Icon } from "@/components/icon.tsx";
-import { Card, CardTitle } from "@/components/ui/card.tsx";
-import { Switch } from "@/components/ui/switch.tsx";
+import { Icon } from "#components/icon.tsx";
+import { Card, CardTitle } from "#components/ui/card.tsx";
+import { Switch } from "#components/ui/switch.tsx";
 import {
   disableNotifications,
   enableNotifications,
   type NotifyPrefs,
   useNotifyPrefs,
-} from "@/lib/notification-prefs.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#lib/notification-prefs.ts";
+import { cn } from "#lib/utils.ts";
 
 const HINTS = {
   normal: "网页不在前台时，任务结束、有凭证要填时弹一条系统通知。",

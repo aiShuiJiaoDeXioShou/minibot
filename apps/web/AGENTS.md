@@ -18,7 +18,7 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
   - `keys.ts`：全部查询键。`queries/`：一类资源一个文件，查询用 `queryOptions`，修改是 `useXxx()`，成功后改缓存或作废相关的键。
   - `/ws` 分三层：`socket.ts` 是会重连的连接；`events.ts` 是「事件怎么改缓存」的纯函数；`live.ts` 把两者接到 QueryClient。新事件的处理加在 `events.ts` 并写测试。
   - 对话：消息缓存的结构和纯函数在 `messages.ts`，对话页和群聊页共用 `use-conversation.ts`。流式增量按帧合并、重取期间的事件重新用一遍，这两处特别处理写在 `live.ts` 开头的注释里，改之前先读。
-  - 要被 `node --test` 跑到的模块只能用 `./` 引用同目录的文件，不能用 `@/`，也不能依赖 React。
+  - 要被 `node --test` 跑到的模块不能依赖 React。导入的写法和别处一样：同目录用 `./`，跨目录用 `#` 别名，`node --test` 也认。
 - `src/index.css`：设计 token，取值来自 DESIGN.md。
 
 ## 反复出现的错误
@@ -36,4 +36,4 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
 - **把名称拼进中文句子时手写空格。** 用 `lib/spacing.ts` 的 `zh` 模板标签，它只在名称挨着中文的那一端是英文或数字时补空格。
 - **界面文字用词不统一。** 按 DESIGN.md 的用词表：Bot、机器、对话、任务、例行任务。状态只用它列出的那几个词。不用 toast，不用 emoji，图标按钮必须有 `aria-label`。
 - **在页面里直接写 `<svg>`，或者装一个图标库。** 图标是自己画的，统一用 `<Icon name="…" />`。没有合适的图标时，按 [minibot-icons](../../.agents/skills/minibot-icons/SKILL.md) 画一个加进 `icon-glyphs.ts`。lint 会拦住别处的 `<svg>`。
-- **跨目录用相对路径引用。** `src` 里跨目录用 `@/`，带扩展名：`import { api } from "@/lib/api.ts"`。
+- **跨目录用相对路径引用。** `src` 里同一目录用 `./`，跨目录用 `#` 别名（定义在 `package.json` 的 `imports` 里），都带扩展名：`import { api } from "#lib/api.ts"`。lint 会拦住 `../`。

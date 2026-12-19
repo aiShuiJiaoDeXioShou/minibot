@@ -15,11 +15,11 @@ import type { Chat, Member, Message, ServerEvent } from "@minibot/protocol/api";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
-import { subscribeLive } from "@/lib/live.ts";
-import { flattenMessages, type MessagePages } from "@/lib/messages.ts";
-import { notificationsOn, setNotifyMember } from "@/lib/notification-prefs.ts";
+import { api } from "./api.ts";
+import { keys } from "./keys.ts";
+import { subscribeLive } from "./live.ts";
+import { flattenMessages, type MessagePages } from "./messages.ts";
+import { notificationsOn, setNotifyMember } from "./notification-prefs.ts";
 import {
   type Burst,
   NO_BURST,
@@ -29,9 +29,9 @@ import {
   runNotice,
   secretNotice,
   unreadTitle,
-} from "@/lib/notify.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { chatsQuery } from "@/lib/queries/chats.ts";
+} from "./notify.ts";
+import { usePaths } from "./paths.ts";
+import { chatsQuery } from "#lib/queries/chats.ts";
 
 const BASE_TITLE = "minibot";
 const FOREGROUND_KEY = "minibot.foreground";

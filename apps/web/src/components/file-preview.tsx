@@ -7,14 +7,14 @@
  */
 import type { FileRef } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import { Icon } from "@/components/icon.tsx";
-import { Loading } from "@/components/layout.tsx";
-import { Markdown } from "@/components/markdown.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog.tsx";
-import { errorText } from "@/lib/api.ts";
-import { fileUrl, formatFileSize } from "@/lib/files.ts";
-import { fileTextQuery } from "@/lib/queries/deliverables.ts";
+import { Icon } from "./icon.tsx";
+import { Loading } from "./layout.tsx";
+import { Markdown } from "./markdown.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#components/ui/dialog.tsx";
+import { errorText } from "#lib/api.ts";
+import { fileUrl, formatFileSize } from "#lib/files.ts";
+import { fileTextQuery } from "#lib/queries/deliverables.ts";
 
 function TextContent({ file }: { file: FileRef }) {
   const text = useQuery(fileTextQuery(file.id));

@@ -19,11 +19,11 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AttachmentChip, DropOverlay } from "@/components/chat/attachments.tsx";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { errorText } from "@/lib/api.ts";
+import { AttachmentChip, DropOverlay } from "./attachments.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Icon } from "#components/icon.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { errorText } from "#lib/api.ts";
 import {
   admit,
   attachmentIds,
@@ -31,11 +31,11 @@ import {
   type PendingAttachment,
   pasteName,
   reduceAttachments,
-} from "@/lib/attachments.ts";
-import { getDraft, setDraft } from "@/lib/drafts.ts";
-import { activeMention, applyMention } from "@/lib/mention.ts";
-import { type Uploader, uploadFile } from "@/lib/queries/uploads.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#lib/attachments.ts";
+import { getDraft, setDraft } from "#lib/drafts.ts";
+import { activeMention, applyMention } from "#lib/mention.ts";
+import { type Uploader, uploadFile } from "#lib/queries/uploads.ts";
+import { cn } from "#lib/utils.ts";
 
 let nextKey = 0;
 

@@ -11,28 +11,28 @@ import type { Bot, Skill, SkillDetail, SkillFile } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Icon } from "#components/icon.tsx";
 import {
   EmptyState,
   LoadError,
   Loading,
   NotFound,
   PLACEHOLDER_BOT_ID,
-} from "@/components/layout.tsx";
-import { Markdown } from "@/components/markdown.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardTitle } from "@/components/ui/card.tsx";
-import { ApiFailure, errorText } from "@/lib/api.ts";
-import { formatTime } from "@/lib/format.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { zh } from "@/lib/spacing.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { skillFileQuery, skillQuery, skillsQuery } from "@/lib/queries/skills.ts";
-import { filesText, frontmatterFields, groupSkills, ownerText, sizeText } from "@/lib/skills.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#components/layout.tsx";
+import { Markdown } from "#components/markdown.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardTitle } from "#components/ui/card.tsx";
+import { ApiFailure, errorText } from "#lib/api.ts";
+import { formatTime } from "#lib/format.ts";
+import { usePaths } from "#lib/paths.ts";
+import { zh } from "#lib/spacing.ts";
+import { useNow } from "#lib/use-now.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { skillFileQuery, skillQuery, skillsQuery } from "#lib/queries/skills.ts";
+import { filesText, frontmatterFields, groupSkills, ownerText, sizeText } from "#lib/skills.ts";
+import { cn } from "#lib/utils.ts";
 
 const botName = (bots: readonly Bot[] | undefined, id: string | undefined) =>
   id ? bots?.find((b) => b.id === id)?.name : undefined;

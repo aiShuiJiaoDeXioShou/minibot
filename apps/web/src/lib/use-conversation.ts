@@ -4,16 +4,16 @@
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import type { OlderMessages } from "@/components/chat/chat-pane.tsx";
-import type { MentionCandidate } from "@/components/chat/composer.tsx";
-import type { ConversationDirectory } from "@/components/chat/conversation.tsx";
-import { errorText } from "@/lib/api.ts";
-import { flattenMessages } from "@/lib/messages.ts";
-import { membersQuery, sessionQuery } from "@/lib/queries/account.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { messagesQuery, useSendMessage, useStopRun } from "@/lib/queries/chats.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
-import { useMarkReadWhenSeen } from "@/lib/use-read-tracking.ts";
+import type { OlderMessages } from "#components/chat/chat-pane.tsx";
+import type { MentionCandidate } from "#components/chat/composer.tsx";
+import type { ConversationDirectory } from "#components/chat/conversation.tsx";
+import { errorText } from "./api.ts";
+import { flattenMessages } from "./messages.ts";
+import { membersQuery, sessionQuery } from "#lib/queries/account.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { messagesQuery, useSendMessage, useStopRun } from "#lib/queries/chats.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
+import { useMarkReadWhenSeen } from "./use-read-tracking.ts";
 
 /**
  * 一个对话要显示的全部东西。

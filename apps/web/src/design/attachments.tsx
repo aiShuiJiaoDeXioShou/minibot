@@ -3,12 +3,12 @@
  * 上传是假的：进度每 120 毫秒走一截，文件名里有 fail 的传到一半失败；不连 server。
  */
 import type { FileRef } from "@minibot/protocol/api";
-import { MessageAttachments } from "@/components/chat/attachments.tsx";
-import { Composer } from "@/components/chat/composer.tsx";
-import { Bubble } from "@/components/chat/parts.tsx";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
-import type { PendingAttachment } from "@/lib/attachments.ts";
-import type { Uploader } from "@/lib/queries/uploads.ts";
+import { MessageAttachments } from "#components/chat/attachments.tsx";
+import { Composer } from "#components/chat/composer.tsx";
+import { Bubble } from "#components/chat/parts.tsx";
+import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
+import type { PendingAttachment } from "#lib/attachments.ts";
+import type { Uploader } from "#lib/queries/uploads.ts";
 
 let fakeId = 0;
 

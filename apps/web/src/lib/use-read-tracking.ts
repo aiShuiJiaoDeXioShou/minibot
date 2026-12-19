@@ -8,10 +8,10 @@
 import type { Message } from "@minibot/protocol/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { keys } from "@/lib/keys.ts";
-import { chatsQuery } from "@/lib/queries/chats.ts";
-import { useMarkRead } from "@/lib/queries/reads.ts";
-import { clearUnread, readMark, shouldMarkRead } from "@/lib/reads.ts";
+import { keys } from "./keys.ts";
+import { chatsQuery } from "#lib/queries/chats.ts";
+import { useMarkRead } from "#lib/queries/reads.ts";
+import { clearUnread, readMark, shouldMarkRead } from "./reads.ts";
 
 let atBottom = true;
 const bottomListeners = new Set<() => void>();

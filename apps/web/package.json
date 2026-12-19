@@ -3,6 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#pages/*": "./src/pages/*",
+    "#views/*": "./src/views/*",
+    "#components/*": "./src/components/*",
+    "#lib/*": "./src/lib/*",
+    "#design/*": "./src/design/*"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

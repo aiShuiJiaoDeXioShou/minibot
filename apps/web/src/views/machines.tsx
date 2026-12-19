@@ -4,12 +4,12 @@
  */
 import { type SubmitEvent, useState } from "react";
 import { Link } from "react-router";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { CopyField } from "@/components/copy-field.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Page } from "@/components/layout.tsx";
-import { Markdown } from "@/components/markdown.tsx";
-import { OnlineBadge, RunBadge } from "@/components/status.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { CopyField } from "#components/copy-field.tsx";
+import { Icon } from "#components/icon.tsx";
+import { Page } from "#components/layout.tsx";
+import { Markdown } from "#components/markdown.tsx";
+import { OnlineBadge, RunBadge } from "#components/status.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,9 +18,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+} from "#components/ui/alert-dialog.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import {
   Dialog,
   DialogContent,
@@ -28,15 +28,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog.tsx";
-import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
-import type { AddCommands } from "@/lib/commands.ts";
-import { formatTime } from "@/lib/format.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { useAction } from "@/lib/use-action.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#components/ui/dialog.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
+import type { AddCommands } from "#lib/commands.ts";
+import { formatTime } from "#lib/format.ts";
+import { usePaths } from "#lib/paths.ts";
+import { useAction } from "#lib/use-action.ts";
+import { cn } from "#lib/utils.ts";
 import type { Bot, Machine } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
+import { zh } from "#lib/spacing.ts";
 
 /** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
 function AddMachineDialog({

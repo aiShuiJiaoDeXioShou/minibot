@@ -3,9 +3,9 @@
  * 复制结果在按钮上原地显示两秒，不用 toast。
  */
 import { useState } from "react";
-import { Icon } from "@/components/icon.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/utils.ts";
+import { Icon } from "./icon.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { cn } from "#lib/utils.ts";
 
 // server 只提供 HTTP（PRD 第 5 节），不在 localhost 打开时浏览器不给 navigator.clipboard，退回 execCommand。
 async function writeClipboard(text: string) {

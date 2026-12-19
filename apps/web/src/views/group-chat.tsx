@@ -2,17 +2,17 @@
  * 群聊（PRD C-1、C-2）：一条按时间排列的消息流，没有线程。只接收数据和回调，不取数据：正式页面和设计稿共用它。
  * 在这里发消息要 @ 一个或几个 Bot 才会有 Bot 来做；Bot 正在这个群聊里执行时再 @ 它，等于插话（PRD C-4）。
  */
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { ChatPane, type OlderMessages } from "@/components/chat/chat-pane.tsx";
-import { Composer, type MentionCandidate } from "@/components/chat/composer.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import {
   Conversation,
   type ConversationDirectory,
   lastOwnId,
-} from "@/components/chat/conversation.tsx";
+} from "#components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
-import { useAction } from "@/lib/use-action.ts";
-import { type ChatMenu, ChatTitleMenu } from "@/views/chat-menu.tsx";
+import { useAction } from "#lib/use-action.ts";
+import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
 
 type GroupChat = Extract<Chat, { kind: "group" }>;
 

@@ -4,15 +4,15 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { Icon } from "@/components/icon.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { errorText } from "@/lib/api.ts";
-import { transportText } from "@/lib/connections.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { connectionsQuery } from "@/lib/queries/connections.ts";
+import { Icon } from "#components/icon.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { errorText } from "#lib/api.ts";
+import { transportText } from "#lib/connections.ts";
+import { usePaths } from "#lib/paths.ts";
+import { connectionsQuery } from "#lib/queries/connections.ts";
 import type { Bot } from "@minibot/protocol/api";
-import { connectionAnchor, ConnectionStatusBadge } from "@/views/board/connections.tsx";
+import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connections.tsx";
 
 /**
  * 「自己的连接」一节。

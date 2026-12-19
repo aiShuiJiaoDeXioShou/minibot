@@ -3,10 +3,10 @@
  * 状态怎么变在 `lib/attachments.ts`，输入框本身在 `composer.tsx`。
  */
 import type { FileRef } from "@minibot/protocol/api";
-import { FileCard } from "@/components/file-card.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { fileSize, middleEllipsis, type PendingAttachment } from "@/lib/attachments.ts";
-import { cn } from "@/lib/utils.ts";
+import { FileCard } from "#components/file-card.tsx";
+import { Icon } from "#components/icon.tsx";
+import { fileSize, middleEllipsis, type PendingAttachment } from "#lib/attachments.ts";
+import { cn } from "#lib/utils.ts";
 
 /**
  * 一条成员消息的附件，竖着排在文字气泡上面，和气泡同一侧（DESIGN.md「文件卡片」的「在成员的消息里」）。

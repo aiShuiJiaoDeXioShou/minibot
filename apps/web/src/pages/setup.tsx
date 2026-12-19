@@ -6,16 +6,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
-import { PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { ModelLoginDialog } from "@/components/model-login.tsx";
-import { errorText } from "@/lib/api.ts";
-import { useLiveConnection } from "@/lib/live.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { sessionQuery, useSetup } from "@/lib/queries/account.ts";
-import { providersQuery, settingsQuery, useUpdateSettings } from "@/lib/queries/settings.ts";
-import { useModelLogin } from "@/lib/use-model-login.ts";
-import { EntryWait } from "@/pages/gate.tsx";
-import { SetupView } from "@/views/onboarding.tsx";
+import { PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { ModelLoginDialog } from "#components/model-login.tsx";
+import { errorText } from "#lib/api.ts";
+import { useLiveConnection } from "#lib/live.ts";
+import { usePaths } from "#lib/paths.ts";
+import { sessionQuery, useSetup } from "#lib/queries/account.ts";
+import { providersQuery, settingsQuery, useUpdateSettings } from "#lib/queries/settings.ts";
+import { useModelLogin } from "#lib/use-model-login.ts";
+import { EntryWait } from "./gate.tsx";
+import { SetupView } from "#views/onboarding.tsx";
 
 const noop = () => {};
 

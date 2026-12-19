@@ -3,11 +3,11 @@
  * 上面写明是给哪个成员重置，下面填两遍新密码。只接收数据和回调，校验在这里做，提交交给外层；正式页面和设计稿共用。
  */
 import { type SubmitEvent, useState } from "react";
-import { Button } from "@/components/ui/button.tsx";
-import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
-import { newPasswordProblems, PASSWORD_MIN } from "@/lib/password.ts";
+import { Button } from "#components/ui/button.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
+import { newPasswordProblems, PASSWORD_MIN } from "#lib/password.ts";
 import type { Member } from "@minibot/protocol/api";
-import { EntryCard } from "@/views/onboarding.tsx";
+import { EntryCard } from "./onboarding.tsx";
 
 /**
  * @param props.member 这条链接是给谁的

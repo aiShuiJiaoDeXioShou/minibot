@@ -4,8 +4,8 @@
  */
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
-import { Icon } from "@/components/icon.tsx";
-import { cn } from "@/lib/utils.ts";
+import { Icon } from "#components/icon.tsx";
+import { cn } from "#lib/utils.ts";
 
 /** 弹窗的根，`open` 和 `onOpenChange` 控制开关。 */
 function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {

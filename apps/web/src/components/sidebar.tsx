@@ -6,19 +6,19 @@
  */
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
-import { BotAvatar, botTextColor, MemberAvatar } from "@/components/bot-avatar.tsx";
-import { Icon, type IconName } from "@/components/icon.tsx";
-import { useSidebarMode } from "@/components/layout.tsx";
-import { Logo } from "@/components/logo.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { FieldHint } from "@/components/ui/input.tsx";
-import { formatTime } from "@/lib/format.ts";
+import { BotAvatar, botTextColor, MemberAvatar } from "./bot-avatar.tsx";
+import { Icon, type IconName } from "./icon.tsx";
+import { useSidebarMode } from "./layout.tsx";
+import { Logo } from "./logo.tsx";
+import { WorkingDots } from "./status.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { FieldHint } from "#components/ui/input.tsx";
+import { formatTime } from "#lib/format.ts";
 import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
-import { botLook } from "@/lib/bot-machine.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { useAction } from "@/lib/use-action.ts";
-import { cn } from "@/lib/utils.ts";
+import { botLook } from "#lib/bot-machine.ts";
+import { usePaths } from "#lib/paths.ts";
+import { useAction } from "#lib/use-action.ts";
+import { cn } from "#lib/utils.ts";
 
 /**
  * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1）：空闲的神态、不画在线圆点；

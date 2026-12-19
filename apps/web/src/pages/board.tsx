@@ -5,26 +5,26 @@
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { deliverableWhere } from "@/components/deliverable-list.tsx";
-import { LoadError, Loading } from "@/components/layout.tsx";
-import { errorText } from "@/lib/api.ts";
-import { type BoardTab, usePaths } from "@/lib/paths.ts";
-import { membersQuery } from "@/lib/queries/account.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { chatsQuery } from "@/lib/queries/chats.ts";
-import { connectionsQuery } from "@/lib/queries/connections.ts";
-import { deliverablesQuery } from "@/lib/queries/deliverables.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
-import { memoryQuery } from "@/lib/queries/memory.ts";
-import { overviewQuery } from "@/lib/queries/overview.ts";
-import { settingsQuery } from "@/lib/queries/settings.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { BoardConnectionsView, connectionAnchor } from "@/views/board/connections.tsx";
-import { BoardDeliverablesView } from "@/views/board/deliverables.tsx";
-import { BoardFrame } from "@/views/board/frame.tsx";
-import { BoardMemoryView } from "@/views/board/memory.tsx";
-import { BoardOverviewView } from "@/views/board/overview.tsx";
-import { BoardSkillsView } from "@/views/board/skills.tsx";
+import { deliverableWhere } from "#components/deliverable-list.tsx";
+import { LoadError, Loading } from "#components/layout.tsx";
+import { errorText } from "#lib/api.ts";
+import { type BoardTab, usePaths } from "#lib/paths.ts";
+import { membersQuery } from "#lib/queries/account.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { chatsQuery } from "#lib/queries/chats.ts";
+import { connectionsQuery } from "#lib/queries/connections.ts";
+import { deliverablesQuery } from "#lib/queries/deliverables.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
+import { memoryQuery } from "#lib/queries/memory.ts";
+import { overviewQuery } from "#lib/queries/overview.ts";
+import { settingsQuery } from "#lib/queries/settings.ts";
+import { useNow } from "#lib/use-now.ts";
+import { BoardConnectionsView, connectionAnchor } from "#views/board/connections.tsx";
+import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
+import { BoardFrame } from "#views/board/frame.tsx";
+import { BoardMemoryView } from "#views/board/memory.tsx";
+import { BoardOverviewView } from "#views/board/overview.tsx";
+import { BoardSkillsView } from "#views/board/skills.tsx";
 
 // 几份数据都取到了才显示；有一份出错就显示它的原因和「重试」（重试时把出错的几份都重新取）。
 function useAll<

@@ -1,8 +1,8 @@
 /** Bot 的取法和改法（PRD N-3、N-4）。 */
 import type { CreateBotBody, UpdateBotBody } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** Bot 列表，按新建的先后排。每个 Bot 带着它的记忆副本和是否在执行。 */
 export const botsQuery = queryOptions({

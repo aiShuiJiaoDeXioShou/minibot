@@ -4,7 +4,7 @@
  */
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "#lib/utils.ts";
 
 const badgeVariants = cva(
   "inline-flex w-fit shrink-0 items-center gap-1.5 text-label-sm whitespace-nowrap",

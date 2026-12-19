@@ -4,10 +4,10 @@
  */
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
-import { ModelLoginDialog } from "@/components/model-login.tsx";
-import { errorText } from "@/lib/api.ts";
-import { paths } from "@/lib/paths.ts";
-import { fileUsageQuery } from "@/lib/queries/deliverables.ts";
+import { ModelLoginDialog } from "#components/model-login.tsx";
+import { errorText } from "#lib/api.ts";
+import { paths } from "#lib/paths.ts";
+import { fileUsageQuery } from "#lib/queries/deliverables.ts";
 import {
   membersQuery,
   sessionQuery,
@@ -15,20 +15,20 @@ import {
   useCreateInvite,
   useCreateReset,
   useRemoveMember,
-} from "@/lib/queries/account.ts";
+} from "#lib/queries/account.ts";
 import {
   providersQuery,
   settingsQuery,
   useDisconnectProvider,
   useRotateJoinKey,
   useUpdateSettings,
-} from "@/lib/queries/settings.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { commonTimezones } from "@/lib/timezones.ts";
-import { useModelLogin } from "@/lib/use-model-login.ts";
-import { useNow } from "@/lib/use-now.ts";
-import type { ResetLink } from "@/views/account-settings.tsx";
-import { SettingsView } from "@/views/settings.tsx";
+} from "#lib/queries/settings.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { commonTimezones } from "#lib/timezones.ts";
+import { useModelLogin } from "#lib/use-model-login.ts";
+import { useNow } from "#lib/use-now.ts";
+import type { ResetLink } from "#views/account-settings.tsx";
+import { SettingsView } from "#views/settings.tsx";
 
 // 浏览器认识的全部 IANA 时区名。有的浏览器不列 UTC，补上。
 const TIMEZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];

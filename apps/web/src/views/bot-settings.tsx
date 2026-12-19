@@ -5,9 +5,9 @@
  * 草稿里的值不清掉，换回支持的模型照旧生效。
  */
 import { type SubmitEvent, useState } from "react";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
-import { Markdown } from "@/components/markdown.tsx";
-import { ModelSelect } from "@/components/model-select.tsx";
+import { BotAvatar } from "#components/bot-avatar.tsx";
+import { Markdown } from "#components/markdown.tsx";
+import { ModelSelect } from "#components/model-select.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,27 +16,27 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
-import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
+} from "#components/ui/alert-dialog.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select.tsx";
-import { MachineSelect } from "@/components/machine-select.tsx";
-import { botLook, NO_MACHINE } from "@/lib/bot-machine.ts";
-import { formatTime } from "@/lib/format.ts";
-import { nameProblem } from "@/lib/bot-form.ts";
-import { modelAvailable, thinkingUnsupported } from "@/lib/providers.ts";
-import { useAction } from "@/lib/use-action.ts";
+} from "#components/ui/select.tsx";
+import { MachineSelect } from "#components/machine-select.tsx";
+import { botLook, NO_MACHINE } from "#lib/bot-machine.ts";
+import { formatTime } from "#lib/format.ts";
+import { nameProblem } from "#lib/bot-form.ts";
+import { modelAvailable, thinkingUnsupported } from "#lib/providers.ts";
+import { useAction } from "#lib/use-action.ts";
 import { THINKING_LEVELS, type Thinking } from "@minibot/protocol";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";
-import { BotConnectionsSection } from "@/views/bot-connections.tsx";
-import { BotSkillsSection } from "@/views/bot-skills.tsx";
+import { BotConnectionsSection } from "./bot-connections.tsx";
+import { BotSkillsSection } from "./bot-skills.tsx";
 
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
 export type BotDraft = {

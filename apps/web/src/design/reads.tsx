@@ -3,11 +3,11 @@
  * 以及设置页「通知」一节的几种状态。假数据从设计稿的数据里取，在这里改成要演示的状态，不改 `fixtures.ts`。
  */
 import type { ReactNode } from "react";
-import { type SidebarBot, Sidebar } from "@/components/sidebar.tsx";
-import { useDesign } from "@/design/store.ts";
-import type { NotifyPrefs } from "@/lib/notification-prefs.ts";
-import { useNow } from "@/lib/use-now.ts";
-import { NotificationSettingsView } from "@/views/notification-settings.tsx";
+import { type SidebarBot, Sidebar } from "#components/sidebar.tsx";
+import { useDesign } from "./store.ts";
+import type { NotifyPrefs } from "#lib/notification-prefs.ts";
+import { useNow } from "#lib/use-now.ts";
+import { NotificationSettingsView } from "#views/notification-settings.tsx";
 
 // 有未读的 Bot 和群聊：file-server 空闲、backup 执行中、web-01 离线、财务电脑没有机器；群聊「巡检」。
 const UNREAD = new Set(["bot-fs-26", "bot-backup-23", "bot-web-10", "bot-fin-30", "g-patrol"]);

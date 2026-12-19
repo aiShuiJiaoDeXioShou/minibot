@@ -3,11 +3,11 @@
  * 常用的几个排在最前面，排法和筛选在 `lib/timezones.ts`。键盘：输入筛选，上下键移动，回车选中，Esc 关闭。
  */
 import { type KeyboardEvent, useId, useState } from "react";
-import { Icon } from "@/components/icon.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
-import { filterTimezones } from "@/lib/timezones.ts";
-import { cn } from "@/lib/utils.ts";
+import { Icon } from "./icon.tsx";
+import { Input } from "#components/ui/input.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
+import { filterTimezones } from "#lib/timezones.ts";
+import { cn } from "#lib/utils.ts";
 
 // 列表里一组的名称（「常用」「全部」），不能选。
 function GroupLabel({ children }: { children: string }) {

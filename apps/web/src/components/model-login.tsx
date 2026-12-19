@@ -4,10 +4,10 @@
  * 用户的回答通过 `onAnswer` 交回去。关闭弹窗就是取消登录。出错是最后一步，「重试」是重新发起一次接入（`onRetry`）。
  */
 import { type SubmitEvent, useState } from "react";
-import { CopyField } from "@/components/copy-field.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { CopyField } from "./copy-field.tsx";
+import { Icon } from "./icon.tsx";
+import { WorkingDots } from "./status.tsx";
+import { Button } from "#components/ui/button.tsx";
 import {
   Dialog,
   DialogContent,
@@ -15,10 +15,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog.tsx";
-import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
+} from "#components/ui/dialog.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import type { LoginStep, Provider } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
+import { zh } from "#lib/spacing.ts";
 
 function TextAnswer({
   label,

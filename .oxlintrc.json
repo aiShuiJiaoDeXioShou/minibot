@@ -52,6 +52,26 @@
       "rules": {
         "minibot/no-raw-svg": "off"
       }
+    },
+    {
+      "files": ["apps/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #lib/api.ts，不写 ../。"
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": ["dist", ".agents/skills", ".claude"]

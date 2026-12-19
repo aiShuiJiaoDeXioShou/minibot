@@ -3,20 +3,20 @@
  * 在这里发的消息都是给这个 Bot 的，不用 @。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
-import { ChatPane, type OlderMessages } from "@/components/chat/chat-pane.tsx";
-import { Composer } from "@/components/chat/composer.tsx";
+import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { Composer } from "#components/chat/composer.tsx";
 import {
   Conversation,
   type ConversationDirectory,
   lastOwnId,
-} from "@/components/chat/conversation.tsx";
-import { EmptyState } from "@/components/layout.tsx";
-import { Button } from "@/components/ui/button.tsx";
+} from "#components/chat/conversation.tsx";
+import { EmptyState } from "#components/layout.tsx";
+import { Button } from "#components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
 import { Link } from "react-router";
-import { usePaths } from "@/lib/paths.ts";
-import { useAction } from "@/lib/use-action.ts";
-import { zh } from "@/lib/spacing.ts";
+import { usePaths } from "#lib/paths.ts";
+import { useAction } from "#lib/use-action.ts";
+import { zh } from "#lib/spacing.ts";
 
 const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
 

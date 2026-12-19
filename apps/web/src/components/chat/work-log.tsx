@@ -5,11 +5,11 @@
  * 还有步骤在执行时默认展开，全部结束后默认收起；成员点过之后以成员的选择为准，不再跟着状态变。
  */
 import { useState } from "react";
-import { Icon, type IconName } from "@/components/icon.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { highlightShell, type ShellTokenKind } from "@/lib/shell-highlight.ts";
-import { stepText, type ToolPart, workSummary } from "@/lib/work-log.ts";
-import { cn } from "@/lib/utils.ts";
+import { Icon, type IconName } from "#components/icon.tsx";
+import { WorkingDots } from "#components/status.tsx";
+import { highlightShell, type ShellTokenKind } from "#lib/shell-highlight.ts";
+import { stepText, type ToolPart, workSummary } from "#lib/work-log.ts";
+import { cn } from "#lib/utils.ts";
 
 const TOOL_ICONS: Partial<Record<string, IconName>> = {
   bash: "terminal",

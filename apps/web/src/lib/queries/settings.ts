@@ -4,8 +4,8 @@
  */
 import type { UpdateSettingsBody } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 设置：默认模型、默认时区、加入密钥、机器连 server 用的地址。 */
 export const settingsQuery = queryOptions({

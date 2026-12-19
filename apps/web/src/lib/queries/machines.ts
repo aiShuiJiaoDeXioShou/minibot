@@ -1,7 +1,7 @@
 /** 机器的取法和改法（PRD N-1）。上下线由 `/ws` 的 `machine` 事件直接改缓存，见 `lib/events.ts`。 */
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 机器列表，主机排第一。 */
 export const machinesQuery = queryOptions({

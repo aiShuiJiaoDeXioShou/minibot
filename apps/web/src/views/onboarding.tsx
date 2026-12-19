@@ -4,16 +4,16 @@
  * 外层请求 server 时把 `pending` 设为真，失败时把原因放进 `error`。
  */
 import { type SubmitEvent, type ReactNode, useState } from "react";
-import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
-import { ModelSelect } from "@/components/model-select.tsx";
-import { ProviderList, ServerOnlyHint } from "@/components/provider-list.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { FieldHint, Input, Label } from "@/components/ui/input.tsx";
+import { BotAvatar, type BotMood } from "#components/bot-avatar.tsx";
+import { ModelSelect } from "#components/model-select.tsx";
+import { ProviderList, ServerOnlyHint } from "#components/provider-list.tsx";
+import { WorkingDots } from "#components/status.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import type { Provider } from "@minibot/protocol/api";
-import { cn } from "@/lib/utils.ts";
-import { zh } from "@/lib/spacing.ts";
+import { cn } from "#lib/utils.ts";
+import { zh } from "#lib/spacing.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
 export type AccountDraft = { name: string; email: string; password: string };

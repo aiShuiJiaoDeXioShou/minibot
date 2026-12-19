@@ -1,7 +1,7 @@
 /** 技能的取法（D4，只读）：列表、一条的详情、一个文件的内容。`changed: skills` 作废 `keys.skills`，三种一起重新取。 */
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 全部技能。 */
 export const skillsQuery = queryOptions({

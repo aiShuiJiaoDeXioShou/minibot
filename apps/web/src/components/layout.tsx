@@ -5,13 +5,13 @@
  */
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { useLocation } from "react-router";
-import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
-import { Icon } from "@/components/icon.tsx";
-import { Logo } from "@/components/logo.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Sheet, SheetContent } from "@/components/ui/sheet.tsx";
-import { cn } from "@/lib/utils.ts";
+import { BotAvatar, type BotMood } from "./bot-avatar.tsx";
+import { Icon } from "./icon.tsx";
+import { Logo } from "./logo.tsx";
+import { WorkingDots } from "./status.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Sheet, SheetContent } from "#components/ui/sheet.tsx";
+import { cn } from "#lib/utils.ts";
 
 /** 没有具体的 Bot 可以画时用的头像 id：登录前的几页，以及没取到、找不到的占位。 */
 export const PLACEHOLDER_BOT_ID = "minibot";

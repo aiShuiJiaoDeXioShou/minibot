@@ -4,8 +4,8 @@
  */
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import type * as React from "react";
-import { buttonVariants } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/utils.ts";
+import { buttonVariants } from "./button.tsx";
+import { cn } from "#lib/utils.ts";
 
 /** 确认弹窗的根。 */
 function AlertDialog(props: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {

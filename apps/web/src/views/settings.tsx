@@ -6,19 +6,14 @@
  * 模型、团队、成员三个分组的数据来自不同的接口，各自显示加载中和没取到：一个取不到不影响另外两个。
  */
 import { type ReactNode, useState } from "react";
-import { MemberAvatar } from "@/components/bot-avatar.tsx";
-import { CopyField } from "@/components/copy-field.tsx";
-import { Page } from "@/components/layout.tsx";
-import { ModelSelect } from "@/components/model-select.tsx";
-import { ProviderList, ServerOnlyHint } from "@/components/provider-list.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import {
-  JoinKeyRotate,
-  MemberActions,
-  PasswordCard,
-  type ResetLink,
-} from "@/views/account-settings.tsx";
-import { NotificationSettings } from "@/views/notification-settings.tsx";
+import { MemberAvatar } from "#components/bot-avatar.tsx";
+import { CopyField } from "#components/copy-field.tsx";
+import { Page } from "#components/layout.tsx";
+import { ModelSelect } from "#components/model-select.tsx";
+import { ProviderList, ServerOnlyHint } from "#components/provider-list.tsx";
+import { WorkingDots } from "#components/status.tsx";
+import { JoinKeyRotate, MemberActions, PasswordCard, type ResetLink } from "./account-settings.tsx";
+import { NotificationSettings } from "./notification-settings.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,20 +22,20 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card.tsx";
-import { FieldHint, Label } from "@/components/ui/input.tsx";
-import { TimezonePicker } from "@/components/timezone-picker.tsx";
-import { formatFileSize } from "@/lib/files.ts";
-import { formatTime } from "@/lib/format.ts";
-import { disconnectImpact } from "@/lib/providers.ts";
-import { setTheme, type Theme, useTheme } from "@/lib/theme.ts";
-import { useAction } from "@/lib/use-action.ts";
-import { cn } from "@/lib/utils.ts";
+} from "#components/ui/alert-dialog.tsx";
+import { Badge } from "#components/ui/badge.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
+import { FieldHint, Label } from "#components/ui/input.tsx";
+import { TimezonePicker } from "#components/timezone-picker.tsx";
+import { formatFileSize } from "#lib/files.ts";
+import { formatTime } from "#lib/format.ts";
+import { disconnectImpact } from "#lib/providers.ts";
+import { setTheme, type Theme, useTheme } from "#lib/theme.ts";
+import { useAction } from "#lib/use-action.ts";
+import { cn } from "#lib/utils.ts";
 import type { Bot, Member, Provider } from "@minibot/protocol/api";
-import { zh } from "@/lib/spacing.ts";
+import { zh } from "#lib/spacing.ts";
 
 /**
  * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。

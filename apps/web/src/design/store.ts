@@ -8,10 +8,10 @@
  */
 import type { Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
-import { type DesignState, seed } from "@/design/fixtures.ts";
-import { withMachineFixtures } from "@/design/machine-fixtures.ts";
-import { formatTime } from "@/lib/format.ts";
-import { parseInline } from "@/lib/markdown.ts";
+import { type DesignState, seed } from "./fixtures.ts";
+import { withMachineFixtures } from "./machine-fixtures.ts";
+import { formatTime } from "#lib/format.ts";
+import { parseInline } from "#lib/markdown.ts";
 import type {
   AuthMethod,
   Author,

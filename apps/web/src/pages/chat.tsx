@@ -7,15 +7,15 @@ import type { Chat } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { LoadError, Loading, NotFound } from "@/components/layout.tsx";
-import { errorText } from "@/lib/api.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { chatImpactQuery, chatsQuery, useDeleteChat } from "@/lib/queries/chats.ts";
-import { useConversation } from "@/lib/use-conversation.ts";
-import { useNow } from "@/lib/use-now.ts";
-import type { ChatMenu } from "@/views/chat-menu.tsx";
-import { GroupChatHeader, GroupChatView } from "@/views/group-chat.tsx";
+import { LoadError, Loading, NotFound } from "#components/layout.tsx";
+import { errorText } from "#lib/api.ts";
+import { usePaths } from "#lib/paths.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { chatImpactQuery, chatsQuery, useDeleteChat } from "#lib/queries/chats.ts";
+import { useConversation } from "#lib/use-conversation.ts";
+import { useNow } from "#lib/use-now.ts";
+import type { ChatMenu } from "#views/chat-menu.tsx";
+import { GroupChatHeader, GroupChatView } from "#views/group-chat.tsx";
 
 // 顶栏菜单要的东西：删除前的统计在确认弹窗打开时才取，删除成功后回首页。
 function useChatMenu(chatId: string): ChatMenu {

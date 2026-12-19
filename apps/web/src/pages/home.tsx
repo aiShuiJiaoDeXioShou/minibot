@@ -3,12 +3,12 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router";
-import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { errorText } from "@/lib/api.ts";
-import { usePaths } from "@/lib/paths.ts";
-import { botsQuery } from "@/lib/queries/bots.ts";
-import { machinesQuery } from "@/lib/queries/machines.ts";
+import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { errorText } from "#lib/api.ts";
+import { usePaths } from "#lib/paths.ts";
+import { botsQuery } from "#lib/queries/bots.ts";
+import { machinesQuery } from "#lib/queries/machines.ts";
 
 /** 首页：有 Bot 时跳到该进的那个 Bot，没有时显示空状态。 */
 export function HomePage() {

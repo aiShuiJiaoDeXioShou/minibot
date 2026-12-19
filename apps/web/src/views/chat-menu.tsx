@@ -3,7 +3,7 @@
  * 这些数字打开弹窗时才向外层要（`onOpen`），外层取到后经 `impact` 传回来。只接收数据和回调，正式页面和设计稿共用。
  */
 import { useState } from "react";
-import { Icon } from "@/components/icon.tsx";
+import { Icon } from "#components/icon.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,19 +12,19 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog.tsx";
-import { Button } from "@/components/ui/button.tsx";
+} from "#components/ui/alert-dialog.tsx";
+import { Button } from "#components/ui/button.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu.tsx";
-import { FieldHint } from "@/components/ui/input.tsx";
-import { WorkingDots } from "@/components/status.tsx";
-import { chatDeletionText } from "@/lib/chat-deletion.ts";
-import { useAction } from "@/lib/use-action.ts";
-import type { Loaded } from "@/views/settings.tsx";
+} from "#components/ui/dropdown-menu.tsx";
+import { FieldHint } from "#components/ui/input.tsx";
+import { WorkingDots } from "#components/status.tsx";
+import { chatDeletionText } from "#lib/chat-deletion.ts";
+import { useAction } from "#lib/use-action.ts";
+import type { Loaded } from "./settings.tsx";
 import type { ChatImpact } from "@minibot/protocol/api";
 
 /**

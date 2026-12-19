@@ -3,7 +3,7 @@
  */
 import { Switch as SwitchPrimitive } from "radix-ui";
 import type * as React from "react";
-import { cn } from "@/lib/utils.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 开关。旁边没有可见的文字时必须写 `aria-label`。 */
 function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {

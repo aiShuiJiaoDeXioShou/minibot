@@ -4,8 +4,8 @@
  * 每一行右边放什么由外层决定（`action`）。
  */
 import { type ReactNode, useState } from "react";
-import { Input } from "@/components/ui/input.tsx";
-import { filterProviders, sortProviders } from "@/lib/providers.ts";
+import { Input } from "#components/ui/input.tsx";
+import { filterProviders, sortProviders } from "#lib/providers.ts";
 import type { Provider } from "@minibot/protocol/api";
 
 // 少于这个数量时不显示筛选框：一眼就能看完。

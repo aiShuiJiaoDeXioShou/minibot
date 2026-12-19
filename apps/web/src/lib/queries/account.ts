@@ -5,8 +5,8 @@
  */
 import type { AccountBody, ChangePasswordBody, LoginBody, SignedIn } from "@minibot/protocol/api";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
 
 /** 登录状态：还没有账号、没登录、已登录三种。网页打开时先取它。 */
 export const sessionQuery = queryOptions({

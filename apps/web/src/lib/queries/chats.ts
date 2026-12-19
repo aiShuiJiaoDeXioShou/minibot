@@ -9,9 +9,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { SendMessageBody } from "@minibot/protocol/api";
-import { api } from "@/lib/api.ts";
-import { keys } from "@/lib/keys.ts";
-import { insertMessage, olderCursor } from "@/lib/messages.ts";
+import { api } from "#lib/api.ts";
+import { keys } from "#lib/keys.ts";
+import { insertMessage, olderCursor } from "#lib/messages.ts";
 
 /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
 export const chatsQuery = queryOptions({
