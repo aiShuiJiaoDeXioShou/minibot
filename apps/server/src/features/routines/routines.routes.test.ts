@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Bot, Routine, ServerEvent, TriggerResult } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { Clock } from "../routines.ts";
+import type { Clock } from "./scheduler.service.ts";
 import { routines } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
