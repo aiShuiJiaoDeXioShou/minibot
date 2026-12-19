@@ -6,7 +6,7 @@ import { type SubmitEvent, useState } from "react";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import { resetPasswordProblems } from "#lib/account/password.ts";
-import type { Member } from "@minibot/protocol/api";
+import { type Member, PASSWORD_MIN_LENGTH } from "@minibot/protocol/api";
 import { EntryCard } from "./onboarding.tsx";
 
 /**
@@ -63,7 +63,7 @@ export function ResetPasswordView({
           {show(problems.password) ? (
             <FieldHint error>{problems.password}</FieldHint>
           ) : (
-            <FieldHint>至少 8 个字符。</FieldHint>
+            <FieldHint>至少 {PASSWORD_MIN_LENGTH} 个字符。</FieldHint>
           )}
         </div>
         <div className="flex flex-col gap-1.5">

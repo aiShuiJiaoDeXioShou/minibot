@@ -6,14 +6,14 @@ import { schemaProblem } from "#lib/form.ts";
 /**
  * 名称哪里不合规矩（PRD N-3）：先按 `createBotBodySchema` 的 `name` 检查（空、超过 40 个字符、有 `@` 或换行等控制字符），
  * 原因是 server 的原文；新建和编辑是同一条规则（`updateBotBodySchema` 的 `name` 只是可以不写）。
- * 这些都合格了，再看是不是和别的 Bot 重名。
+ * 这些都合格了，再看是不是和别的 Bot 重名；重名时的原因和 server 拒绝时（409）的原文一样。
  * @param taken 别的 Bot 已经用掉的名称
  * @returns 合规矩时返回 `undefined`，否则是可以直接显示的一句话
  */
 export function nameProblem(taken: Iterable<string>, name: string): string | undefined {
   return (
     schemaProblem(createBotBodySchema.shape.name, name) ??
-    (nameTaken(taken, name) ? "这个名称已经被别的 Bot 用了" : undefined)
+    (nameTaken(taken, name) ? `已经有一个叫「${name.trim()}」的 Bot 了，换一个名称` : undefined)
   );
 }
 

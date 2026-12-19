@@ -19,7 +19,7 @@ test("nameProblem 按 PRD N-3 检查名称，原因是 server 的原文，最后
   assert.equal(nameProblem(taken, "x".repeat(41)), "名称不能超过 40 个字符");
   assert.equal(nameProblem(taken, "ops@web"), "名称要写在一行里，不能有 @");
   assert.equal(nameProblem(taken, "两\n行"), "名称要写在一行里，不能有 @");
-  assert.equal(nameProblem(taken, " 主机 "), "这个名称已经被别的 Bot 用了");
+  assert.equal(nameProblem(taken, " 主机 "), "已经有一个叫「主机」的 Bot 了，换一个名称");
   assert.equal(nameProblem(["@主机"], "@主机"), "名称要写在一行里，不能有 @");
 });
 

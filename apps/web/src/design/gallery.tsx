@@ -305,7 +305,7 @@ export function Gallery() {
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="g-bad">名称（出错）</Label>
               <Input id="g-bad" defaultValue="db-01" aria-invalid />
-              <FieldHint error>这个名称已经被别的 Bot 用了</FieldHint>
+              <FieldHint error>已经有一个叫「db-01」的 Bot 了，换一个名称</FieldHint>
             </div>
             <div className="flex flex-col gap-1.5 md:col-span-2">
               <Label htmlFor="g-prompt">职责说明</Label>
