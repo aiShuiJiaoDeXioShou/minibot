@@ -112,6 +112,7 @@ export function GroupChatView({
         ownId={lastOwnId(messages, dir.meId)}
         footer={
           <Composer
+            draftKey={chat.id}
             placeholder="@ 一个 Bot 让它来做"
             candidates={candidates}
             pending={send.pending}

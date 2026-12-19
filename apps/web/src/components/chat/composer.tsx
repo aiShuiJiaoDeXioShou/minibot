@@ -32,6 +32,7 @@ import {
   pasteName,
   reduceAttachments,
 } from "@/lib/attachments.ts";
+import { getDraft, setDraft } from "@/lib/drafts.ts";
 import { activeMention, applyMention } from "@/lib/mention.ts";
 import { type Uploader, uploadFile } from "@/lib/queries/uploads.ts";
 import { cn } from "@/lib/utils.ts";
@@ -50,6 +51,7 @@ export type MentionCandidate = { name: string; botId: string; detail: string; on
  * @param props.error 上一次没发出去的原因
  * @param props.upload 上传一个附件，默认 `uploadFile`；设计稿换成假的
  * @param props.initial 一开始就有的待发送附件，设计稿用来展示各种状态
+ * @param props.draftKey 把没发出去的文字按它记住（对话 id），卸载后再挂载时恢复
  */
 export function Composer({
   placeholder,
@@ -59,6 +61,7 @@ export function Composer({
   onSend,
   upload = uploadFile,
   initial = [],
+  draftKey,
 }: {
   placeholder: string;
   candidates?: readonly MentionCandidate[];
@@ -67,8 +70,9 @@ export function Composer({
   onSend: (text: string, attachments: string[]) => Promise<boolean> | void;
   upload?: Uploader;
   initial?: readonly PendingAttachment[];
+  draftKey?: string;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey) : ""));
   const [attached, dispatch] = useReducer(reduceAttachments, [...initial]);
   // 超限时写在输入框下面的说明，下一次附文件或发送后消失。
   const [notices, setNotices] = useState<string[]>([]);
@@ -95,10 +99,15 @@ export function Composer({
   const open = Boolean(mention && matches.length && dismissedAt !== mention.start);
   const current = Math.min(highlight, matches.length - 1);
 
+  const change = (next: string) => {
+    setValue(next);
+    if (draftKey) setDraft(draftKey, next);
+  };
+
   const pick = (name: string) => {
     if (!mention) return;
     const next = applyMention(value, caret, mention, name);
-    setValue(next.value);
+    change(next.value);
     setCaret(next.caret);
     // 受控的 textarea 要等 React 写入新值后再移动光标。
     requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
@@ -158,7 +167,11 @@ export function Composer({
     const sent = attached;
     if ((await onSend(text, attachmentIds(sent))) === false) return;
     // 发送期间又改了内容的，留着改过的。
-    setValue((typed) => (typed.trim() === text ? "" : typed));
+    setValue((typed) => {
+      const next = typed.trim() === text ? "" : typed;
+      if (draftKey) setDraft(draftKey, next);
+      return next;
+    });
     setCaret(0);
     setNotices([]);
     for (const item of sent) {
@@ -323,7 +336,7 @@ export function Composer({
             aria-controls={open ? listId : undefined}
             aria-activedescendant={open ? `${listId}-${current}` : undefined}
             onChange={(e) => {
-              setValue(e.target.value);
+              change(e.target.value);
               setCaret(e.target.selectionStart);
               setHighlight(0);
             }}
