@@ -6,8 +6,7 @@
   "sideEffects": false,
   "imports": {
     "#common/*": "./src/common/*",
-    "#runner/*": "./src/runner/*",
-    "#api/*": "./src/api/*"
+    "#runner/*": "./src/runner/*"
   },
   "exports": {
     ".": "./src/index.ts",

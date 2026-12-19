@@ -24,6 +24,5 @@
     // 一个包的别名全都用上以后，删掉它那一行：这几行多余时 knip 不会提示。
     "apps/server/package.json": ["subpaths"],
     "apps/runner/package.json": ["subpaths"],
-    "packages/protocol/package.json": ["subpaths"],
   },
 }

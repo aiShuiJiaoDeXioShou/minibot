@@ -84,7 +84,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   | server | `#core/*`、`#features/*`、`#cli/*`、`#testing/*` |
   | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#machine/*`、`#cli/*` |
   | web | `#pages/*`、`#views/*`、`#components/*`、`#lib/*`、`#design/*` |
-  | protocol | `#common/*`、`#runner/*`、`#api/*` |
+  | protocol | `#common/*`、`#runner/*` |
 
   写法示例：`import { presentBot } from "#features/bots/bots.presenter.ts"`，扩展名照常写 `.ts`。
 - 跨包用包名，并在本包的 `package.json` 里声明依赖。
@@ -304,7 +304,7 @@ packages/protocol/src/
 ```
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
-- 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`#api/*` 现在没有人用：`api/` 里的文件只引用同目录的文件和 `common/`，`api/` 以外也没有文件引用 `api/`。
+- 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
 - 握手时带协议版本号，版本不一致就明确拒绝（现有做法，woodpecker、pi-env 也是这样）。
 
 ### 什么写成 schema
