@@ -6,7 +6,6 @@
   "imports": {
     "#core/*": "./src/core/*",
     "#features/*": "./src/features/*",
-    "#cli/*": "./src/cli/*",
     "#testing/*": "./src/testing/*"
   },
   "exports": {
