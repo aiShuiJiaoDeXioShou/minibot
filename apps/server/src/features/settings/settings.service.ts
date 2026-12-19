@@ -15,7 +15,7 @@ import { AppError } from "#core/errors.ts";
 import { resolveServerUrl } from "#core/http/server-url.ts";
 import { type Models, modelProblem } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
-import { type JoinKeyService, newJoinKey } from "./join-key.service.ts";
+import { JOIN_KEY_FROM_ENV, type JoinKeyService, newJoinKey } from "./join-key.service.ts";
 import { presentSettings } from "./settings.presenter.ts";
 import {
   findSettingsRow,
@@ -121,6 +121,8 @@ export function createSettingsService(deps: SettingsServiceDeps) {
      * @throws 加入密钥来自环境变量时 `conflict`，这时不改
      */
     async rotateJoinKey(header: RequestHeader): Promise<Settings> {
+      // 先看来源再更换：来自环境变量时不调 `rotate`，交进来的实现不论怎么处理这种情况都返回同一个原因。
+      if (joinKey.fromEnv) throw new AppError("conflict", JOIN_KEY_FROM_ENV);
       await joinKey.rotate();
       events.publish({ type: "changed", resource: "settings" });
       return read(header);

@@ -19,6 +19,10 @@ export const newJoinKey = (): string => randomBytes(16).toString("hex");
 /** 现在生效的加入密钥，见 `createJoinKeyService`。 */
 export type JoinKeyService = ReturnType<typeof createJoinKeyService>;
 
+/** 加入密钥来自环境变量时，想在网页上更换它得到的原因。 */
+export const JOIN_KEY_FROM_ENV =
+  "加入密钥来自环境变量 MINIBOT_JOIN_KEY，不能在网页上更换。要换，改 server 的环境变量后重启 server";
+
 /**
  * 创建加入密钥这一层。一个 server 进程只建一个。
  * @param deps.stored 启动时从数据库读到的那一把（`loadSettings`）
@@ -43,11 +47,7 @@ export function createJoinKeyService(deps: { db: Db; stored: string; env?: strin
      */
     rotate(): Promise<string> {
       const result = turn.then(async () => {
-        if (fromEnv)
-          throw new AppError(
-            "conflict",
-            "加入密钥来自环境变量 MINIBOT_JOIN_KEY，不能在网页上更换。要换，改 server 的环境变量后重启 server",
-          );
+        if (fromEnv) throw new AppError("conflict", JOIN_KEY_FROM_ENV);
         const next = newJoinKey();
         await updateJoinKey(db, next);
         key = next;
