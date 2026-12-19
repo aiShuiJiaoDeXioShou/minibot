@@ -75,7 +75,7 @@
 - **网页 `lib/` 下被测试引用的文件用了 `@/` 别名。** 网页的测试由 Node 直接运行，认不了别名，这类文件的相对导入写 `./xxx.ts`（见 `apps/web/AGENTS.md`）。`pnpm check` 查不出来，要跑 `pnpm test` 才知道。
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。
 - **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处校验一次（参照 `parseHello`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
-- **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate -- --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
+- **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
 - **按名称排序随数据库的区域设置变。** macOS 和 Linux 上 PostgreSQL 默认的排序规则不同（Linux 的 `en_US.UTF-8` 忽略大小写和连字符），`order by` 名称、路径排出来不一样，本机测试过了 CI 上失败。要固定顺序的列用 `db.ts` 的 `byBytes`。
 - **测试之间共用数据。** 需要数据库的测试用 `apps/server/src/testing.ts` 的 `useTestDatabase()`，每个测试文件一个临时库；同一个文件里的测试共用这个库，数据不会自动清掉，断言不要依赖表是空的。
 - **新建的包缺 `version` 字段。** workspace 里的每个包都要有 `version`，否则 `pnpm pack` 失败。
