@@ -1,5 +1,5 @@
 /**
- * 每次任务给 Bot 的工具和系统提示词里的段落，按功能登记在一处（`FEATURES`）。`main.ts` 收到 `job` 后调用这里的三个函数：
+ * 每次任务给 Bot 的工具和系统提示词里的段落，按功能登记在一处（`FEATURES`）。`jobs/jobs.ts` 收到 `job` 后调用这里的三个函数：
  * `prepare` 做任务开始前的准备（如下载附件），`jobTools` 拼出这次任务的全部工具，`promptSections` 拼出系统提示词里各功能的段落。
  *
  * 加一条功能：写一个文件导出一个 `Feature`，在 `FEATURES` 里加一行。`bash`、`read`、`write`、`edit` 四个基本工具不属于哪条功能，

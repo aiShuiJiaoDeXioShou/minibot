@@ -1,7 +1,7 @@
 /**
  * D7 附件：任务开始前把 `job.attachments` 经 `ATTACHMENT_PATH` 下载到机器上的 `attachments/<messageId>/<文件名>`（`home.ts` 的 `attachmentDir`），
  * 在交给模型的那条消息后面写明每个附件的路径、大小、类型；所选的模型支持图片输入（`job.model.input` 里有 `image`）时，
- * 图片附件同时作为图片交给模型。插话带来的附件（`steer.attachments`）由 `main.ts` 调 `receiveAttachments` 同样处理。
+ * 图片附件同时作为图片交给模型。插话带来的附件（`steer.attachments`）由 `jobs/jobs.ts` 调 `receiveAttachments` 同样处理。
  *
  * - 机器上的文件名由 `localNames` 定：server 给的名字已经清洗过，这里再按本机文件系统的限制处理一遍（去掉路径分隔符和控制字符、
  *   不超过 200 个字节），同一条消息里重名的（不区分大小写）在扩展名前加「 (2)」「 (3)」。只由附件清单决定，

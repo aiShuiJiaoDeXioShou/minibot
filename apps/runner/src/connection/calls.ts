@@ -1,5 +1,5 @@
 /**
- * 需要 server 执行的工具调用（`routine`、`skill`、`mcp`、连接工具、`team_memory`）：发一条 `call`，等对应的 `result`。连接由 `main.ts` 管，这里只通过传进来的 `send` 发消息。
+ * 需要 server 执行的工具调用（`routine`、`skill`、`mcp`、连接工具、`team_memory`）：发一条 `call`，等对应的 `result`。连接由 `connection.ts` 管，这里只通过传进来的 `send` 发消息。
  *
  * 不走任务的事件发件箱。事件只发不等回复，断线后一律补发；调用要等一条按 `callId` 对应的回复，
  * 而且一旦放弃（超时、任务被停止）就不能再补发，否则模型已经被告知失败，server 却又执行了一次。
@@ -104,3 +104,6 @@ export function createCalls(
     },
   };
 }
+
+/** `createCalls` 建的表：`request` 发起调用，`settle` 交回 server 的结果，`resend` 在重新连上后重发。 */
+export type Calls = ReturnType<typeof createCalls>;
