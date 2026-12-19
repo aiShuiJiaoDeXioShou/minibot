@@ -103,7 +103,7 @@ export function BoardMemoryView({
       {bots.length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className="text-label-md text-muted-foreground">各个 Bot 的记忆</h2>
-          <Card className="gap-0 p-0">
+          <Card className="gap-0 overflow-hidden p-0">
             {bots.map((bot) => (
               <BotMemoryRow key={bot.id} bot={bot} now={now} />
             ))}
