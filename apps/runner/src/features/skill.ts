@@ -17,6 +17,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   type JobSkill,
   type OwnerArg,
+  ownerArgSchema,
   SKILL_FILE_MAX_BYTES,
   SKILL_FILES_MAX,
   SKILL_MAX_BYTES,
@@ -163,7 +164,8 @@ function skillBody(text: string): string {
 
 // 模型有时把不用的字段填成空字符串，一律当作没写。
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const ownerOf = (v: unknown): OwnerArg | undefined => (v === "team" || v === "bot" ? v : undefined);
+// 归属按协议里的 `ownerArgSchema` 认，不是 `team`、`bot` 的当作没写。
+const ownerOf = (v: unknown): OwnerArg | undefined => ownerArgSchema.safeParse(v).data;
 
 const parameters = {
   type: "object",

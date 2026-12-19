@@ -7,7 +7,13 @@
  * `mcp` 改动了连接时 server 随结果带回这个 Bot 现在能用的全部连接工具（`mcpTools`），记在 `current` 里；
  * `toolsChanged` 告诉 `features.ts` 工具清单变了，`pi.ts` 在下一轮请求模型之前换上，这样同一次任务里加上的连接马上就能用。
  */
-import type { Job, JobMcpTool, McpArgs, McpTransportArgs, OwnerArg } from "@minibot/protocol";
+import {
+  type Job,
+  type JobMcpTool,
+  type McpArgs,
+  type McpTransportArgs,
+  ownerArgSchema,
+} from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
@@ -118,7 +124,8 @@ export function toMcpArgs(p: Record<string, unknown>): McpArgs {
   if (action === "list") return { action: "list" };
   const name = text(p.name);
   if (!name) throw new Error(`${String(action)} 需要 name`);
-  const owner = p.owner === "team" || p.owner === "bot" ? (p.owner as OwnerArg) : undefined;
+  // 归属按协议里的 `ownerArgSchema` 认，不是 `team`、`bot` 的当作没写。
+  const owner = ownerArgSchema.safeParse(p.owner).data;
   const ownerPart = owner ? { owner } : {};
   const secretHints = record(p.secretHints, "secretHints");
   if (action === "add") {
