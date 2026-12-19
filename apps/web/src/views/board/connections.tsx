@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
 import { Icon } from "@/components/icon.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "@/components/layout.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card } from "@/components/ui/card.tsx";
@@ -171,9 +172,9 @@ export function BoardConnectionsView({
 }) {
   if (connections.length === 0)
     return (
-      <p className="text-body-sm text-muted-foreground">
-        还没有连接。要用 GitHub 这类服务时，在对话里让 Bot 接上。
-      </p>
+      <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有连接">
+        在对话里让 Bot 接上 GitHub 这类服务。
+      </EmptyState>
     );
   const [team, ...own] = groupConnections(connections, bots);
   return (

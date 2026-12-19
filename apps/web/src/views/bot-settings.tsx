@@ -266,9 +266,7 @@ export function BotSettingsView({
           <CardHeader>
             <CardTitle>Bot 记忆</CardTitle>
             <span className="ml-auto text-label-sm text-muted-foreground">
-              {bot.memoryUpdatedAt
-                ? `更新于 ${formatTime(bot.memoryUpdatedAt, now)}`
-                : "还没有记过"}
+              {bot.memoryUpdatedAt && `更新于 ${formatTime(bot.memoryUpdatedAt, now)}`}
             </span>
           </CardHeader>
           {bot.memory.trim() ? (

@@ -25,7 +25,7 @@ function teamSource(memory: TeamMemory, bots: readonly Bot[], now: number): stri
 }
 
 function botSource(bot: Bot, now: number): string {
-  if (!bot.memory.trim()) return "空";
+  if (!bot.memory.trim()) return "";
   const size = formatBytes(utf8.encode(bot.memory).length);
   return bot.memoryUpdatedAt === undefined
     ? size
@@ -96,9 +96,7 @@ export function BoardMemoryView({
           {memory.text.trim() ? (
             <Markdown text={memory.text} />
           ) : (
-            <p className="text-body-sm text-muted-foreground">
-              团队记忆还是空的。在对话里告诉任何一个 Bot「以后所有 Bot 都要……」，它会记进来。
-            </p>
+            <p className="text-body-sm text-muted-foreground">还是空的。</p>
           )}
         </Card>
       </section>
