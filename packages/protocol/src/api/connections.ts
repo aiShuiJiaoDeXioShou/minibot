@@ -1,6 +1,9 @@
 /**
  * 连接（MCP，D5）：网页上只读，只能由 Bot 用 `mcp` 工具添加和维护；填凭证是唯一的写接口。
+ * 填凭证的请求体写成 zod schema：server 收到时用它校验，报的就是这里写的中文原因。
  */
+import { z } from "zod";
+import { textField } from "./fields.ts";
 import type { Owner } from "./skills.ts";
 
 /**
@@ -51,5 +54,13 @@ export type Connection = {
   updatedAt: number;
 };
 
-/** `PUT /api/connections/:id/secrets/:name` 的请求体：凭证的值，1～10000 个字符，原样保存（不去首尾空白）。 */
-export type FillSecretBody = { value: string };
+/**
+ * `PUT /api/connections/:id/secrets/:name` 的请求体：凭证的值，1～10000 个字符，原样保存（不去首尾空白）。
+ * 不是字符串或是空字符串时报「请填写凭证」，太长时报「凭证不能超过 10000 个字符」。没列出的字段去掉。
+ */
+export const fillSecretBodySchema = z.object({
+  value: textField("凭证", { max: 10_000, trim: false }),
+});
+
+/** `PUT /api/connections/:id/secrets/:name` 的请求体，见 `fillSecretBodySchema`。 */
+export type FillSecretBody = z.infer<typeof fillSecretBodySchema>;

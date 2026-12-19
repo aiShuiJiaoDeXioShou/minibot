@@ -7,8 +7,9 @@
  * 失败时状态码不是 2xx，响应体是 `{ "error": "原因" }`，原因是一句给模型看的中文，runner 原样作为工具的失败结果：
  * 401 令牌无效或任务已结束；400 请求不对；404 没有这个东西；413 超过大小上限。
  *
- * 请求体和响应只写了类型，没有 schema：上传技能的请求体由 server 的接口校验并给出报错，响应由 server 产生。
+ * 上传技能的请求体写成 zod schema（`skillBundleSchema`），server 收到时用它校验；其余的请求体和响应只写了类型，响应由 server 产生。
  */
+import { z } from "zod";
 
 /**
  * 交付一份成果（D2）：`POST`，请求体是文件的原始内容。请求头：`X-File-Name` 文件名（`encodeURIComponent` 编码，1～255 个字符）、
@@ -30,15 +31,41 @@ export const SKILL_MAX_BYTES = 8 * 1024 * 1024;
 /** 一条技能最多几个文件。 */
 export const SKILL_FILES_MAX = 200;
 
+const BUNDLE_FILE_ERROR = "files 里的每一项要有 path、executable、data";
+
 /**
  * 一条技能的全部文件，上传和取用都用这个 JSON。`path` 是相对技能文件夹的路径，用 `/` 分隔，不能有 `..`、不能是绝对路径；
  * `executable` 是有没有执行权限（脚本要保持可执行）；`data` 是 base64 编码的内容。必须有 `SKILL.md`。
  * `folder` 只在上传时带：机器上那个文件夹的名字，server 用它检查 `name` 和文件夹同名；取用时没有。
+ *
+ * server 收到上传时用它校验，不通过时 400，原因是这里写的中文：不是对象时「请求体要是 SkillBundle 的 JSON」（是数组时「files 要是数组」），
+ * `files` 不是数组、`folder` 不是字符串、`files` 里某一项缺字段或类型不对时各一句。这里只管写法：路径合不合规、有没有 `SKILL.md`
+ * 在安装时检查；文件数和大小的上限（413）要解码 base64 才知道，由 server 在校验之后检查。没列出的字段去掉。
  */
-export type SkillBundle = {
-  files: { path: string; executable: boolean; data: string }[];
-  folder?: string;
-};
+export const skillBundleSchema = z.object(
+  {
+    files: z.array(
+      z.object(
+        {
+          path: z.string({ error: BUNDLE_FILE_ERROR }),
+          executable: z.boolean({ error: BUNDLE_FILE_ERROR }),
+          data: z.string({ error: BUNDLE_FILE_ERROR }),
+        },
+        { error: BUNDLE_FILE_ERROR },
+      ),
+      { error: "files 要是数组" },
+    ),
+    folder: z.string({ error: "folder 要是字符串" }).optional(),
+  },
+  {
+    // 数组也是 JSON 的对象，原来按「没有 files 字段」报错，这里照旧。
+    error: (issue) =>
+      Array.isArray(issue.input) ? "files 要是数组" : "请求体要是 SkillBundle 的 JSON",
+  },
+);
+
+/** 一条技能的全部文件，见 `skillBundleSchema`。 */
+export type SkillBundle = z.infer<typeof skillBundleSchema>;
 
 /**
  * 上传一个技能文件夹（D4 的 `install` 第一步）：`POST`，请求体是 `SkillBundle`。超过 `SKILL_FILE_MAX_BYTES`、`SKILL_MAX_BYTES`、

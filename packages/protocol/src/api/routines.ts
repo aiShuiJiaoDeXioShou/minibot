@@ -1,6 +1,8 @@
 /**
  * 例行任务（PRD 4.6）：网页上只能查看、启用停用、删除、立即触发，创建和修改由 Bot 用 `routine` 工具做。
+ * 启用停用的请求体写成 zod schema：server 收到时用它校验，报的就是这里写的中文原因。
  */
+import { z } from "zod";
 import type { RunStatus } from "./messages.ts";
 
 /**
@@ -29,8 +31,13 @@ export type Routine = {
   count: number;
 };
 
-/** `PATCH /api/routines/:id` 的请求体：启用或停用。 */
-export type UpdateRoutineBody = { enabled: boolean };
+/** `PATCH /api/routines/:id` 的请求体：`enabled` 是启用（`true`）或停用（`false`），不是布尔值时 400。没列出的字段去掉。 */
+export const updateRoutineBodySchema = z.object({
+  enabled: z.boolean({ error: "enabled 要是 true 或 false" }),
+});
+
+/** `PATCH /api/routines/:id` 的请求体，见 `updateRoutineBodySchema`。 */
+export type UpdateRoutineBody = z.infer<typeof updateRoutineBodySchema>;
 
 /** `POST /api/routines/:id/trigger` 的响应：这次触发的触发标记，对话里这一组消息的 `fireId` 等于它。 */
 export type TriggerResult = { fireId: string };
