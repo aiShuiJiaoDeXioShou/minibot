@@ -5,18 +5,12 @@ import { after, before, describe, test } from "node:test";
 import { PROTOCOL_VERSION } from "@minibot/protocol";
 import type { ClientMessage, ServerEvent } from "@minibot/protocol/api";
 import { WebSocket } from "ws";
-import type { ApiDeps } from "../../api/http.ts";
-import { createApi } from "../../api/index.ts";
-import { findSession } from "../../auth.ts";
 import type { WebClient } from "./events.ts";
 import { mountSockets } from "./sockets.ts";
-import {
-  skipWithoutDatabase,
-  TEST_JOIN_KEY,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../../testing.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { TEST_JOIN_KEY } from "#testing/runner.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -31,8 +25,8 @@ async function until(check: () => boolean, ms = 5000) {
 // 这一组起一个真的 HTTP server，用 `ws` 的客户端连：全局的 WebSocket 不能带 Cookie 请求头。
 describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let api: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let api: TestDeps["http"];
   let server: Server;
   let sockets: { close: () => void };
   let url: string;
@@ -40,15 +34,9 @@ describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
 
   before(async () => {
     deps = await testDeps(t.db);
-    api = createApi(deps);
+    api = deps.http;
     server = createServer();
-    sockets = mountSockets(server, {
-      ...deps,
-      authenticate: async (cookie) => {
-        const session = await findSession(deps.db, cookie);
-        return session && { sessionId: session.id, member: session.member };
-      },
-    });
+    sockets = mountSockets(server, deps);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });

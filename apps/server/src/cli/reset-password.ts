@@ -5,9 +5,9 @@
  * 直接连数据库（读 `DATABASE_URL`，和 server 一样会先执行还没执行的迁移），不需要 server 正在运行。
  * 链接里的地址用 `MINIBOT_URL`；没设时用 `http://localhost:<PORT>`，并提示按实际访问的地址替换。
  */
-import { normalizeEmail } from "./auth.ts";
+import { normalizeEmail } from "../auth.ts";
 import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
-import { createReset } from "./resets.ts";
+import { createReset } from "../resets.ts";
 import { asc, eq } from "drizzle-orm";
 import { users } from "#core/db/schema/index.ts";
 

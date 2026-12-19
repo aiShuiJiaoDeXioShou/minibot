@@ -2,16 +2,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Provider, ServerEvent, Settings } from "@minibot/protocol/api";
 import { sessions } from "#core/db/schema/index.ts";
-import {
-  FakeSocket,
-  loginableProvider,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { FakeSocket } from "#testing/runner.ts";
+import { loginableProvider } from "#testing/models.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const ENV = "MINIBOT_TEST_WEBCO_KEY";
@@ -26,7 +21,7 @@ async function until(check: () => boolean) {
 // 这一组测试按顺序进行，共用一套依赖。`webco` 是一个只能填 API key 的假 provider。
 describe("模型接入的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let sessionId: string;
   // 老板这个登录会话的网页，和另一个登录会话的网页。
@@ -40,7 +35,7 @@ describe("模型接入的接口", { skip: skipWithoutDatabase }, () => {
     deps.models.registerNativeProvider(
       loginableProvider({ id: "webco", name: "WebCo", models: ["w1", "w2"], envVar: ENV }),
     );
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     for (const res of [
       await web.get("/api/providers"),
       await web.post("/api/providers/webco/login", { loginId: "l0" }),

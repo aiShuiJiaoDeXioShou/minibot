@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, mock, test } from "node:test";
-import { createUser } from "./auth.ts";
-import { runResetPassword } from "./reset-cli.ts";
-import { resetStatus } from "./resets.ts";
-import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
+import { createUser } from "../auth.ts";
+import { runResetPassword } from "./reset-password.ts";
+import { resetStatus } from "../resets.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 
 // 跑一次命令，收下它打印的内容。
 async function run(args: string[], env: NodeJS.ProcessEnv) {

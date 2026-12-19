@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Bot, Chat, Machine } from "@minibot/protocol/api";
-import { createApi } from "./api/index.ts";
 import { ensureHostBot } from "./host-bot.ts";
 import { bots, channels, machines, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+import { joinRunner } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -19,7 +15,7 @@ describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip:
 
   test("建账号之前不建；建账号之后有一个叫「主机」的 Bot 和它的对话", async () => {
     const deps = await testDeps(t.db);
-    const web = testClient(createApi(deps));
+    const web = testClient(deps.http);
     await joinRunner(deps.hub);
     await deps.persist.settled();
     assert.deepEqual(await t.db.select().from(bots), []);
@@ -45,7 +41,7 @@ describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip:
 
   test("删掉之后不会再建：主机重新连上、再检查一次都不会", async () => {
     const deps = await testDeps(t.db);
-    const web = testClient(createApi(deps));
+    const web = testClient(deps.http);
     await web.post("/api/login", boss);
     const [bot] = (await web.get<Bot[]>("/api/bots")).body;
     assert.equal((await web.delete(`/api/bots/${bot!.id}`)).status, 200);
@@ -63,7 +59,7 @@ describe("主机 Bot：先建第一个账号，主机 runner 后连上", { skip:
 
   test("主机连上之前不建；连上之后建好，并通知网页", async () => {
     const deps = await testDeps(t.db);
-    const web = testClient(createApi(deps));
+    const web = testClient(deps.http);
     assert.equal((await web.post("/api/setup", boss)).status, 200);
     assert.deepEqual((await web.get("/api/bots")).body, []);
     assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, false);
@@ -103,7 +99,7 @@ describe("主机 Bot：同时触发", { skip: skipWithoutDatabase }, () => {
 
   test("建账号和主机连上同时发生、又同时检查很多次，也只建一个", async () => {
     const deps = await testDeps(t.db);
-    const web = testClient(createApi(deps));
+    const web = testClient(deps.http);
     await joinRunner(deps.hub);
     const [setup] = await Promise.all([web.post("/api/setup", boss), deps.persist.settled()]);
     assert.equal(setup.status, 200);
@@ -120,7 +116,7 @@ describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase
 
   test("8 次同时检查只有 1 次建了；「主机」这个名字被占时加序号", async () => {
     const deps = await testDeps(t.db);
-    const web = testClient(createApi(deps));
+    const web = testClient(deps.http);
     await web.post("/api/setup", boss);
     await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();

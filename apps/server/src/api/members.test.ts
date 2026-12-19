@@ -14,15 +14,10 @@ import type {
 import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
 import { sessions } from "#core/db/schema/index.ts";
-import {
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const wang = { name: "小王", email: "wang@example.com", password: "battery staple" };
@@ -30,15 +25,15 @@ const wang = { name: "小王", email: "wang@example.com", password: "battery sta
 // 这一组测试按顺序进行，共用一套依赖：老板建账号，邀请小王注册。
 describe("移除成员的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let api: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let api: TestDeps["http"];
   let admin: ReturnType<typeof testClient>;
   let bossId: string;
   const events: ServerEvent[] = [];
 
   test("没登录 401；不能移除自己（409），没有这个成员 404", async () => {
     deps = await testDeps(t.db);
-    api = createApi(deps);
+    api = deps.http;
     admin = testClient(api);
     const res = await admin.delete("/api/members/x");
     assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);

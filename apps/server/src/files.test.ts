@@ -7,7 +7,7 @@ import { text } from "node:stream/consumers";
 import { describe, test } from "node:test";
 import { createFileStore, detectMime, FileTooLargeError, filePreview, fileRef } from "./files.ts";
 import { files } from "#core/db/schema/index.ts";
-import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 
 test("detectMime 按开头的字节和文件名判断，不看声明的类型", () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

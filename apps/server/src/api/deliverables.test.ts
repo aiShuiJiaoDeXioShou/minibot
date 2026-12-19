@@ -12,17 +12,11 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, deliverables, files, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 import { contentDisposition } from "./files.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const name = (n: string) => ({ "x-file-name": encodeURIComponent(n) });
@@ -42,8 +36,8 @@ test("Content-Disposition 同时给 ASCII 的退路和 UTF-8 的原名", () => {
 // 这一组按顺序进行：主机 m1 上的「主机」Bot 开一次任务，假扮 runner 交付文件。
 describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let app: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let app: TestDeps["http"];
   let web: ReturnType<typeof testClient>;
   let cookie = "";
   let host: FakeSocket;
@@ -75,7 +69,7 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
 
   test("准备：登录、主机连上、开一次任务", async () => {
     deps = await testDeps(t.db);
-    app = createApi(deps);
+    app = deps.http;
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));

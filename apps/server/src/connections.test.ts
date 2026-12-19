@@ -4,8 +4,6 @@ import { after, describe, test } from "node:test";
 import { type McpArgs, type Result, RESULT_TEXT_MAX } from "@minibot/protocol";
 import type { Bot, Connection, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
 import {
   checkName,
   checkTransport,
@@ -16,16 +14,17 @@ import {
   secretRefs,
   toolReply,
 } from "./connections.ts";
-import { FAKE_PNG, FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
-import { connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
 import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+  FAKE_PNG,
+  FAKE_STDIO_PATH,
+  type FakeHttpMcp,
+  startFakeHttpMcp,
+} from "#testing/mcp-fake.ts";
+import { connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const textItem = (t: string) => ({ type: "text", text: t });
 
@@ -160,7 +159,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
 
 describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let hostBot: Bot;
@@ -217,7 +216,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     host = await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);

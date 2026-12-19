@@ -6,15 +6,9 @@ import type { Bot, Chat, FileRef, Message, MessagePage, ServerEvent } from "@min
 import { eq, sql } from "drizzle-orm";
 import { UPLOAD_TTL_MS } from "../attachments.ts";
 import { files, messageAttachments, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const jobs = (ws: FakeSocket): Job[] => ws.sent.filter((m) => m.type === "job");
@@ -24,8 +18,8 @@ const wang = { name: "小王", email: "wang@example.com", password: "correct hor
 
 describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let app: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let app: TestDeps["http"];
   let host: FakeSocket;
   let hostBot: Bot;
   let bossCookie = "";
@@ -62,7 +56,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
 
   test("准备：两个成员、主机 Bot、默认模型", async () => {
     deps = await testDeps(t.db);
-    app = createApi(deps);
+    app = deps.http;
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));

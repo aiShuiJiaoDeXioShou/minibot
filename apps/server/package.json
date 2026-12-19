@@ -11,9 +11,9 @@
   },
   "exports": {
     ".": "./src/main.ts",
-    "./auth": "./src/auth-cli.ts",
-    "./reset-password": "./src/reset-cli.ts",
-    "./service": "./src/service.ts"
+    "./auth": "./src/cli/auth.ts",
+    "./reset-password": "./src/cli/reset-password.ts",
+    "./service": "./src/cli/service.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate"

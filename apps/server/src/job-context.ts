@@ -1,6 +1,7 @@
 /**
  * 下发任务时 `job` 里由各条功能提供的字段：Bot 记忆（D1）、技能清单（D4）、连接工具（D5）、附件清单（D7）。
- * 每个字段由所属功能的模块里的一个函数给出，这里只把它们拼起来，`runs.ts` 开始任务时调用一次。
+ * 每个字段由所属功能的模块里的一个函数给出，这里只把它们拼起来。`app.ts` 把它交给 `runs`（`createRuns` 的 `jobContext`），
+ * `runs.ts` 开始任务时调用一次；功能的模块不 import 这个文件。
  * 加一个字段：在 `@minibot/protocol` 的 `Job` 里加上，在所属功能的模块里写取值函数，在这里加一行。
  */
 import type { Job } from "@minibot/protocol";

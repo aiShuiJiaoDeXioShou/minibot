@@ -20,7 +20,7 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { type CallSource, createHub, type JobState } from "#core/hub/hub.ts";
-import { joinKeyOnly } from "./machine-auth.ts";
+import { joinKeyOnly } from "./runner.ts";
 import { createModels, findJobModel, streamHandler } from "#core/llm/llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
@@ -130,7 +130,7 @@ before(async () => {
   const { port } = server.address() as AddressInfo;
   close = () => server.close();
 
-  const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+  const cli = fileURLToPath(new URL("../../../cli/src/cli.ts", import.meta.url));
   const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", "k"];
   runner = spawn(process.execPath, args, {
     env: { ...process.env, MINIBOT_HOME: home },

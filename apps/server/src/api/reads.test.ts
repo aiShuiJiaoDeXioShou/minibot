@@ -11,16 +11,10 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { chatReads, messages, users } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 import { readStates } from "./reads.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
@@ -32,7 +26,7 @@ const memberId = (state: SessionState) => (state.state === "signedIn" ? state.me
 // 这一组测试按顺序进行，共用一套依赖：老板（A）建账号，邀请小王（B）。主机 m1 上是自动建的「主机」Bot，默认模型是 faux/m。
 describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let a: ReturnType<typeof testClient>;
   let b: ReturnType<typeof testClient>;
   let aId: string;
@@ -49,7 +43,7 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
 
   test("没登录 401；对话不存在 404；messageId 不对 400", async () => {
     deps = await testDeps(t.db);
-    const api = createApi(deps);
+    const api = deps.http;
     a = testClient(api);
     b = testClient(api);
     const anonymous = await a.post("/api/chats/x/read", { messageId: "m" });

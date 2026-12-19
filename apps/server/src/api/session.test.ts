@@ -3,9 +3,11 @@ import { describe, test } from "node:test";
 import type { SessionState } from "@minibot/protocol/api";
 import { SESSION_COOKIE } from "#core/http/cookie.ts";
 import { sessions, users } from "#core/db/schema/index.ts";
-import { skipWithoutDatabase, testClient, testDeps, useTestDatabase } from "../testing.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps } from "#testing/app.ts";
 import { createEvents } from "#core/ws/events.ts";
-import { createApi } from "./index.ts";
+import { createApi } from "../app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -14,7 +16,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
 
   test("还没有账号时是 setup，要登录的接口返回 401", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     assert.deepEqual(await web.get("/api/session"), {
       status: 200,
       body: { state: "setup" },
@@ -27,7 +29,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("创建第一个账号时校验请求体", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     const cases: [unknown, string][] = [
       [undefined, "请求体必须是一个 JSON 对象"],
       [[boss], "请求体必须是一个 JSON 对象"],
@@ -45,7 +47,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("创建第一个账号后就是已登录；cookie 是 HttpOnly、SameSite=Lax", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     const res = await web.post<SessionState>("/api/setup", {
       ...boss,
       email: " Boss@Example.com ",
@@ -73,7 +75,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("已经有账号时不能再创建第一个账号", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     assert.deepEqual((await web.get("/api/session")).body, { state: "signedOut" });
     const res = await web.post("/api/setup", { ...boss, email: "other@example.com" });
     assert.deepEqual([res.status, res.body], [409, { error: "已经有账号了，请直接登录" }]);
@@ -81,7 +83,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("密码错、邮箱没注册都是 401，提示相同", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     const wrong = await web.post("/api/login", { email: boss.email, password: "wrong horse" });
     const nobody = await web.post("/api/login", {
       email: "nobody@example.com",
@@ -95,7 +97,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("登录、登出：登出后原来的 cookie 作废", async () => {
-    const api = createApi(await testDeps(t.db));
+    const api = (await testDeps(t.db)).http;
     const web = testClient(api);
     const login = await web.post<SessionState>("/api/login", {
       email: "BOSS@example.com",
@@ -117,7 +119,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("会话快到期时，用到它的请求把 cookie 也续上", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     await web.post("/api/login", { email: boss.email, password: boss.password });
     assert.deepEqual((await web.get("/api/session")).setCookie, []);
     await t.db.update(sessions).set({ expiresAt: new Date(Date.now() + 24 * 3600_000) });
@@ -130,7 +132,9 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("经 HTTPS 的反向代理访问时 cookie 带 Secure", async () => {
-    const res = await createApi(await testDeps(t.db)).request("/api/login", {
+    const res = await (
+      await testDeps(t.db)
+    ).http.request("/api/login", {
       method: "POST",
       headers: { "content-type": "application/json", "x-forwarded-proto": "https" },
       body: JSON.stringify({ email: boss.email, password: boss.password }),
@@ -141,7 +145,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   test("两个人同时创建第一个账号，只有一个成功", async () => {
     await t.db.delete(sessions);
     await t.db.delete(users);
-    const api = createApi(await testDeps(t.db));
+    const api = (await testDeps(t.db)).http;
     const results = await Promise.all(
       ["a", "b", "c", "d"].map((who) =>
         testClient(api).post("/api/setup", { ...boss, email: `${who}@example.com` }),
@@ -152,7 +156,7 @@ describe("登录状态的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("登录之后，没有的接口返回 404；程序出错返回 500，不带内部信息", async () => {
-    const web = testClient(createApi(await testDeps(t.db)));
+    const web = testClient((await testDeps(t.db)).http);
     const [first] = await t.db.select().from(users);
     await web.post("/api/login", { email: first!.email, password: boss.password });
     const missing = await web.get("/api/no-such-thing");

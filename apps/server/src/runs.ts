@@ -24,7 +24,7 @@
  *   接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
 import { randomUUID } from "node:crypto";
-import type { JobAttachment } from "@minibot/protocol";
+import type { Job, JobAttachment } from "@minibot/protocol";
 import type {
   Author,
   FileRef,
@@ -46,7 +46,6 @@ import type { Db } from "#core/db/client.ts";
 import type { Events } from "#core/ws/events.ts";
 import { type Hub, type JobState, type PartChange, storable } from "#core/hub/hub.ts";
 import { findJobModel, modelProblem, type Models } from "#core/llm/llm.ts";
-import { jobContext } from "./job-context.ts";
 import {
   buildPrompt,
   findMentions,
@@ -221,10 +220,20 @@ export type Runs = ReturnType<typeof createRuns>;
 /**
  * 创建消息和任务这一层。一个 server 进程只建一个，放在 `ApiDeps.runs` 里。它自己往 `hub` 上登记回调（`hub.listen`），
  * 不用在 `createHub` 时传；只管经它的 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
- * @param deps `events` 用来发 `message`、`part.delta`、`part`、`run` 和 `changed` 事件；`models` 用来查 Bot 选的模型
+ * @param deps `events` 用来发 `message`、`part.delta`、`part`、`run` 和 `changed` 事件；`models` 用来查 Bot 选的模型；
+ *   `jobContext` 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次，出错时这个 Bot 按「server 出错了，未执行」处理
  */
-export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Events }) {
-  const { db, hub, models, events } = deps;
+export function createRuns(deps: {
+  db: Db;
+  hub: Hub;
+  models: Models;
+  events: Events;
+  jobContext: (input: {
+    bot: { id: string; memory: string };
+    triggerId: string;
+  }) => Promise<Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments">>;
+}) {
+  const { db, hub, models, events, jobContext } = deps;
   const live = new Map<string, Live>();
   const endListeners: ((run: EndedRun) => void)[] = [];
 
@@ -574,7 +583,7 @@ export function createRuns(deps: { db: Db; hub: Hub; models: Models; events: Eve
   ): Promise<Woken> {
     const id = randomUUID();
     const fireId = wake.input.fireId ?? null;
-    const context = await jobContext(db, { bot, triggerId: wake.trigger.id });
+    const context = await jobContext({ bot, triggerId: wake.trigger.id });
     const { run, message } = await db.transaction(async (tx) => {
       const [runRow] = await tx
         .insert(runs)

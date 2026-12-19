@@ -4,10 +4,10 @@
  * （`core/http/body.ts` 的 `parseBody`）。全部功能迁完后删掉这个文件。
  *
  * 旧接口文件的写法：
- * - 接口要用的东西（数据库、hub、模型、往网页发事件……）都在 `ApiDeps` 这一个对象里：`main.ts` 建一次，传给 `createApi`，
- *   它再原样传给每个资源的函数，各自解构出要用的那几项。要加一项依赖：在 `ApiDeps` 里加一个字段并写清楚是什么，
- *   在 `main.ts` 和 `testing.ts` 的 `testDeps` 里各填一处。接口文件不自己建连接、不读环境变量。
- * - 出错时 `throw new HttpError(状态码, "一句中文原因")`（`core/http/errors.ts`），由 `createApi` 里的 `onError` 统一转成
+ * - 接口要用的东西（数据库、hub、模型、往网页发事件……）都在 `ApiDeps` 这一个对象里：`app.ts` 的 `assemble` 建一次，
+ *   经 `createApi` 原样传给每个资源的函数，各自解构出要用的那几项。要加一项依赖：在 `ApiDeps` 里加一个字段并写清楚是什么，
+ *   在 `assemble` 里填上（`main.ts` 和测试都经它装配）。接口文件不自己建连接、不读环境变量。
+ * - 出错时 `throw new HttpError(状态码, "一句中文原因")`（`core/http/errors.ts`），由 `handleError` 统一转成
  *   `{ "error": "原因" }`。处理函数里不自己拼错误响应。
  * - 请求体来自网络，不可信：处理函数的第一步用 `jsonBody`（`core/http/body.ts`）读出来，再用 `text` 这样的函数逐个取字段，
  *   拼成 `@minibot/protocol/api` 里对应的请求体类型，之后只用这个校验过的值。
@@ -25,7 +25,7 @@ import type { Persist } from "../persist.ts";
 import type { Routines } from "../routines.ts";
 import type { Runs } from "../runs.ts";
 
-/** 接口用到的全部依赖，`createApi` 和 `api/` 下每个资源的函数都收它。 */
+/** 接口用到的全部依赖，`app.ts` 的 `createApi` 和 `api/` 下每个资源的函数都收它。 */
 export type ApiDeps = {
   /** 数据库。 */
   db: Db;

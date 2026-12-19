@@ -68,7 +68,7 @@ export function createTeamMemory(deps: { db: Db; events: Events }) {
 
   return {
     /**
-     * 处理一次 `team_memory` 调用（hub 按 `calls.ts` 的表交过来）。`read` 返回全文；`append`、`replace` 在事务里锁住那一行改，
+     * 处理一次 `team_memory` 调用（hub 按 `tools.ts` 的表交过来）。`read` 返回全文；`append`、`replace` 在事务里锁住那一行改，
      * 记下改动的 Bot（`source.botId`）和时间，提交后发 `changed: memory`，返回改完的全文。
      * @throws `replace` 的原文没找到或出现多次时抛错，不改
      */

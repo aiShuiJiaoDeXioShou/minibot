@@ -5,18 +5,12 @@ import { eq } from "drizzle-orm";
 import { bots, channels, messages, settings, users } from "#core/db/schema/index.ts";
 import { createJoinKey } from "../join-key.ts";
 import { parseTimezone } from "../settings.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  TEST_JOIN_KEY,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
+import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 import { resolveServerUrl } from "#core/http/server-url.ts";
-import { createApi } from "./index.ts";
+import { createApi } from "../app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -59,7 +53,7 @@ test("时区名：只认 IANA 时区名，返回规范写法", () => {
 // 这一组测试按顺序进行，共用一套依赖。
 describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   const events: unknown[] = [];
 
@@ -68,7 +62,7 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     const page = new FakeSocket();
     deps.events.attach(page.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     page.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     for (const res of [
       await web.get("/api/chats"),
       await web.post("/api/chats", { name: "巡检" }),

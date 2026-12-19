@@ -8,12 +8,11 @@ import {
   connectRunner,
   credentialOf,
   joinRunner,
-  skipWithoutDatabase,
   TEST_HOST_KEY,
   TEST_JOIN_KEY,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+} from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testDeps } from "#testing/app.ts";
 
 const job = {
   machineId: "m2",

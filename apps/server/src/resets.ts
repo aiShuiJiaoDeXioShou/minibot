@@ -1,6 +1,6 @@
 /**
  * 重置密码的链接（找回密码）：生成、查是否还能用、用它设新密码、作废。只管数据，不碰 HTTP；
- * 网页的接口在 `api/password.ts`，server 那台机器上的命令 `minibot reset-password` 在 `reset-cli.ts`，两边共用这里。
+ * 网页的接口在 `api/password.ts`，server 那台机器上的命令 `minibot reset-password` 在 `cli/reset-password.ts`，两边共用这里。
  *
  * 和邀请链接一样：随机串只在生成时返回一次，数据库里存它的哈希（`auth.ts` 的 `newToken`、`hashToken`），一条只能用一次。
  * 有效期 24 小时。给同一个成员再生成一条时，之前没用过的标成作废（`revoked_at`），不删：打开旧链接时能说清楚它为什么不能用。

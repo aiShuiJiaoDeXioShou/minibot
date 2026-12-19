@@ -4,16 +4,10 @@ import type { Bot, Chat, ChatImpact, Message, ServerEvent } from "@minibot/proto
 import { eq } from "drizzle-orm";
 import type { Clock } from "../routines.ts";
 import { channels, messages, routines, runs } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -37,7 +31,7 @@ function recordingClock() {
 describe("删除群聊的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   const time = recordingClock();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let runner: FakeSocket;
   let bot: Bot;
@@ -45,7 +39,7 @@ describe("删除群聊的接口", { skip: skipWithoutDatabase }, () => {
 
   test("没登录 401；没有这个对话 404；Bot 自己的对话不能删（409）", async () => {
     deps = await testDeps(t.db, { clock: time.clock });
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     for (const res of [await web.get("/api/chats/x/impact"), await web.delete("/api/chats/x")])
       assert.deepEqual([res.status, res.body], [401, { error: "请先登录" }]);
     runner = await joinRunner(deps.hub);

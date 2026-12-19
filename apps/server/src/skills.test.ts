@@ -15,18 +15,12 @@ import type {
   SkillDetail,
   SkillFileContent,
 } from "@minibot/protocol/api";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
 import { checkSkill, jobSkills, parseBundle, pathProblem, splitSkillMd } from "./skills.ts";
 import type { UploadFile } from "./skills.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const md = (frontmatter: string, body = "# 做法\n\n1. 先看磁盘\n") =>
   `---\n${frontmatter}\n---\n${body}`;
@@ -237,8 +231,8 @@ const skillMdOf = (b: SkillBundle) =>
 // 按顺序进行，共用一套依赖：机器 m1 上有「主机」和「db-01」两个 Bot，各自有一次执行中的任务。
 describe("skill 工具和接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let app: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let app: TestDeps["http"];
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let hostBot: Bot;
@@ -299,7 +293,7 @@ describe("skill 工具和接口", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    app = createApi(deps);
+    app = deps.http;
     web = testClient(app);
     host = await joinRunner(deps.hub);
     await deps.persist.settled();

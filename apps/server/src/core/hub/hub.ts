@@ -15,7 +15,7 @@
  *
  * 由 server 执行的工具（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）的 `call` 按 `tool` 转给 `HubOptions.calls` 里登记的处理函数，
  * 结果用 `result` 发回；没有登记处理函数的种类回失败。按 `callId` 去重：runner 重连后会把没等到 `result` 的 `call` 再发一遍，
- * 这时不再执行，回的是第一次的结果。各个工具的业务逻辑不在这里，处理函数的表在 `calls.ts`（由装配的地方交给 `createHub`）。
+ * 这时不再执行，回的是第一次的结果。各个工具的业务逻辑不在这里，处理函数的表在 `tools.ts`（由 `app.ts` 交给 `createHub`）。
  *
  * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
  * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
@@ -175,7 +175,7 @@ export type Admit = (hello: Hello) => Admission | Promise<Admission>;
 // server 自己出了错（查不了数据库）时关闭 runner 连接用的关闭码：1011 是 WebSocket 标准的「服务端内部错误」，runner 会照常重连。
 const SERVER_ERROR = 1011;
 
-/** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`calls.ts` 的 `callHandlers` 建好这张表）。 */
+/** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`tools.ts` 的 `callHandlers` 建好这张表）。 */
 export type HubOptions = HubListener & { calls?: CallHandlers };
 
 type Outcome =

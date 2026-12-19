@@ -3,16 +3,10 @@ import { describe, test } from "node:test";
 import type { Bot, Chat, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, runs, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "小王", email: "boss@example.com", password: "correct horse" };
 
@@ -39,7 +33,7 @@ function speaker(ws: () => FakeSocket) {
 // 这一组测试按顺序进行：主机 m1（自动建的「主机」Bot）和 backup-01（m2）。
 describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let backup: FakeSocket;
@@ -67,7 +61,7 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     host = await joinRunner(deps.hub);
     backup = await joinRunner(deps.hub, { machineId: "m2", name: "backup-01", host: false });
     await deps.persist.settled();

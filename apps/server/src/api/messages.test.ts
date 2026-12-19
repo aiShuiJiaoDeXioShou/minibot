@@ -13,17 +13,11 @@ import type {
 import { eq } from "drizzle-orm";
 import type { EndedRun } from "../runs.ts";
 import { bots, messages, runs, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  loginableProvider,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { loginableProvider } from "#testing/models.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
@@ -57,7 +51,7 @@ function speaker(ws: () => FakeSocket) {
 // 这一组测试按顺序进行，共用一套依赖：主机 m1 上是自动建的「主机」，file-server（m2）上是「备份助手」和「db-01」。
 describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let fileServer: FakeSocket;
@@ -85,7 +79,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     for (const res of [
       await web.get("/api/chats/c/messages"),
       await web.post("/api/chats/c/messages", { text: "hi" }),
@@ -446,7 +440,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
       args: { command: "sleep 600" },
     });
 
-    const other = testClient(createApi(deps));
+    const other = testClient(deps.http);
     const invite = (await web.post<{ token: string }>("/api/invites")).body;
     await other.post(`/api/invites/${invite.token}/accept`, {
       name: "小王",
@@ -862,7 +856,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
 
     // 新的进程：内存里什么都没有，库里那一行还是 running。
     const restarted = await testDeps(t.db);
-    const web2 = testClient(createApi(restarted));
+    const web2 = testClient(restarted.http);
     await web2.post("/api/login", boss);
     assert.equal(await restarted.runs.recover(), 1);
     assert.equal(await restarted.runs.recover(), 0);

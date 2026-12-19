@@ -11,15 +11,10 @@ import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
 import { RESET_TTL } from "../resets.ts";
 import { passwordResets, sessions } from "#core/db/schema/index.ts";
-import {
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const wang = { name: "小王", email: "wang@example.com", password: "battery staple" };
@@ -32,8 +27,8 @@ const sessionIdOf = (setCookie: string[]) => hashToken(setCookie[0]!.split(";")[
 // 这一组测试按顺序进行，共用一套依赖：老板建账号，邀请小王注册。
 describe("改密码和重置链接的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
-  let api: ReturnType<typeof createApi>;
+  let deps: TestDeps;
+  let api: TestDeps["http"];
   let admin: Client;
   let wangId: string;
   let bossId: string;
@@ -53,7 +48,7 @@ describe("改密码和重置链接的接口", { skip: skipWithoutDatabase }, () 
 
   test("没登录时改密码、生成重置链接都是 401；查和用重置链接不用登录", async () => {
     deps = await testDeps(t.db);
-    api = createApi(deps);
+    api = deps.http;
     admin = testClient(api);
     for (const res of [
       await admin.post("/api/password", { current: "a", password: "12345678" }),

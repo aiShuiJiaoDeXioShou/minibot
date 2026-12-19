@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TeamMemoryArgs } from "@minibot/protocol";
 import type { Bot, ServerEvent, TeamMemory } from "@minibot/protocol/api";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
 import { appendParagraph, replaceOnce } from "./team-memory.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 describe("团队记忆的文字处理", () => {
   test("追加：另起一段，和原文之间空一行；原文为空时就是这一段", () => {
@@ -51,7 +45,7 @@ const jobs = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job");
 // 按顺序进行，共用一套依赖：主机 m1 上是「主机」Bot，m2 上是「db-01」，两个 Bot 各有一个执行中的任务。
 describe("team_memory 工具", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let other: FakeSocket;
@@ -76,7 +70,7 @@ describe("team_memory 工具", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     host = await joinRunner(deps.hub);
     other = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();

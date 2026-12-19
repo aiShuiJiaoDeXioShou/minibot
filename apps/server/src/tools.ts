@@ -1,6 +1,6 @@
 /**
- * 由 server 执行的工具调用（runner 发 `call`）按种类交给谁处理，一种一行：hub 收到 `call` 后按 `tool` 查这张表（`HubOptions.calls`）。
- * `main.ts` 和测试的 `testing.ts` 都用这里的 `callHandlers` 建表，所以加一种工具只改这一处。
+ * Bot 工具在 server 这边的处理函数，一种一行：runner 发 `call` 时，hub 按 `tool` 查这张表（`HubOptions.calls`）。
+ * `app.ts` 的装配用这里的 `callHandlers` 建表交给 hub（`main.ts` 和测试都经它），所以加一种工具只改这一处。
  *
  * hub 要先建好，`runs`、`routines` 这些模块才能建（它们用到 hub），所以表里的处理函数经 `deps()` 在被调用时才取依赖，
  * 不在建表时取。还没有处理函数的种类不写进表，hub 回失败「server 还不支持 xx 工具」。

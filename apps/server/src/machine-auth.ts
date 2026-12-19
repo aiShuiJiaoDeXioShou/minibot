@@ -37,17 +37,6 @@ export function sameSecret(a: string, b: string): boolean {
 }
 
 /**
- * 只核对加入密钥、不碰数据库的鉴权，给不连数据库的 hub 测试用：加入密钥对的一律接受，带机器凭证的一律拒绝。
- * @param joinKey 加入密钥
- */
-export function joinKeyOnly(joinKey: string): (hello: Hello) => Admission {
-  return (hello) =>
-    hello.joinKey !== undefined && sameSecret(hello.joinKey, joinKey)
-      ? { ok: true, hello }
-      : { ok: false, reason: REJECT_REASON.joinKey };
-}
-
-/**
  * 创建握手鉴权，结果交给 `createHub`。
  * @param joinKey 现在生效的团队加入密钥，每次有新机器加入时调用一次，所以更换后立刻按新的核对
  * @param hostKey 主机加入密钥，只交给 server 自己拉起的主机 runner

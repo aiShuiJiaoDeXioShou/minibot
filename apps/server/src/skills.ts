@@ -1,7 +1,7 @@
 /**
  * 技能（D4）：`skill` 工具的管理动作（`install`、`list`、`remove`、`move`）在 server 这边的处理函数、按 Agent Skills 的规则校验、
  * 任务下发时这个 Bot 能用的技能清单、runner 取用时给的全部文件，以及网页只读接口用的查询。
- * 存在 `skills`、`skill_files` 两张表里；接口在 `api/skills.ts`，`skill` 的 `call` 经 `calls.ts` 交到 `createSkills` 的 `handle`。
+ * 存在 `skills`、`skill_files` 两张表里；接口在 `api/skills.ts`，`skill` 的 `call` 经 `tools.ts` 交到 `createSkills` 的 `handle`。
  *
  * 几个不明显的选择：
  * - 规则（PRD S-1、S-2）在 `checkSkill` 里一次查完，违反几条就列几条，Bot 一次就能改对。Claude 的两条额外限制
@@ -509,7 +509,7 @@ const missing = (name: string, owner?: OwnerArg) =>
     ? `没有${ownerText(owner)}技能 ${name}。用 list 看看你能用哪些`
     : `没有叫 ${name} 的技能（只能操作团队共享的和你自己的）。用 list 看看你能用哪些`;
 
-/** 技能的处理函数，建一次，交给 `calls.ts` 的表。 */
+/** 技能的处理函数，建一次，交给 `tools.ts` 的表。 */
 export type Skills = ReturnType<typeof createSkills>;
 
 /**

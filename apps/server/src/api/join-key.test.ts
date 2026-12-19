@@ -4,29 +4,22 @@ import { REJECT_CODE } from "@minibot/protocol";
 import type { ServerEvent, Settings } from "@minibot/protocol/api";
 import { createJoinKey } from "../join-key.ts";
 import { settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  TEST_JOIN_KEY,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
 describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   const events: ServerEvent[] = [];
 
   test("没登录 401；更换后新密钥立刻生效、存进数据库，已经连着的机器不受影响，发 changed", async () => {
     deps = await testDeps(t.db);
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     const anonymous = await web.post("/api/settings/join-key");
     assert.deepEqual([anonymous.status, anonymous.body], [401, { error: "请先登录" }]);
     const host = await joinRunner(deps.hub);
@@ -90,7 +83,7 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
     const [before] = await t.db.select().from(settings);
     const fixed = createJoinKey(t.db, { stored: before!.joinKey, env: "from-env" });
     const envDeps = await testDeps(t.db, { joinKey: fixed });
-    const client = testClient(createApi(envDeps));
+    const client = testClient(envDeps.http);
     await client.post("/api/login", boss);
     const current = await client.get<Settings>("/api/settings");
     assert.deepEqual([current.body.joinKey, current.body.joinKeyFromEnv], ["from-env", true]);

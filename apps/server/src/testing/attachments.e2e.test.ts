@@ -19,12 +19,11 @@ import {
 } from "@earendil-works/pi-ai";
 import type { Bot, FileRef, Message, MessagePage } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
-import { Hono } from "hono";
 import { WebSocketServer } from "ws";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
-import { createModels, streamHandler } from "#core/llm/llm.ts";
-import { skipWithoutDatabase, TEST_HOST_KEY, testDeps, useTestDatabase } from "./testing.ts";
+import { createModels } from "#core/llm/llm.ts";
+import { skipWithoutDatabase, useTestDatabase } from "./database.ts";
+import { TEST_HOST_KEY } from "./runner.ts";
+import { testDeps, type TestDeps } from "./app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-attach-e2e-"));
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
@@ -89,12 +88,10 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
     });
     models.registerNativeProvider(faux.provider);
     faux.setResponses(Array.from({ length: 30 }, () => (context) => respond(context.messages)));
-    const deps: ApiDeps = await testDeps(t.db, { models });
+    const deps: TestDeps = await testDeps(t.db, { models });
 
-    const app = new Hono();
-    const stream = streamHandler(models, deps.hub.authorize);
-    app.post("/api/stream", (c) => stream(c.req.raw));
-    app.route("/", createApi(deps));
+    // 装配好的 HTTP 应用里已经有 `/api/stream`：runner 进程经它请求模型。
+    const app = deps.http;
     const server = serve({ fetch: app.fetch, port: 0 });
     await new Promise((r) => server.once("listening", r));
     const wss = new WebSocketServer({ noServer: true });
@@ -104,7 +101,7 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
     closeServer = () => server.close();
     const { port } = server.address() as AddressInfo;
 
-    const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+    const cli = fileURLToPath(new URL("../../../cli/src/cli.ts", import.meta.url));
     const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
       env: { ...process.env, MINIBOT_HOME: home },

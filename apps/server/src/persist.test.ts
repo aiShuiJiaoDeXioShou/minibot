@@ -2,18 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { ApiDeps } from "./api/http.ts";
 import { bots, channels, machines, runs, settings } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 // 接一条假的网页连接，收集发给网页的事件。
-function watch(deps: ApiDeps): ServerEvent[] {
+function watch(deps: TestDeps): ServerEvent[] {
   const page = new FakeSocket();
   deps.events.attach(page.asWebSocket(), {
     sessionId: "s1",

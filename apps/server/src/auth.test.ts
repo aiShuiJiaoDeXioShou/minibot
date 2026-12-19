@@ -12,7 +12,7 @@ import {
 } from "./auth.ts";
 import { SESSION_COOKIE, SESSION_TTL } from "#core/http/cookie.ts";
 import { sessions } from "#core/db/schema/index.ts";
-import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 
 test("密码哈希每次不同，都能验证", async () => {
   const a = await hashPassword("correct horse");

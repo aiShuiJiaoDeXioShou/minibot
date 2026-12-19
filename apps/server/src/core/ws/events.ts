@@ -54,7 +54,7 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
 /** 在线的网页连接，以及往它们发事件、收它们消息的入口。 */
 export type Events = ReturnType<typeof createEvents>;
 
-/** 创建事件推送。一个 server 进程只建一个，放在接口的依赖对象里（`ApiDeps.events`）传给要发事件的模块。 */
+/** 创建事件推送。一个 server 进程只建一个（`app.ts` 装配时建），传给要发事件的模块。 */
 export function createEvents() {
   const clients = new Map<WebSocket, WebClient>();
   const handlers = new Map<string, Handler<ClientMessage["type"]>>();

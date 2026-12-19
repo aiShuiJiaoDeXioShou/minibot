@@ -4,8 +4,9 @@ import type { Invite, InviteStatus, Member, SessionState } from "@minibot/protoc
 import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
 import { invites, users } from "#core/db/schema/index.ts";
-import { skipWithoutDatabase, testClient, testDeps, useTestDatabase } from "../testing.ts";
-import { createApi } from "./index.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const wang = { name: "小王", email: "wang@example.com", password: "battery staple" };
@@ -18,7 +19,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
   const invite = async () => (await admin.post<Invite>("/api/invites")).body;
 
   test("没登录不能生成邀请；登录后生成的邀请 7 天有效，数据库里只有哈希", async () => {
-    const api = createApi(await testDeps(t.db));
+    const api = (await testDeps(t.db)).http;
     admin = testClient(api);
     assert.equal((await admin.post("/api/invites")).status, 401);
     await admin.post("/api/setup", boss);
@@ -35,7 +36,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("没登录也能查邀请是否有效", async () => {
-    const guest = testClient(createApi(await testDeps(t.db)));
+    const guest = testClient((await testDeps(t.db)).http);
     const { token, expiresAt } = await invite();
     assert.deepEqual((await guest.get("/api/invites/" + token)).body, { valid: true, expiresAt });
     const wrong = await guest.get<InviteStatus>("/api/invites/not-a-token");
@@ -47,7 +48,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
     const deps = await testDeps(t.db);
     const published: unknown[] = [];
     deps.events.publish = (event) => void published.push(event);
-    const api = createApi(deps);
+    const api = deps.http;
     const guest = testClient(api);
     const { token } = await invite();
     const res = await guest.post<SessionState>(`/api/invites/${token}/accept`, wang);
@@ -88,7 +89,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("过期的、不存在的邀请不能注册", async () => {
-    const guest = testClient(createApi(await testDeps(t.db)));
+    const guest = testClient((await testDeps(t.db)).http);
     const { token } = await invite();
     await t.db
       .update(invites)
@@ -107,7 +108,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("邮箱已经注册过、内容不对时不占用邀请", async () => {
-    const guest = testClient(createApi(await testDeps(t.db)));
+    const guest = testClient((await testDeps(t.db)).http);
     const { token } = await invite();
     const taken = await guest.post(`/api/invites/${token}/accept`, {
       ...wang,
@@ -128,7 +129,7 @@ describe("邀请和成员的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("两个人同时用同一条邀请，只有一个注册成功", async () => {
-    const api = createApi(await testDeps(t.db));
+    const api = (await testDeps(t.db)).http;
     const { token } = await invite();
     const count = async () => (await t.db.select().from(users)).length;
     const before = await count();

@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import { assertVersion, DatabaseSetupError, openDatabase } from "./client.ts";
 import { bots, channels, machines, messages, routines, runs } from "#core/db/schema/index.ts";
-import { skipWithoutDatabase, useTestDatabase } from "../../testing.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 
 test("没有 DATABASE_URL 时说明要设什么", async () => {
   await assert.rejects(openDatabase(undefined), (error: Error) => {

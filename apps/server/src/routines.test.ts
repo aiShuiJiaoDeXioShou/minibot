@@ -3,8 +3,6 @@ import { describe, test } from "node:test";
 import type { RoutineArgs } from "@minibot/protocol";
 import type { Bot, Chat, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
 import {
   type Clock,
   checkCron,
@@ -16,14 +14,10 @@ import {
   WEBHOOK_BODY_MAX,
 } from "./routines.ts";
 import { routines } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "./testing.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const SH = "Asia/Shanghai";
 const NY = "America/New_York";
@@ -195,7 +189,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
 describe("例行任务", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   const time = fakeClock(T0);
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let fileServer: FakeSocket;
@@ -250,7 +244,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     host = await joinRunner(deps.hub);
     fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
@@ -609,7 +603,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
   test("webhook：POST 的 JSON 和纯文本、GET 的查询参数原样附在指令后面，立即返回 202", async () => {
     const [alert] = await t.db.select().from(routines).where(eq(routines.name, "告警排查"));
     const url = `/hook/${alert!.webhookToken}`;
-    const app = createApi(deps);
+    const app = deps.http;
 
     const json = await app.request(`${url}?source=grafana`, {
       method: "POST",
@@ -653,7 +647,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
 
   test("webhook：随机串不存在 404，停用的 409，正文太大 413，HEAD 405，都不触发", async () => {
     const [alert] = await t.db.select().from(routines).where(eq(routines.name, "告警排查"));
-    const app = createApi(deps);
+    const app = deps.http;
     const missing = await app.request("/hook/nope", { method: "POST", body: "x" });
     assert.deepEqual([missing.status, await missing.json()], [404, { error: "没有这个 webhook" }]);
 
@@ -685,7 +679,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     say(host, groupJob, "好");
     const token = (await row(idIn(created)))!.webhookToken!;
     const before = jobs(fileServer).length;
-    const res = await createApi(deps).request(`/hook/${token}`, {
+    const res = await deps.http.request(`/hook/${token}`, {
       method: "POST",
       body: "@db-01 快来",
     });

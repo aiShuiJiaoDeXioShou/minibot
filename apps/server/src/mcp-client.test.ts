@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { connectHttp, connectStdio, McpError, McpSettingsError } from "./mcp-client.ts";
-import { FAKE_PNG, FAKE_STDIO_PATH, startFakeHttpMcp } from "./mcp-fake.ts";
+import { FAKE_PNG, FAKE_STDIO_PATH, startFakeHttpMcp } from "#testing/mcp-fake.ts";
 
 const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/" };
 const options = { timeoutMs: 5000 };

@@ -3,16 +3,10 @@ import { describe, test } from "node:test";
 import type { Bot, Member, Overview, Routine } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { connections, deliverables, files, routines, skills } from "#core/db/schema/index.ts";
-import {
-  joinRunner,
-  type FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, type FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const jobs = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job");
@@ -28,7 +22,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
 // 按顺序进行：主机 m1 上是「主机」Bot，m2 上是「db-01」，另有一个没有机器的「备用」。
 describe("看板概况", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let hostBot: Bot;
@@ -43,7 +37,7 @@ describe("看板概况", { skip: skipWithoutDatabase }, () => {
 
   test("没登录时 401", async () => {
     deps = await testDeps(t.db);
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     assert.equal((await web.get("/api/overview")).status, 401);
   });
 

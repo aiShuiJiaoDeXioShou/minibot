@@ -1,11 +1,8 @@
 /**
- * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接、
- * 在 `/ws` 上接受网页的连接（`core/ws/sockets.ts`），在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
- *
- * 各模块之间怎么接在这里定：hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库，任务的回复和结果由 `runs.ts` 写库
- * （它自己往 hub 上登记），写完由 `core/ws/events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
+ * server 进程：读配置（环境变量），检查数据库并执行迁移（PRD D-3），用 `app.ts` 装配好各模块，提供 HTTP 接口和网页，
+ * 在 `/ws/runner` 和 `/ws` 上接受 runner 和网页的 WebSocket 连接（`core/ws/sockets.ts`）；开始监听后在本机拉起主机 runner（PRD D-8）。
+ * 各模块之间怎么接不在这里定，见 `app.ts`；这里只管进程：配置、端口、后台工作的开始和停止、主机 runner 这个子进程、退出信号。
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
- * Bot 调由 server 执行的工具（`routine` 等）时，hub 按 `calls.ts` 的表转给各自的模块；hub 要先建好（`runs`、`routines` 都用到它），所以表里经一个函数取模块。
  *
  * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
  * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
@@ -15,32 +12,14 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
-import type { ApiDeps } from "./api/http.ts";
-import { createApi } from "./api/index.ts";
-import { findSession } from "./auth.ts";
 import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
-import { callHandlers } from "./calls.ts";
-import { createConnections } from "./connections.ts";
-import { createEvents } from "#core/ws/events.ts";
-import { createFileStore, startSweeping } from "./files.ts";
-import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
-import { createHub } from "#core/hub/hub.ts";
-import { createJoinKey, newJoinKey } from "./join-key.ts";
-import {
-  createModels,
-  credentialEnvNames,
-  settleCredentials,
-  streamHandler,
-} from "#core/llm/llm.ts";
-import { createMachineAuth } from "./machine-auth.ts";
-import { createPersist } from "./persist.ts";
-import { createTeamMemory } from "./team-memory.ts";
-import { createRoutines } from "./routines.ts";
-import { createRuns } from "./runs.ts";
-import { createSkills } from "./skills.ts";
-import { loadSettings } from "./settings.ts";
+import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/llm.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
+import { assemble } from "./app.ts";
+import { startSweeping } from "./files.ts";
+import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
+import { createJoinKey, newJoinKey } from "./join-key.ts";
+import { loadSettings } from "./settings.ts";
 
 // 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
 function configError(message: string): never {
@@ -69,29 +48,8 @@ const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
 // 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。
 const credentialEnv = await credentialEnvNames(models);
-const events = createEvents();
-const persist = createPersist(db, events);
-const teamMemory = createTeamMemory({ db, events });
 // 主机加入密钥：每次启动生成，只交给自己拉起的主机 runner，凭它以主机加入（团队的加入密钥不能）。不存库、不打印。
 const hostKey = newJoinKey();
-const admit = createMachineAuth({ db, events, joinKey: joinKey.current, hostKey });
-const hub = createHub(admit, {
-  onConnect: persist.connected,
-  onDisconnect: persist.disconnected,
-  onLedger: persist.ledger,
-  onMemory: persist.memory,
-  onLateMemory: persist.lateMemory,
-  calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
-});
-const runs = createRuns({ db, hub, models, events });
-const skills = createSkills({ db, events });
-const connections = createConnections({
-  db,
-  hub,
-  events,
-  reservedEnv: credentialEnv,
-  settled: runs.settled,
-});
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;
@@ -101,50 +59,33 @@ const localAddress =
     : host.includes(":")
       ? `[${host}]`
       : host;
-const routines = createRoutines({
+const app = assemble({
   db,
-  runs,
-  events,
+  models,
+  joinKey,
+  hostKey,
   serverUrl,
   fallbackUrl: `http://localhost:${port}`,
+  reservedEnv: credentialEnv,
 });
+const { runs, routines, connections } = app;
 const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await routines.start();
 void connections.start();
-const files = createFileStore(db);
 // 删 Bot、删对话、删成果之后没人引用的文件，和一直没发出去的附件，每小时清一次。
-startSweeping(files);
-const deps: ApiDeps = {
-  db,
-  hub,
-  models,
-  events,
-  persist,
-  runs,
-  routines,
-  connections,
-  files,
-  joinKey,
-  serverUrl,
-};
+startSweeping(app.files);
 
-const app = new Hono();
-app.get("/api/health", (c) => c.json({ ok: true }));
-const stream = streamHandler(models, hub.authorize);
-app.post("/api/stream", (c) => stream(c.req.raw));
-// 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到下面的网页上。
-app.route("/", createApi(deps));
-// 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。
+// 构建后 web 在 bundle 旁边的 web/；开发时没有这个目录，页面由 vite 提供。挂在全部接口后面。
 const webRoot = fileURLToPath(new URL("./web", import.meta.url));
 if (existsSync(webRoot)) {
-  app.use("*", serveStatic({ root: webRoot }));
+  app.http.use("*", serveStatic({ root: webRoot }));
   // 前端路由的地址（如 /machines）没有对应的文件，一律返回 index.html。
-  app.get("*", serveStatic({ root: webRoot, path: "index.html" }));
+  app.http.get("*", serveStatic({ root: webRoot, path: "index.html" }));
 }
 
 // 加入密钥不打印：日志（装成服务后是 journal）比网页的设置页有更多人看得到。
-const server = serve({ fetch: app.fetch, port, ...(host && { hostname: host }) }, () => {
+const server = serve({ fetch: app.http.fetch, port, ...(host && { hostname: host }) }, () => {
   console.log(`server: http://${host ?? "localhost"}:${port}（加入密钥在网页的「设置」里查看）`);
   spawnHostRunner();
 });
@@ -155,15 +96,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   throw error;
 });
 
-mountSockets(server, {
-  hub,
-  events,
-  // `/ws` 的握手按 cookie 认成员，和 HTTP 接口认的是同一个登录会话。
-  authenticate: async (cookie) => {
-    const session = await findSession(db, cookie);
-    return session && { sessionId: session.id, member: session.member };
-  },
-});
+mountSockets(server, app);
 
 let stopping = false;
 let hostRunner: ReturnType<typeof spawn> | undefined;

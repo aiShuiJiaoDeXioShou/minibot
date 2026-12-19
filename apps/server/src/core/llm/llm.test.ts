@@ -16,7 +16,7 @@ import {
   modelProblem,
   streamHandler,
 } from "./llm.ts";
-import { loginableProvider } from "../../testing.ts";
+import { loginableProvider } from "#testing/models.ts";
 
 async function setup() {
   const models = await createModels(mkdtempSync(join(tmpdir(), "minibot-llm-")));

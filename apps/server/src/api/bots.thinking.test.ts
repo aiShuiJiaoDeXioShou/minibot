@@ -6,16 +6,10 @@ import { describe, test } from "node:test";
 import { fauxProvider } from "@earendil-works/pi-ai";
 import type { Bot, Provider, ServerEvent } from "@minibot/protocol/api";
 import { createModels } from "#core/llm/llm.ts";
-import {
-  joinRunner,
-  FakeSocket,
-  skipWithoutDatabase,
-  testClient,
-  testDeps,
-  useTestDatabase,
-} from "../testing.ts";
-import type { ApiDeps } from "./http.ts";
-import { createApi } from "./index.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "小王", email: "boss@example.com", password: "correct horse" };
 const lastJob = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job").at(-1);
@@ -23,7 +17,7 @@ const lastJob = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job").at(-
 // 按顺序进行：主机 m1 上自动建的「主机」Bot。模型 `faux/think` 支持思考，`faux/plain` 不支持。
 describe("Bot 的思考强度", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
-  let deps: ApiDeps;
+  let deps: TestDeps;
   let web: ReturnType<typeof testClient>;
   let host: FakeSocket;
   let bot: Bot;
@@ -56,7 +50,7 @@ describe("Bot 的思考强度", { skip: skipWithoutDatabase }, () => {
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
     browser.send = (text) => void events.push(JSON.parse(text));
-    web = testClient(createApi(deps));
+    web = testClient(deps.http);
     host = await joinRunner(deps.hub);
     await deps.persist.settled();
     await web.post("/api/setup", boss);

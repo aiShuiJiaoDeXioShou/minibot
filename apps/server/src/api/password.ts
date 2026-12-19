@@ -1,7 +1,7 @@
 /**
  * 密码的接口：改自己的密码（`POST /password`），找回密码用的重置链接——给别的成员生成（`POST /members/:id/reset`）、
  * 查是否还能用（`GET /resets/:token`）、用它设新密码并登录（`POST /resets/:token/accept`）。后两个不用登录：拿到链接的人登不上。
- * 产品不发邮件，重置链接由生成它的成员自己转交；谁都登不上时在 server 上执行 `minibot reset-password`（`reset-cli.ts`）。
+ * 产品不发邮件，重置链接由生成它的成员自己转交；谁都登不上时在 server 上执行 `minibot reset-password`（`cli/reset-password.ts`）。
  *
  * 改密码和重置后，这个成员别的登录会话一律失效，已经连着的 `/ws` 也断开（`events.closeSession`），
  * 网页收到断开后重新取登录状态，回到登录页。
