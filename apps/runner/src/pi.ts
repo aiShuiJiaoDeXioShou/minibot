@@ -11,7 +11,7 @@ import {
   streamProxy,
 } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { JobEvent, JobModel, JobStatus } from "@minibot/protocol";
+import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
 import { type Msg, planCompaction, type Session } from "./sessions.ts";
 import { type ToolDef, truncate } from "./tools.ts";
 
@@ -30,6 +30,8 @@ export type RunOptions = {
   serverUrl: string;
   token: string;
   model: JobModel;
+  /** 思考强度，交给主任务的 `Agent` 作为 `thinkingLevel`；不写等于 `off`。压缩上下文的那次请求总是不思考。 */
+  thinking?: Thinking;
   systemPrompt: string;
   session: Session;
   tools: ToolDef[];
@@ -113,6 +115,7 @@ export function startAgent(o: RunOptions): AgentRun {
     streamProxy(m, context, { ...options, authToken: o.token, proxyUrl: o.serverUrl });
 
   async function summarize(messages: AgentMessage[], signal?: AbortSignal): Promise<string> {
+    // 摘要不需要思考，`thinkingLevel` 不写就是 off。
     const agent = new Agent({ initialState: { systemPrompt: SUMMARY_PROMPT, model }, streamFn });
     signal?.addEventListener("abort", () => agent.abort(), { once: true });
     await agent.prompt(transcript(messages));
@@ -142,6 +145,7 @@ export function startAgent(o: RunOptions): AgentRun {
     initialState: {
       systemPrompt: o.systemPrompt,
       model,
+      thinkingLevel: o.thinking ?? "off",
       tools: o.tools.map(toAgentTool),
       messages: o.session.messages as AgentMessage[],
     },

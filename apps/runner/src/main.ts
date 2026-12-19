@@ -167,6 +167,7 @@ async function runJob(job: Job, state: Running) {
     serverUrl,
     token: job.token,
     model: job.model,
+    ...(job.thinking && { thinking: job.thinking }),
     systemPrompt,
     session,
     tools: jobTools(ctx),
