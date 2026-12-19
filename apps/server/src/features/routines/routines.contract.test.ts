@@ -142,9 +142,22 @@ describe("例行任务的契约", { skip: skipWithoutDatabase }, () => {
         "  发到：你自己的对话",
         "  指令：排查",
         "",
-        "把webhook 链接告诉成员。",
+        "把 webhook 链接告诉成员。",
       ].join("\n"),
     );
+  });
+
+  test("create：定时和 webhook 都有时两样都告诉成员，webhook 和前面的中文之间有空格", async () => {
+    const content = await ok({
+      action: "create",
+      name: "夜间备份",
+      instruction: "备份",
+      schedule: { cron: "0 2 * * *" },
+      webhook: true,
+    });
+    assert.ok(content.endsWith("\n\n把下次触发时间和 webhook 链接告诉成员。"), content);
+    // 后面的测试按名下有两条来断言，这条删掉。
+    await ok({ action: "delete", id: idIn(content) });
   });
 
   test("create：名称、指令、cron、at、时区、重名不对时的原文逐字，不建、不发事件", async () => {

@@ -84,7 +84,8 @@ export function routineTool(routines: RoutinesService) {
       const { routine } = created;
       const tell = [
         ...(routine.nextAt !== undefined ? ["下次触发时间"] : []),
-        ...(routine.webhook ? ["webhook 链接"] : []),
+        // 前面挨着的是「把」或「和」：中文和英文之间留一个空格，和网页拼句子的规则一样（DESIGN.md「Voice & Content Strategy」）。
+        ...(routine.webhook ? [" webhook 链接"] : []),
       ].join("和");
       return {
         content: `已创建例行任务：\n${describe(created, false)}\n\n把${tell}告诉成员。`,
