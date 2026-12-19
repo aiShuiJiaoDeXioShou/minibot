@@ -1,7 +1,9 @@
 /**
  * server 上存着的文件：D2 的成果、D7 的附件共用的文件信息，成果，以及全部文件占了多大。
- * 文件的下载、预览和上传不是 JSON 接口，路径见 `endpoints.ts` 的 `RawApi`。
+ * 文件的下载、预览和上传不是 JSON 接口，路径见 `endpoints.ts` 的 `RawApi`。成果列表的查询参数写成 zod schema，server 用它校验。
  */
+import { z } from "zod";
+import { limitParam } from "./fields.ts";
 
 /** 成果和附件的预览方式：`text` 按纯文本显示，`markdown` 渲染成 Markdown，`image` 显示成图片，`html` 在隔离的 iframe 里渲染，`pdf` 打开浏览器默认的 PDF 查看方式；不能预览的没有这个字段。 */
 export type FilePreview = "text" | "markdown" | "image" | "html" | "pdf";
@@ -35,9 +37,15 @@ export type Deliverable = {
 
 /**
  * `GET /api/deliverables` 的查询参数（D2，看板的「成果」先显示最近 50 条，往下接着取）：`before` 是上一页最后一份成果的 id，
- * 只取比它早的；`limit` 是最多几份（1～200）。都不写时返回全部。
+ * 只取比它早的；`limit` 是最多几份（1～200）。都不写时返回全部。`before` 是不是现有的成果由 server 查库判断。
  */
-export type DeliverablesQuery = { before?: string; limit?: number };
+export const deliverablesQuerySchema = z.object({
+  before: z.string().optional(),
+  limit: limitParam(200).optional(),
+});
+
+/** `GET /api/deliverables` 的查询参数，见 `deliverablesQuerySchema`。 */
+export type DeliverablesQuery = z.infer<typeof deliverablesQuerySchema>;
 
 /** `GET /api/files/usage` 的响应（PRD F-1）：server 上存着的全部文件（成果、附件、还没发出去的附件）一共几个、多少字节。 */
 export type FileUsage = { count: number; bytes: number };

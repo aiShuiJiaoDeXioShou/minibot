@@ -1,7 +1,11 @@
 /**
  * 对话里的消息：消息由哪几种段落组成、作者是谁、Bot 的回复对应的那次任务，以及分页取消息、发消息的请求和响应。
+ * 查询参数和请求体写成 zod schema：server 收到时用它校验，报的就是这里写的中文原因。
  */
+import { z } from "zod";
+import { ATTACHMENTS_MAX } from "#common/files.ts";
 import type { JobStatus } from "#common/job-status.ts";
+import { limitParam } from "./fields.ts";
 import type { FileRef } from "./files.ts";
 import type { Owner } from "./skills.ts";
 
@@ -183,17 +187,49 @@ export type Message = {
 
 /**
  * `GET /api/chats/:id/messages` 的查询参数。不写 `before` 取最新的一页；往上翻时把手里最早一条消息的 id 作为 `before`。
- * `limit` 默认 50，最大 200。
+ * `limit` 默认 50，最大 200。`before` 是不是这个对话里的消息由 server 查库判断。
  */
-export type MessagesQuery = { before?: string; limit?: number | undefined };
+export const messagesQuerySchema = z.object({
+  before: z.string().optional(),
+  limit: limitParam(200).optional(),
+});
+
+/** `GET /api/chats/:id/messages` 的查询参数，见 `messagesQuerySchema`。 */
+export type MessagesQuery = z.infer<typeof messagesQuerySchema>;
 
 /** 一页消息，按时间从早到晚排。`hasMore` 为真表示更早的还有。 */
 export type MessagePage = { messages: Message[]; hasMore: boolean };
 
+const ATTACHMENTS_ERROR = "附件要是文件 id 的列表";
+
+// 一个附件的文件 id：最多 100 个字符的字符串。
+const attachmentId = z
+  .string({ error: ATTACHMENTS_ERROR })
+  .refine((id) => id.length <= 100, ATTACHMENTS_ERROR);
+
 /**
  * `POST /api/chats/:id/messages` 的请求体。Bot 的对话里这条消息直接交给那个 Bot；群聊里用 `@Bot名` 指定，
  * 可以同时 @ 多个，没有 @ 任何 Bot 的消息不触发任务（PRD C-1、C-2）。
- * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个；每个只能用在一条消息里。
- * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个。
+ * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个，不能重复；每个只能用在一条消息里。
+ * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个；去掉首尾空白后再数。
+ * 附件先检查、文字后检查，报第一个不合格的原因。文件存不存在、是不是自己上传的、用过没有，由 server 查库判断。
  */
-export type SendMessageBody = { text: string; attachments?: string[] };
+export const sendMessageBodySchema = z
+  .object({
+    attachments: z
+      .array(attachmentId, { error: ATTACHMENTS_ERROR })
+      .refine((ids) => ids.length <= ATTACHMENTS_MAX, `一条消息最多带 ${ATTACHMENTS_MAX} 个附件`)
+      .refine((ids) => new Set(ids).size === ids.length, "附件里有重复的文件")
+      .optional(),
+    text: z
+      .string({ error: "请填写消息" })
+      .trim()
+      .refine((text) => text.length <= 20_000, "消息不能超过 20000 个字符"),
+  })
+  .refine((body) => body.text !== "" || (body.attachments ?? []).length > 0, {
+    message: "请填写消息",
+    path: ["text"],
+  });
+
+/** `POST /api/chats/:id/messages` 的请求体，见 `sendMessageBodySchema`。 */
+export type SendMessageBody = z.infer<typeof sendMessageBodySchema>;

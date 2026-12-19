@@ -1,5 +1,5 @@
 /**
- * 网页请求体的 schema 共用的写法：文字字段、模型的写法。只在本包里用，包入口不导出。
+ * 网页请求的 schema 共用的写法：请求体的文字字段、模型的写法、查询参数里分页的 `limit`。只在本包里用，包入口不导出。
  *
  * 报错是给人看的中文原文，和 server 原来逐个取字段校验时的一字不差（测试、`docs/deploy.md` 和 README 里引用的是这些原文）。
  * 一个字段不合格时 zod 会给出几条原因，server 只报第一条（`core/http/body.ts`），所以检查按原来的先后排。
@@ -33,3 +33,15 @@ const MODEL_ERROR = "模型要写成 provider/id 的形式";
 export const modelRef = z
   .string({ error: MODEL_ERROR })
   .refine((ref) => ref.length <= 200 && ref.includes("/"), MODEL_ERROR);
+
+/**
+ * 查询参数里的 `limit`：最多三位的十进制数字，值在 1 到 `max` 之间，解析成数字。不合格时报「limit 要是 1 到 <max> 之间的整数」。
+ * 查询参数收到时都是字符串，所以输入是字符串；推出的类型是数字，网页按数字填，拼进地址时转成字符串。
+ */
+export function limitParam(max: number) {
+  const error = `limit 要是 1 到 ${max} 之间的整数`;
+  return z
+    .string({ error })
+    .refine((raw) => /^\d{1,3}$/.test(raw) && Number(raw) >= 1 && Number(raw) <= max, error)
+    .transform(Number);
+}
