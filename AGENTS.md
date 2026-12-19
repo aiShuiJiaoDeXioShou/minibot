@@ -71,7 +71,7 @@
 - **用相对路径引用别的包。** 跨包只能用包名（如 `@minibot/protocol`），并在本包的 `package.json` 里声明。server 和 runner 互相不引用，只通过 protocol 交换消息。oxlint 会报错。
 - **依赖加错地方，或者加了不用。** 依赖加到用它的那个包里（`pnpm --filter @minibot/server add …`）。没被引用的依赖 knip 会报错；预装但还没用到的几个列在 `knip.jsonc` 里，写了第一处 import 后要从那里删掉。
 - **新加的运行时依赖没进发布包。** 发布的只有 `apps/cli`，其余包和它们的依赖由 tsdown 打进 `dist/`。server、runner 或 protocol 新加运行时依赖后，要把它加进 `apps/cli/tsdown.config.ts` 的 `deps.onlyBundle`，否则构建报错。
-- **把 pi SDK 当普通依赖处理。** pi 不打包，版本在 `pnpm-workspace.yaml` 的 `catalog` 里固定，三个包都写 `catalog:`。与 pi 的接触面只放在两个文件：`apps/runner/src/jobs/pi.ts`（会话与工具）和 `apps/server/src/core/llm/llm.ts`（模型转发）。升级 pi 要单独验证。
+- **把 pi SDK 当普通依赖处理。** pi 不打包，版本在 `pnpm-workspace.yaml` 的 `catalog` 里固定，三个包都写 `catalog:`。与 pi 的接触面只放在两处：`apps/runner/src/jobs/pi.ts`（会话与工具）和 `apps/server/src/core/llm/`（模型转发、网页登录）。升级 pi 要单独验证。
 - **按源码目录找运行时要读的文件。** 网页的静态文件、迁移 SQL 这类文件，发布后在 `apps/cli/dist/` 里 bundle 的旁边，不在源码目录。用 `fileURLToPath(new URL("./xxx", import.meta.url))` 定位，并在 `tsdown.config.ts` 的 `copy` 里拷进去。不用 `process.cwd()`，也不用 `URL.pathname`（路径里有中文或空格时是错的）。
 - **写了 Node 不能直接运行的 TypeScript。** 开发时 Node 直接运行 `.ts`：相对导入写 `.ts` 扩展名，不用 `enum`、参数属性等需要编译的语法。
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。

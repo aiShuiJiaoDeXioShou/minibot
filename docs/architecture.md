@@ -11,24 +11,6 @@
 
 每条规定后面括号里写着出处。
 
-## 迁移状态
-
-2026-12-19 起按这份文件重构，旧代码迁完之前还在原来的位置。新写的代码一律按这里的规定写。
-
-| 部分 | 状态 |
-|---|---|
-| TypeScript 严格选项、`#` 别名 | 已完成 |
-| `packages/protocol` 改用 zod | 已完成 |
-| web | 已完成 |
-| runner | 已完成 |
-| server | 进行中：core、装配、bots 已完成 |
-| lint 规则 | 进行中：web、runner 已完成；server 的五条已加上，只管 `core/` 和 `features/`（见第 7 节） |
-
-server 还没迁的功能留在 `src/` 根目录和 `api/` 下：接口文件收整个 `ApiDeps`（`api/http.ts`）、抛 `HttpError`，请求体逐个字段校验。
-迁一个功能，就照 `features/bots/` 把它拆进 `features/<功能>/`，在 `app.ts` 里换掉它的那一项（第 3 节「装配」）。
-
-全部迁完后删掉这一节。
-
 ## 1. 包和依赖方向
 
 ```text
@@ -92,8 +74,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   写法示例：`import { presentBot } from "#features/bots/bots.presenter.ts"`，扩展名照常写 `.ts`。
 
   server 的 `cli/` 只放终端子命令的入口，由 `package.json` 的 `exports` 指向，没有别处引用，所以不设别名。
-  `src` 根目录的文件（`app.ts`，和还没迁进 `features/` 的旧模块）没有别名：`testing/`、`cli/` 引用它们时写 `../`，
-  旧模块迁进 `features/` 之后改成 `#features/…`，最后只剩 `testing/app.ts` 引用 `../app.ts` 这一处。
+  `src` 根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts` 是进程入口和装配，也不设目录别名：`core/`、`features/` 不引用它们。
 - 跨包用包名，并在本包的 `package.json` 里声明依赖。
 
 ### 校验外部数据（zod）
@@ -120,23 +101,33 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   | `conflict` | 和现在的状态冲突，比如重名、正在执行 | 409 |
   | `gone` | 链接已经用过或者过期了 | 410 |
   | `too-large` | 超过大小上限 | 413 |
+  | `too-many` | 超过个数上限，比如一次任务交付的文件超过 50 个 | 429 |
 
+  种类定义在 `core/errors.ts` 的 `AppErrorKind`，对应的状态码在 `core/http/errors.ts` 的 `STATUS`。
 - 用法：service 和 repository 里 `throw new AppError("not-found", "没有这个 Bot")`，routes 和工具的处理函数不接住。
 - 这些错误在一处统一转换（Hono 的 `app.onError`、nodebestpractices 2.4）：
   - 网页接口的 `onError` 是 `core/http/errors.ts` 的 `handleError`：把 `AppError` 转成状态码和 `{ error: 原因 }`。其余错误先打日志，再返回 500「server 出错了，请看 server 的日志」。
-    还没迁的旧接口文件抛的是自带状态码的 `HttpError`，`handleError` 也认它；全部迁完后删掉 `HttpError`。
   - 工具的处理函数把 `AppError` 的原因写进失败的结果，交给模型。
 - 数据库的错误码（`23505` 重名、`23503` 外键）在 repository 里换成 `AppError`，service 和 routes 不认识 PostgreSQL 的错误码。
 
 ### 测试
 
 - 测试放在被测文件旁边，文件名是 `<被测文件名>.test.ts`，不建 `__tests__` 目录（t3code、outline 的做法）。
+  一个被测文件的测试按场景分成几个文件时，场景名写在 `.test.ts` 前面，如 `bots.routes.thinking.test.ts`。
 - 需要数据库的测试用 `testing/database.ts` 的 `useTestDatabase()`，每个测试文件一个临时库。
 - 要整套 server 的测试用 `testing/app.ts` 的 `testDeps(db)`：它调用 `app.ts` 的 `assemble`，和 `main.ts` 是同一套接线，
   只把模型、加入密钥、文件目录这几项换成测试的。返回值的 `http` 交给 `testing/client.ts` 的 `testClient` 调接口。
-- 跨多个功能的端到端测试（真的 runner 进程加 pi 的 faux 模型，如 `m0.test.ts`、`*.e2e.test.ts`）没有单个被测文件，放在 `testing/` 里。
 - 接口的测试经 HTTP 调接口，断言外部行为。这样拆层、改函数时测试不用跟着改（practica 和 nodebestpractices 推荐的写法）。
 - presenter、校验、提示词、`*.logic.ts` 这类纯函数直接写单元测试。
+- server 的每个功能有一个契约测试 `<功能>.contract.test.ts`，放在功能目录里：
+  - 只经网页接口、`/ws` 事件、假 runner（`testing/runner.ts`）和任务令牌接口来测，不直接调用 service 和 repository；
+  - 逐字断言报错原文、几处校验的先后和发出的事件，把对外的行为固定下来；
+  - 改内部结构（拆文件、换分层、挪函数）时用它确认行为没变：改完它还通过，对外的行为就没变。
+
+  bots 最先拆，没有单独的契约测试，它的接口测试（`bots.routes*.test.ts`、`overview.routes.test.ts`）起同样的作用。
+- 端到端测试起真的 runner 进程，模型用 pi 的 faux 模型，不需要网络和凭证：
+  - 文件名是 `*.e2e.test.ts`，放在对应的功能目录里，如 `features/skills/skills.e2e.test.ts`、`features/files/deliverables.e2e.test.ts`；
+  - 跨多个功能的（如 `m0.test.ts`）放在 `testing/`。
 
 ### 注释
 
@@ -149,9 +140,9 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 ```text
 apps/server/src/
 ├── main.ts              进程入口：读配置、连数据库、启动 HTTP 和 WebSocket、开始和停止后台的工作、拉起本机 runner
-├── app.ts               装配：assemble 按依赖顺序建好各功能的 service 和旧模块，createApi 挂上 routes，把工具登记表交给 hub。
+├── app.ts               装配：assemble 按依赖顺序建好各功能的 service，createApi 挂上 routes，把工具登记表交给 hub。
 │                        main.ts 和测试（testing/app.ts 的 testDeps）共用 assemble，测试不自己再拼一遍
-├── tools.ts             Bot 工具在 server 这边的处理函数，一种一行（原 calls.ts）
+├── tools.ts             由 server 执行的 Bot 工具的登记表，一种一行；处理函数在各功能的 *.tool.ts 里
 ├── job-context.ts       下发任务时由各功能提供的字段，一种一行。由 app.ts 交给 runs，功能不 import 它
 ├── core/                不认识任何具体功能；需要业务能力时（比如用 cookie 认成员），由 app.ts 把函数传进来
 │   ├── db/
@@ -159,15 +150,16 @@ apps/server/src/
 │   │   └── schema/      表定义，一组相关的表一个文件：account、machines、bots、chats、routines、settings、files、skills、connections；
 │   │                    columns.ts 是这些文件共用的列写法；index.ts 汇总，给 Drizzle 和 drizzle-kit 用
 │   ├── http/            env.ts（ApiEnv、当前成员）、cookie.ts（登录会话的 cookie）、server-url.ts（server 地址的推断）、
-│   │                    body.ts（请求体的 zod 校验）、errors.ts（handleError：AppError 转状态码）、runner-job.ts（任务令牌鉴权）
+│   │                    body.ts（请求体和查询参数的 zod 校验：parseBody、parseQuery）、errors.ts（handleError：AppError 转状态码）、
+│   │                    runner-job.ts（任务令牌鉴权）
 │   ├── ws/              sockets.ts（/ws 和 /ws/runner 两个入口）、events.ts（推给网页的事件）
-│   ├── hub/             hub.ts：runner 的连接、任务下发与事件汇总、任务令牌
-│   ├── llm/             llm.ts：和 pi 打交道的代码只在这里：模型目录、模型转发、网页登录
+│   ├── hub/             hub.ts：runner 的连接、任务下发与事件汇总、任务令牌、按 tools.ts 的表分发 call
+│   ├── llm/             llm.ts：和 pi 打交道的代码只在这里：凭证和模型目录、模型转发、网页登录
 │   └── errors.ts        AppError
 ├── features/            一个功能一个目录（见下面两张表）
-├── cli/                 终端子命令：auth.ts、reset-password.ts、service.ts（--install-service）
+├── cli/                 终端子命令：auth.ts（minibot auth）、reset-password.ts（minibot reset-password）、service.ts（--install-service）
 └── testing/             只给测试用：database.ts（临时数据库）、client.ts（测试客户端）、runner.ts（假 runner、假的 WebSocket）、
-                         models.ts（假模型）、app.ts（testDeps）、mcp-fake.ts（假 MCP 服务），和跨多个功能的端到端测试
+                         models.ts（假模型）、app.ts（testDeps）、mcp-fake.ts（假 MCP 服务），和跨多个功能的端到端测试 m0.test.ts
 ```
 
 ### 分层
@@ -201,7 +193,8 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 - 功能之间可以调用别的功能的 service 和 presenter，比如 bots 用 chats 的 service 替 Bot 发一条消息、用 `presentMessage`。不能调用别的功能的 repository：repository 可以查任何表，但只能被本功能的 service 调用。
 - 跨功能的写入要和本功能的写入在同一个事务里时，别的功能的 service 提供收 `tx` 的函数：只写库、不发事件，调用方在事务提交之后再发。
   比如 Bot 换机器时改 `bots` 表和插那条消息在一个事务里：bots 的 service 开事务，自己的 `updateBot(tx, …)` 和 chats 的 `messages.write(tx, …)` 都收这个 `tx`，提交后再 `messages.publish(message)`。
-- 还没迁进 `features/` 的旧模块（`src` 根目录、`api/`）可以 import `features/`；`features/` 不 import 旧模块。要用旧模块的能力时，由 `app.ts` 把它的方法作为函数交进来，比如 bots 的 `exclusive: runs.exclusive`。
+- 功能之间 import 的只有别的功能的类型、presenter 和纯函数模块（如 machines 用 chats 的 `shownStatus`、routines 用 settings 的 `parseTimezone`）。
+  别的功能的 service 实例由 `app.ts` 交进来；只用到它一两个动作时只交函数，比如 bots 的 `exclusive: runs.exclusive`。
 
 ### 各层的写法
 
@@ -230,7 +223,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
     ```
 
 - **service**：
-  - 用工厂函数 `createBotsService(deps)` 返回一个对象，`deps` 里显式列出要用的东西，比如 `db`、`hub`、`events`、别的 service，以及旧模块交进来的函数。类型写成 `BotsService = ReturnType<typeof createBotsService>`。
+  - 用工厂函数 `createBotsService(deps)` 返回一个对象，`deps` 里显式列出要用的东西，比如 `db`、`hub`、`events`、别的 service，以及 `app.ts` 交进来的别的功能的函数。类型写成 `BotsService = ReturnType<typeof createBotsService>`。
   - 不用 DI 容器，也不用类（lobehub、outline、practica、pi 都是手工接线）。
   - 要看模型目录、查库才能判断的规则在这里，抛 `AppError`。
   - 事务在 service 里开，事务对象传给各个 repository 函数（immich、n8n 的做法）；事件等事务提交之后再发：
@@ -247,11 +240,12 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 
 - **presenter**：
   - 写成 `presentBot(row, extra)` 这样的纯函数。一种 protocol 类型只有一个 presenter，HTTP 响应、`/ws` 事件、工具结果都用它（outline 的 presenters、immich 的 `mapXxx`）。
-  - 行里没有的东西作为参数传进来：`presentBot(row, { chatId, running })` 的 `running` 来自 hub；`presentMessage(row, { parts, run, attachments })` 里执行中的回复在 `runs.ts` 的内存里。
+  - 行里没有的东西作为参数传进来：`presentBot(row, { chatId, running })` 的 `running` 来自 hub；`presentMessage(row, { parts, run, attachments })` 里执行中的回复在 `features/chats/live-runs.ts` 的内存里。
   - 同一种类型的几种变体，用参数或组合来区分，不复制一份。
 - **routes**：
   - 写成 `createBotsRoutes(bots)` 这样的函数，返回 `new Hono<ApiEnv>()`，处理函数链式写在路径后面。参数只有它用得到的 service，没有包含一切的依赖对象。
-  - 请求体用 `core/http/body.ts` 的 `parseBody(c, schema)`，schema 来自 `@minibot/protocol/api`；当前成员用 `core/http/env.ts` 的 `currentMember(c)`。
+    任务令牌接口（`/api/runner/…`）的 routes 另收 `hub`，处理函数第一步用 `core/http/runner-job.ts` 的 `runnerJob(c, hub)` 认出是哪个任务。
+  - 请求体用 `core/http/body.ts` 的 `parseBody(c, schema)`，查询参数用 `parseQuery(c, schema)`，schema 来自 `@minibot/protocol/api`；当前成员用 `core/http/env.ts` 的 `currentMember(c)`。
   - 一个功能有几种资源时，一种资源一个 routes 文件（bots 有 `bots.routes.ts` 和 `overview.routes.ts`）。
 
     ```ts
@@ -266,8 +260,9 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
     }
     ```
 
-- **请求体校验**：`parseBody` 读 JSON，不是一个对象时 400「请求体必须是一个 JSON 对象」；用 schema 校验，不通过时抛 `AppError("invalid", 原因)`。
-  原因是第一个不合格的字段的第一条原因，按 schema 里字段的先后，所以 schema 里字段的先后就是报错的先后，从旧代码搬过来时照原来检查的顺序排。
+- **请求体和查询参数的校验**：`parseBody` 读 JSON，不是一个对象时 400「请求体必须是一个 JSON 对象」；`parseQuery` 读查询参数，值都是字符串，要数字时由 schema 自己转。
+  两者都用 schema 校验，不通过时抛 `AppError("invalid", 原因)`。
+  原因是第一个不合格的字段的第一条原因，按 schema 里字段的先后，所以 schema 里字段的先后就是报错的先后：调换字段的顺序会改变报错，契约测试固定着几处校验的先后。
   只看请求体就能判断的写进 schema；要看模型目录或查库的（模型接入了没有、机器在不在、重名）不写进 schema，由 service 判断。
   因此同一个请求体里 schema 能查出的错和 service 才查得出的错同时存在时，先报 schema 的。
 - **tool**：写成 `routineTool(routines)` 这样的函数，返回处理函数，在 `tools.ts` 里登记。
@@ -275,37 +270,37 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 ### 装配（`app.ts`）
 
 - `assemble(config)` 按依赖顺序建好全部模块，返回 `App`：
-  - 旧接口文件的依赖 `ApiDeps`；
-  - 迁进 `features/` 的 service（`Services`）；
+  - 装配出来的模块 `Modules`：各功能的 service，以及 `db`、`hub`、`events`、`serverUrl`；
   - `/ws` 认网页连接的 `authenticate`；
   - 挂好全部路由的 HTTP 应用 `http`。
 
-  它只建对象，不开始后台的工作，也不监听端口。
-- `main.ts` 读配置（环境变量、数据库里的加入密钥）后调用 `assemble`，再收拾上次没结束的任务、排定时、监听端口、挂 `/ws`、拉起主机 runner。
+  它只建对象，不开始后台的工作，也不监听端口。依赖的先后写在 `app.ts` 开头。
+- `main.ts` 读配置（环境变量、数据库里的加入密钥）后调用 `assemble`，再收拾上次没结束的任务、排定时、去连 MCP 服务、开始定期清文件、监听端口、挂 `/ws`、拉起主机 runner。
   测试的 `testDeps` 调用同一个 `assemble`，只换 `AppConfig` 里的几项。
 - `createApi(deps)` 建 `/api/*` 和 `/hook/:token`：先按 cookie 认登录会话，再按顺序挂各资源的路由，出错交给 `handleError`。
-  旧接口文件收整个 `deps`，迁完的功能只收自己的 service，如 `createBotsRoutes(deps.bots)`。
-- 加一个功能：在 `assemble` 里建它的 service（`deps` 里显式列出依赖），放进 `Services`，在 `createApi` 的 `routes` 里加一项。
+  每个功能的 routes 只收自己的 service，如 `createBotsRoutes(deps.bots)`。
+- 加一个功能：在 `assemble` 里建它的 service（`deps` 里显式列出依赖），放进 `Modules`，在 `createApi` 的 `routes` 里加一项。
 - `core/` 要用业务能力时由这里把函数传进去，比如 `/ws` 握手时按 cookie 认成员要查账号，`assemble` 给出 `authenticate`，`main.ts` 把它交给 `mountSockets`。
 
 ### 功能目录
 
 | 功能 | routes | tool | service | repository | presenter | 不碰数据库的模块 |
 |---|---|---|---|---|---|---|
-| `account/` | session、invites、members、password | — | account | account | account | passwords（scrypt 哈希） |
+| `account/` | session、invites、members、password | — | account | account | account | passwords（密码哈希和随机串） |
 | `bots/` | bots、overview | — | bots、overview、host-bot | bots、overview | bots、overview | — |
-| `chats/` | chats、messages、reads | — | chats、messages、runs、reads | chats、messages、runs、reads | messages、chats | prompt |
-| `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner |
-| `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | — |
-| `skills/` | skills | skill | skills | skills | skills | rules（按 Agent Skills 规范校验） |
-| `connections/` | connections | mcp、连接工具 | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client |
-| `routines/` | routines（含 webhook） | routine | routines、scheduler | routines | routines | schedule（cron 和时区换算） |
-| `team-memory/` | team-memory | team_memory | team-memory | team-memory | team-memory | — |
-| `settings/` | settings、providers | — | settings、join-key | settings | settings | — |
+| `chats/` | chats、messages、reads | — | chats、messages、reads、runs、dispatch、history、streaming、finish | chats、messages、reads、runs、history | chats、messages、runs | prompt（提示词的拼法）、live-runs（执行中的任务和写库队列） |
+| `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner（主机 runner 的参数和环境变量） |
+| `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | mime（按内容判断类型）、file-name（附件文件名的清洗） |
+| `skills/` | skills | skill | skills | skills | skills | rules（按 Agent Skills 规范校验、解析上传的请求体） |
+| `connections/` | connections | mcp、mcp-tool | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client（MCP 客户端）、rules（名称和设置的检查、`${secret:…}` `${env:…}` 的展开） |
+| `routines/` | routines（含 webhook 入口 `/hook/:token`） | routine | routines、scheduler（定时和触发） | routines | routines | schedule（cron 和时区换算）、webhook（请求内容和发进对话的文字） |
+| `team-memory/` | team-memory | team-memory | team-memory | team-memory | team-memory | — |
+| `settings/` | settings、providers | — | settings、join-key、providers | settings | settings | timezone（时区名的校验） |
 
-表里只写了文件名的前半部分，实际文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`。这张表是起点：拆的时候发现某个文件太大，可以按职责再拆，只要遵守上面的分层就行。
-概况（`Overview`）是一种 protocol 类型，所以 bots 有 `overview.presenter.ts`。chats 已经有 messages 的 service、repository、presenter，
-只做了替 Bot 发一条只有一段的消息和 `presentMessage`，其余还在 `runs.ts`，迁 chats 时接着往里加。
+表里只写了文件名的前半部分：分层的文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`；不碰数据库的模块是 `<名字>.ts`，例如 `features/chats/prompt.ts`。
+- 一个文件太大时按职责再拆，只要遵守上面的分层就行。chats 的任务就拆成了几个 service：`runs` 是对外的那一层，`dispatch` 唤醒和派发，`history` 找背景，`streaming` 流式推送，`finish` 结束时落库，每个文件开头写着自己的规则。
+- 概况（`Overview`）是一种 protocol 类型，所以 bots 有 `overview.presenter.ts`。
+- 功能目录里还有测试：每个功能的契约测试 `<功能>.contract.test.ts`（bots 除外，见第 2 节「测试」），chats、connections、files、routines、skills、team-memory 有端到端测试 `*.e2e.test.ts`。
 
 ## 4. runner
 
@@ -350,7 +345,7 @@ apps/web/src/
 │   ├── shell.tsx     登录后的外框：/ws 连接、通知，以及组件里很多处要用的 Provider
 │   └── use-*.ts      几个页面共用的取数据（use-conversation.ts：对话页和群聊页）
 ├── views/            页面的界面：只接收数据和回调，正式页面和设计稿共用；子目录和 pages/ 对应
-│                     （auth/、bot/、chat/、settings/、board/）
+│                     （auth/、bot/、chat/、settings/、board/，以及 machines.tsx）
 ├── components/
 │   ├── ui/           从 shadcn/ui 拷进来的组件
 │   ├── graphics/     图标、logo、Bot 头像：全站只有这里能写 <svg>
@@ -415,11 +410,29 @@ packages/protocol/src/
 
 ### 什么写成 schema
 
-- 进程收到、需要校验的数据，写成 zod schema，类型用 `z.infer` 得到。现在是 runner 发给 server 的消息、server 发给 runner 的消息，以及消息里的工具参数（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）。
-- 网页 ↔ server 的接口（`api/`）的请求体，由重构 server 各功能的任务在改到那个功能时写成 schema：
-  - 已经改好的是 Bot 的新建和编辑（`bots.ts` 的 `createBotBodySchema`、`updateBotBodySchema`），server 用 `parseBody` 校验。
-  - 其余的还是 TypeScript 类型，校验和中文报错写在 server 还没迁的接口文件里。
-  - 任务令牌的 HTTP 接口上传技能的请求体 `SkillBundle` 也一样，现在由 server 的 `parseBundle` 校验。
+- 进程收到、需要校验的数据，写成 zod schema，类型用 `z.infer` 得到：
+  - runner 发给 server 的消息、server 发给 runner 的消息，以及消息里的工具参数（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）；
+  - 任务令牌的 HTTP 接口上传技能的请求体：`runner/http.ts` 的 `skillBundleSchema`。server 的 `features/skills/rules.ts` 的 `parseBundle` 先用它校验写法，再解码 base64 查上限；
+  - 网页 ↔ server 的接口（`api/`）：带 JSON 请求体的接口全部有 schema，查询参数有两处。server 的 routes 用 `parseBody`、`parseQuery` 校验：
+
+    | 文件 | schema | 接口 |
+    |---|---|---|
+    | `account.ts` | `accountBodySchema`、`loginBodySchema`、`changePasswordBodySchema`、`resetPasswordBodySchema` | 建第一个账号和接受邀请、登录、改密码、用重置链接设新密码 |
+    | `bots.ts` | `createBotBodySchema`、`updateBotBodySchema`（头像字段是 `botAvatarSchema`） | 新建、编辑 Bot |
+    | `chats.ts` | `createChatBodySchema`、`markReadBodySchema` | 建群聊、标记已读 |
+    | `messages.ts` | `sendMessageBodySchema`、`messagesQuerySchema`（查询参数） | 发消息、分页取消息 |
+    | `machines.ts` | `renameMachineBodySchema` | 机器改名 |
+    | `routines.ts` | `updateRoutineBodySchema` | 启用停用例行任务 |
+    | `connections.ts` | `fillSecretBodySchema` | 在凭证卡片上填凭证 |
+    | `settings.ts` | `updateSettingsBodySchema` | 改默认模型和默认时区 |
+    | `providers.ts` | `startLoginBodySchema` | 发起模型接入 |
+    | `files.ts` | `deliverablesQuerySchema`（查询参数） | 全团队成果的分页 |
+
+- 收到时要校验、但还没有写成 schema 的：
+  - 几个单值的查询参数，由 routes 直接检查：`GET /api/skills/:id/file` 的 `path`、`GET /api/files/:id` 的 `inline`、runner 取用技能时的 `owner`；
+  - 网页经 `/ws` 发来的 `ClientMessage`（接入模型时的回答和取消），由 server 的 `core/ws/events.ts` 的 `parseClientMessage` 逐个字段检查。
+
+  文件的上传（成员上传附件、runner 交付成果）请求体是文件的原始内容，文件名等写在请求头里，不用 schema 校验。
 - 只由 server 产生、收的一方不校验的响应和推送，保持 TypeScript 类型，比如 `Bot`、`Message`、`ServerEvent`、`DeliverResponse`。
 - schema 叫 `xxxSchema`，类型叫 `Xxx`，都从包入口导出。消息和字段的含义写在 schema 的 JSDoc 里，类型的 JSDoc 指过去。
 - 入口解析函数（`parseRunnerMessage`、`parseServerMessage`）用 schema 实现，对外的函数名和行为和改用 zod 之前一样。
@@ -455,27 +468,31 @@ packages/protocol/src/
 
 | 包 | 规则 | 出处 |
 |---|---|---|
-| server | `drizzle-orm` 和表定义只能在 `*.repository.ts`、`core/db/` 里 import；只引类型的不算 | n8n 的 `typeorm-persistence-boundary` |
-| server | `hono` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/`、`core/ws/` 里 import | nodebestpractices：web 框架只出现在入口层 |
+| 全部 | 跨包引用用包名，不用相对路径指到别的包的 `src/` | 原有约定 |
+| 全部 | 注释只用中文；`src/` 里每个文件开头有模块注释、每个导出前有 JSDoc（测试文件不查后两条） | DeepSeek Harness 的注释规范（AGENTS.md「注释」） |
+| server、runner、web | 不写 `../` 相对导入，跨目录用 `#` 别名 | twenty 禁止 `../` |
+| server | `drizzle-orm` 和表定义只能在 `*.repository.ts`、`core/db/`、`testing/`、测试文件里 import；只引类型的不算 | n8n 的 `typeorm-persistence-boundary` |
+| server | `hono` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/`、`core/ws/`、`testing/` 里 import | nodebestpractices：web 框架只出现在入口层 |
 | server | `*.routes.ts`、`*.tool.ts` 不能 import repository | n8n 的 `no-repository-in-public-api-handler` |
 | server | `core/` 不能 import `features/` | woodpecker 的 depguard |
 | server | pi 的包只能在 `core/llm/` 里 import | 原有约定 |
 | runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
 | runner | `features/` 里的功能之间不互相 import | 原有约定 |
-| runner | 只有名单里的文件能 import `node:child_process` | coder 的 `noExecInAgent` |
-| web | `views/`、`components/` 不能 import `lib/api.ts`、各领域的 `queries.ts`、`@tanstack/react-query`、`lib/live/` | 保证设计稿能跑 |
+| runner | 只有名单里的文件能 import `node:child_process`：`tools/bash.ts`、`machine/ledger.ts` | coder 的 `noExecInAgent` |
+| web | `views/`、`components/` 不能 import 取数据的代码：`lib/api.ts`、`lib/query-client.ts`、各领域的 `queries.ts`、`lib/live/`、`@tanstack/react-query`、会发请求的三个 hook，以及 `pages/` | 保证设计稿能跑 |
 | web | `lib/` 不能 import `components/`、`views/`、`pages/` | bulletproof-react 的单向依赖 |
-| web | 正式代码不能 import `design/` | 原有约定 |
-| 全部 | 不写 `../` 相对导入，跨目录用 `#` 别名 | twenty 禁止 `../` |
+| web | 正式代码（`pages/`、`lib/`、`views/`、`components/`）不能 import `design/` | 原有约定 |
+| web | 只有 `components/graphics/` 里的 `icon.tsx`、`logo.tsx`、`bot-avatar.tsx` 能写 `<svg>` | 原有约定 |
 
-能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`。
+能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`（注释的三条和 `<svg>` 那条）。
 
 - `overrides` 里的同名规则会整个替换前面的配置，后面的段落盖过前面的。所以一个文件落在几段里时，最后那一段要把它该有的限制全部写上，包括全局那条「跨包引用请用包名」。
 - runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`、`machine/ledger.ts`）去掉 `node:child_process` 那条。
 - 「功能之间不互相引用」写成 `["./**", "!./features.ts", "#features/**", "!#features/features.ts"]`：`!` 开头的是例外。测试不在这一段里：功能的测试要引用被测的那个文件（如 `mcp.test.ts` 引用 `./mcp.ts`），这个写法分不出引用的是自己还是别的功能。
 - 包名的写法用 `**`，例如 `@earendil-works/**`：`@earendil-works/*` 拦不住 `@earendil-works/pi-ai/oauth` 这样的深层导入。
+- web 分四段：`apps/web/src/**` 全部文件；`pages/` 多一条不引用 `design/`；`lib/` 再多一条不引用界面；`views/`、`components/` 多一条不取数据。
+  会发请求、读写缓存的 hook 在最后这段里按文件名列出，新写这类 hook 时加进去。
 
-server 的五条和不写 `../`，只管 `apps/server/src/core/**` 和 `apps/server/src/features/**`：
-- 还没迁的旧文件不在这两个目录里，不受约束；功能迁进 `features/` 就自动受约束。
+server 的规则管 `apps/server/src/**` 的全部文件，包括根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts`，以及 `cli/`、`testing/`：
 - drizzle 和表定义的那条，只引类型的不算（`allowTypeImports`）。pi 的那条不放过类型。
-- 这两个目录里的测试（`*.test.ts`）要直接查表、建假模型来断言，只守 `../` 和跨包引用。
+- 测试文件（`*.test.ts`）要直接查表、起 HTTP 服务、建假模型来断言，只守 `../` 和跨包引用。

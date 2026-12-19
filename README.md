@@ -137,7 +137,7 @@ pnpm check             # 格式、lint、knip、类型检查
 pnpm test              # node --test，需要数据库的测试会各自建临时库
 ```
 
-仓库是 pnpm workspace：`apps/cli`（发布的包）、`apps/server`、`apps/runner`、`apps/web`、`packages/protocol`（runner 和 server 之间的消息）、`packages/service`（systemd 服务注册）、`packages/lint-rules`。命令的完整列表、代码约定、注释和提交规范见 [AGENTS.md](AGENTS.md)。
+仓库是 pnpm workspace：`apps/cli`（发布的包）、`apps/server`、`apps/runner`、`apps/web`、`packages/protocol`（runner 和 server 之间的消息、网页和 server 之间的接口）、`packages/service`（systemd 服务注册）、`packages/lint-rules`。代码放在哪个目录、分几层、怎么写见 [docs/architecture.md](docs/architecture.md)；命令的完整列表、注释和提交规范见 [AGENTS.md](AGENTS.md)。
 
 ## 许可证
 
