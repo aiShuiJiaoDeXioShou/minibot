@@ -172,11 +172,15 @@ describe("技能的契约", { skip: skipWithoutDatabase }, () => {
       ),
       { status: 413, body: { error: "全部文件合计超过 8.0 MB，一条技能最多这么大" } },
     );
-    // 请求体本身超过上限时还没认任务就拒绝，令牌不对也是 413。
+    // 请求体本身超过上限时不解析就拒绝；但先认令牌，令牌不对时不管多大都是 401。
     const huge = "x".repeat(13 * 1024 * 1024);
-    assert.deepEqual(await upload("wrong", huge), {
+    assert.deepEqual(await upload(hostJob.token, huge), {
       status: 413,
       body: { error: "技能的全部文件合计不能超过 8 MB" },
+    });
+    assert.deepEqual(await upload("wrong", huge), {
+      status: 401,
+      body: { error: "任务令牌无效或任务已结束" },
     });
   });
 

@@ -4,7 +4,7 @@
  * 取用一条技能 `GET /runner/skills/:name`（`SKILL_PATH`）。`skill` 工具的管理动作走 `call`，处理函数在 `skill.tool.ts`。
  *
  * 上传的请求体是 JSON，内容 base64 编码，所以请求体的上限比 `SKILL_MAX_BYTES` 大三分之一多一点；
- * 解码后的大小在 `rules.ts` 的 `parseBundle` 里按约定的上限查。
+ * 解码后的大小在 `rules.ts` 的 `parseBundle` 里按约定的上限查。上传先认任务令牌，再查请求体的大小：令牌不对一律 401。
  */
 import {
   SKILL_MAX_BYTES,
@@ -45,6 +45,11 @@ export function createSkillsRoutes(skills: SkillsService, hub: Hub) {
     })
     .post(
       under(SKILL_UPLOAD_PATH),
+      // 写在 bodyLimit 前面：令牌不对的请求不管多大都是 401。处理函数里再认一次，取出任务。
+      async (c, next) => {
+        runnerJob(c, hub);
+        await next();
+      },
       bodyLimit({
         maxSize: UPLOAD_BODY_MAX,
         onError: (c) =>
