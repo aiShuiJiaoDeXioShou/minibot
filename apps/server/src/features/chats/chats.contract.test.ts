@@ -1,0 +1,202 @@
+/**
+ * 对话、消息、任务和已读的契约测试：只经 HTTP 接口、`/ws` 的事件和假 runner 断言现在的行为。
+ * `api/chats.test.ts`、`api/messages.test.ts`、`api/reads.test.ts` 已经覆盖了主要流程；这里补的是没有逐字断言的报错原文、
+ * 几处校验的先后、没有可用模型时替 Bot 说的话（逐字），以及任务失败时回复末尾那段说明和发出的事件。
+ */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type {
+  Bot,
+  Chat,
+  Message,
+  MessagePage,
+  ServerEvent,
+  SessionState,
+} from "@minibot/protocol/api";
+import { eq } from "drizzle-orm";
+import { bots, settings } from "#core/db/schema/index.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
+import { testClient } from "#testing/client.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { loginableProvider } from "#testing/models.ts";
+import { FakeSocket, joinRunner } from "#testing/runner.ts";
+
+const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
+
+async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("等的事情一直没有发生");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+const typesOf = (list: ServerEvent[]) =>
+  list.map((e) => (e.type === "changed" ? `changed:${e.resource}` : e.type));
+
+// 断言状态码和响应体（出错时是 `{ error: 原文 }`）。
+const expect = (res: { status: number; body: unknown }, status: number, body: unknown) =>
+  assert.deepEqual([res.status, res.body], [status, body]);
+
+// 这一组测试按顺序进行，共用一套 server：主机 m1 上的「主机」Bot，一个群聊。
+describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  let deps: TestDeps;
+  let web: ReturnType<typeof testClient>;
+  let host: FakeSocket;
+  let hostBot: Bot;
+  let group: Chat;
+  let page: FakeSocket;
+
+  const seen = () => page.sent as ServerEvent[];
+  const latest = async (chatId: string) =>
+    (await web.get<MessagePage>(`/api/chats/${chatId}/messages`)).body.messages.at(-1)!;
+
+  test("准备：主机连上，老板建账号，建一个群聊；先不选模型", async () => {
+    deps = await testDeps(t.db);
+    web = testClient(deps.http);
+    host = await joinRunner(deps.hub);
+    const setup = await web.post<SessionState>("/api/setup", boss);
+    const who = await deps.authenticate(setup.setCookie[0]!.split(";")[0]!);
+    page = new FakeSocket();
+    deps.events.attach(page.asWebSocket(), who!);
+    await until(async () => (await web.get<Bot[]>("/api/bots")).body.length === 1);
+    [hostBot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
+    group = (await web.post<Chat>("/api/chats", { name: "值班" })).body;
+  });
+
+  test("没有可用的模型：替 Bot 回一条只有说明的消息，原文逐字，不下发任务", async () => {
+    const notice = async (text: string) => {
+      page.sent.length = 0;
+      const sent = await web.post<Message>(`/api/chats/${hostBot.chatId}/messages`, {
+        text: "在吗",
+      });
+      assert.equal(sent.status, 200);
+      const reply = await latest(hostBot.chatId);
+      assert.deepEqual(
+        [reply.author, reply.parts, "run" in reply],
+        [{ kind: "bot", id: hostBot.id }, [{ kind: "notice", text }], false],
+      );
+      assert.deepEqual(typesOf(seen()), ["message", "message", "read"]);
+    };
+    await notice(
+      "还没有选模型，未执行。到「设置」里选一个默认模型，或者在这个 Bot 的「设置」里单独给它选一个。",
+    );
+    await t.db.update(settings).set({ defaultModel: "faux/gone" });
+    await notice(
+      "默认模型 faux/gone 在 server 上已经没有了，未执行。到「设置」里重新选一个默认模型。",
+    );
+    await t.db.update(bots).set({ model: "faux/old" }).where(eq(bots.id, hostBot.id));
+    await notice(
+      "这个 Bot 选的模型 faux/old 在 server 上已经没有了，未执行。到它的「设置」里换一个模型。",
+    );
+    deps.models.registerNativeProvider(
+      loginableProvider({
+        id: "coldco",
+        name: "ColdCo",
+        models: ["c1"],
+        envVar: "MINIBOT_TEST_CONTRACT_COLDCO_KEY",
+      }),
+    );
+    await t.db.update(bots).set({ model: "coldco/c1" }).where(eq(bots.id, hostBot.id));
+    await notice(
+      "模型用不了，未执行：ColdCo 还没有接入，不能选它的模型 coldco/c1。先在设置里接入 ColdCo。",
+    );
+    assert.deepEqual(
+      host.sent.filter((m) => m.type === "job"),
+      [],
+    );
+    await t.db.update(bots).set({ model: null }).where(eq(bots.id, hostBot.id));
+    assert.equal((await web.patch("/api/settings", { defaultModel: "faux/m" })).status, 200);
+  });
+
+  test("任务失败：runner 报的原因作为一段说明加在回复末尾，推给网页后再发 run", async () => {
+    await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "看看磁盘" });
+    const job = host.sent.filter((m) => m.type === "job").at(-1);
+    const reply = await latest(hostBot.chatId);
+    page.sent.length = 0;
+    host.receive({
+      type: "event",
+      jobId: job.jobId,
+      seq: 1,
+      event: { kind: "text", text: "我看看。" },
+    });
+    host.receive({ type: "done", jobId: job.jobId, seq: 2, status: "failed", error: "磁盘满了" });
+    const at = { chatId: hostBot.chatId, messageId: reply.id };
+    const notice = { kind: "notice", text: "任务失败：磁盘满了" };
+    assert.deepEqual(typesOf(seen()), ["part", "part", "run", "changed:machines", "changed:bots"]);
+    assert.deepEqual(seen()[1], { type: "part", ...at, index: 1, part: notice });
+    const run = seen()[2];
+    assert.ok(run?.type === "run");
+    assert.deepEqual(
+      [run.chatId, run.messageId, run.botId, run.run.status],
+      [hostBot.chatId, reply.id, hostBot.id, "failed"],
+    );
+    await until(async () => (await latest(hostBot.chatId)).run?.status === "failed");
+    assert.deepEqual((await latest(hostBot.chatId)).parts, [
+      { kind: "text", text: "我看看。" },
+      notice,
+    ]);
+
+    // 没有原因时只写「任务失败。」。
+    await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "再试一次" });
+    const again = host.sent.filter((m) => m.type === "job").at(-1);
+    host.receive({ type: "done", jobId: again.jobId, seq: 1, status: "failed" });
+    await until(async () => (await latest(hostBot.chatId)).run?.status === "failed");
+    assert.deepEqual((await latest(hostBot.chatId)).parts, [
+      { kind: "notice", text: "任务失败。" },
+    ]);
+  });
+
+  test("GET /chats/:id/impact、DELETE /chats/:id：没有这个群聊 404，原文逐字", async () => {
+    expect(await web.get("/api/chats/nope/impact"), 404, { error: "没有这个群聊" });
+    expect(await web.delete("/api/chats/nope"), 404, { error: "没有这个群聊" });
+  });
+
+  test("GET /chats/:id/messages：没有这个对话 404；limit 写错时先报 limit", async () => {
+    expect(await web.get("/api/chats/nope/messages"), 404, { error: "没有这个对话" });
+    // limit 写错时先报 limit，不看对话在不在。
+    expect(await web.get("/api/chats/nope/messages?limit=0"), 400, {
+      error: "limit 要是 1 到 200 之间的整数",
+    });
+    expect(await web.get(`/api/chats/${group.id}/messages?before=nope`), 400, {
+      error: "before 不是这个对话里的消息",
+    });
+  });
+
+  test("POST /chats/:id/messages：先校验附件、再校验文字、最后看对话在不在", async () => {
+    expect(await web.post(`/api/chats/${group.id}/messages`, ["x"]), 400, {
+      error: "请求体必须是一个 JSON 对象",
+    });
+    expect(await web.post(`/api/chats/${group.id}/messages`, { attachments: "x" }), 400, {
+      error: "附件要是文件 id 的列表",
+    });
+    expect(await web.post("/api/chats/nope/messages", { text: " " }), 400, {
+      error: "请填写消息",
+    });
+    expect(
+      await web.post("/api/chats/nope/messages", { text: "hi", attachments: ["a", "a"] }),
+      400,
+      {
+        error: "附件里有重复的文件",
+      },
+    );
+    expect(await web.post("/api/chats/nope/messages", { text: "hi" }), 404, {
+      error: "没有这个对话",
+    });
+  });
+
+  test("POST /chats/:id/read：先看对话在不在，再看 messageId；原文逐字", async () => {
+    expect(await web.post(`/api/chats/${group.id}/read`, "x"), 400, {
+      error: "请求体必须是一个 JSON 对象",
+    });
+    expect(await web.post("/api/chats/nope/read", {}), 404, { error: "没有这个对话" });
+    expect(await web.post(`/api/chats/${group.id}/read`, { messageId: "" }), 400, {
+      error: "messageId 要是这个对话里一条消息的 id",
+    });
+    const elsewhere = await latest(hostBot.chatId);
+    expect(await web.post(`/api/chats/${group.id}/read`, { messageId: elsewhere.id }), 400, {
+      error: "messageId 不是这个对话里的消息",
+    });
+  });
+});
