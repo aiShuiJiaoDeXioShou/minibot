@@ -3,6 +3,14 @@
   "version": "0.2.2",
   "private": true,
   "type": "module",
+  "imports": {
+    "#connection/*": "./src/connection/*",
+    "#jobs/*": "./src/jobs/*",
+    "#tools/*": "./src/tools/*",
+    "#features/*": "./src/features/*",
+    "#machine/*": "./src/machine/*",
+    "#cli/*": "./src/cli/*"
+  },
   "exports": "./src/main.ts",
   "scripts": {
     "build": "node build.ts"

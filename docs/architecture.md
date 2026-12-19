@@ -17,7 +17,7 @@
 
 | 部分 | 状态 |
 |---|---|
-| TypeScript 严格选项、`#` 别名 | 未开始 |
+| TypeScript 严格选项、`#` 别名 | 已完成 |
 | `packages/protocol` 改用 zod | 未开始 |
 | web | 未开始 |
 | runner | 未开始 |
