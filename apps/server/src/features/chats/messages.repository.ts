@@ -1,15 +1,38 @@
 /**
- * `messages` 表的写入。现在只有插一行：server 替 Bot 发的消息经这里写库。
- * 对话的其余查询（发消息、取消息、任务的回复）还在 `runs.ts` 等旧模块里，迁进 `features/chats/` 时加在这里。
+ * `messages` 表的查询：插一条消息、改一条回复的段落、按对话分页取消息（连同它的任务）、启动时收拾中断的回复。
+ * 对话这个功能的几个 service 共用：消息这一层（`messages.service.ts`）、任务（`runs.service.ts` 等）、已读（`reads.service.ts`）。
+ * Bot 被唤醒时找背景的那几个查询在 `history.repository.ts`，用到这里的 `position`、`kindIs`。
+ *
+ * 消息的先后按 `(created_at, id)` 排，在 SQL 里比较，不把时间取到 JS 里：数据库的时间精确到微秒，`Date` 只到毫秒，
+ * 取出来再比会把同一毫秒里的消息排错。
  */
+import type { Part } from "@minibot/protocol/api";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { messages } from "#core/db/schema/index.ts";
+import { messages, runs } from "#core/db/schema/index.ts";
+import type { RunRow } from "./runs.repository.ts";
 
 /** `messages` 表的一行。 */
 export type MessageRow = typeof messages.$inferSelect;
 
 /** 插一条消息时写的列；不写的列用表的默认值（id、时间，`parts` 为空）。 */
 export type NewMessage = typeof messages.$inferInsert;
+
+/** 一条消息和它的任务（只有 Bot 的回复才有任务）。 */
+export type MessageWithRun = { message: MessageRow; run: RunRow | null };
+
+/**
+ * 「这条消息排在 id 为 `id` 的那条之前（`<`）或之后（`>`）」的条件。`id` 那条不存在时什么都不满足。
+ * 在 SQL 里比较，原因见本文件开头。
+ */
+export function position(op: "<" | ">", id: string): SQL {
+  return sql`(${messages.createdAt}, ${messages.id}) ${sql.raw(op)} (select c.created_at, c.id from ${messages} c where c.id = ${id})`;
+}
+
+/** 「消息的第一段是 `kind` 这一种」的条件。 */
+export function kindIs(kind: Part["kind"]): SQL {
+  return sql`${messages.parts}->0->>'kind' = ${kind}`;
+}
 
 /**
  * 往 `messages` 表插一行。
@@ -20,4 +43,66 @@ export async function insertMessage(db: Executor, values: NewMessage): Promise<M
   const [row] = await db.insert(messages).values(values).returning();
   // `insert … returning` 插一行就返回一行。
   return row!;
+}
+
+/** 换掉一条消息的段落。消息已经不在了（随 Bot、对话级联删掉）时什么都不改，不算出错。 */
+export async function updateMessageParts(db: Executor, id: string, parts: Part[]): Promise<void> {
+  await db.update(messages).set({ parts }).where(eq(messages.id, id));
+}
+
+/** 一次任务的那条回复；回复不在了时是 `undefined`。 */
+export async function findReplyOfRun(db: Executor, runId: string): Promise<MessageRow | undefined> {
+  const [row] = await db.select().from(messages).where(eq(messages.runId, runId));
+  return row;
+}
+
+/** 这条消息在不在这个对话里。 */
+export async function messageInChat(db: Executor, id: string, chatId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.id, id), eq(messages.channelId, chatId)));
+  return row !== undefined;
+}
+
+/**
+ * 一个对话里最新的 `limit` 条消息（或者排在 `before` 那条之前的），连同它们的任务，从晚到早排；同一时刻的按 id 排。
+ * @param before 只取排在这条之前的；不写就是从最新的一条起
+ */
+export async function latestMessages(
+  db: Executor,
+  chatId: string,
+  before: string | undefined,
+  limit: number,
+): Promise<MessageWithRun[]> {
+  return db
+    .select({ message: messages, run: runs })
+    .from(messages)
+    .leftJoin(runs, eq(runs.id, messages.runId))
+    .where(and(eq(messages.channelId, chatId), before ? position("<", before) : undefined))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(limit);
+}
+
+/** 按 id 取几条消息，连同它们的任务；不存在的不在结果里，顺序不定。 */
+export async function messagesByIds(
+  db: Executor,
+  ids: readonly string[],
+): Promise<MessageWithRun[]> {
+  return db
+    .select({ message: messages, run: runs })
+    .from(messages)
+    .leftJoin(runs, eq(runs.id, messages.runId))
+    .where(inArray(messages.id, [...ids]));
+}
+
+/** 这几次任务的回复：id 和存着的段落。 */
+export async function repliesOfRuns(
+  db: Executor,
+  runIds: readonly string[],
+): Promise<{ id: string; parts: Part[] }[]> {
+  return db
+    .select({ id: messages.id, parts: messages.parts })
+    .from(messages)
+    .where(inArray(messages.runId, [...runIds]));
 }

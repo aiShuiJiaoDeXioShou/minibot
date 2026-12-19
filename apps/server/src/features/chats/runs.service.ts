@@ -1,0 +1,156 @@
+/**
+ * 消息和任务（PRD 4.3、6.4）对外的那一层：发消息并唤醒 Bot（`dispatch`，成员发消息的 `send` 也经它）、停止任务、
+ * server 启动时收拾上次没结束的任务（`recover`）、任务结束的通知（`onEnded`）、等写库（`settled`）。
+ * 它把下面几部分接起来，各自的规则写在各自的文件开头：
+ * - 唤醒和派发：`dispatch.service.ts`（背景在 `history.service.ts`）；
+ * - 执行中的回复和流式推送：`streaming.service.ts`，它往 hub 上登记回调；
+ * - 结束时落库：`finish.service.ts`；
+ * - 它们共用的执行中的任务和写库队列：`live-runs.ts`（由 `app.ts` 建好交进来，取消息和已读也用它）。
+ * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
+ */
+import type { Message, Part, SendMessageBody } from "@minibot/protocol/api";
+import type { Db } from "#core/db/client.ts";
+import { AppError } from "#core/errors.ts";
+import type { Hub } from "#core/hub/hub.ts";
+import type { Models } from "#core/llm/llm.ts";
+import type { Events } from "#core/ws/events.ts";
+import type { AttachmentsService } from "#features/files/attachments.service.ts";
+import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
+import { createRunFinish } from "./finish.service.ts";
+import { createHistory } from "./history.service.ts";
+import type { LiveRuns } from "./live-runs.ts";
+import { findReplyOfRun, repliesOfRuns, updateMessageParts } from "./messages.repository.ts";
+import type { MessagesService } from "./messages.service.ts";
+import type { ReadsService } from "./reads.service.ts";
+import { presentRun } from "./runs.presenter.ts";
+import { cancelRun, failRunning, findRun } from "./runs.repository.ts";
+import { createRunStreaming } from "./streaming.service.ts";
+
+const RESTART_ERROR = "server 重启，任务中断";
+
+/** 消息和任务这一层要用的东西。 */
+export type RunsServiceDeps = {
+  db: Db;
+  /** runner 的连接：下发、插话、停止任务，回复的变化从它的回调来。 */
+  hub: Hub;
+  /** 查 Bot 选的模型能不能用。 */
+  models: Models;
+  /** 发 `message`、`part.delta`、`part`、`run` 和 `changed` 事件。 */
+  events: Events;
+  /** 存消息、替 Bot 发没执行的说明。 */
+  messages: MessagesService;
+  /** 执行中的任务和写库队列（`live-runs.ts`），和消息这一层、已读共用。 */
+  live: LiveRuns;
+  /** 校验和存附件、任务的附件清单、能下载哪些附件（`features/files/`）。 */
+  attachments: AttachmentsService;
+  /** 成员发了消息之后标成读到了自己这条。 */
+  reads: ReadsService;
+  /** 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次。 */
+  jobContext: JobContextOf;
+};
+
+/** 消息和任务这一层，见 `createRunsService`。 */
+export type RunsService = ReturnType<typeof createRunsService>;
+
+/**
+ * 创建消息和任务这一层。一个 server 进程只建一个（`app.ts`）。它自己往 `hub` 上登记回调（`hub.listen`），不用在 `createHub` 时传。
+ */
+export function createRunsService(deps: RunsServiceDeps) {
+  const { db, hub, events, live, attachments, reads } = deps;
+  const finish = createRunFinish({ db, live });
+  const streaming = createRunStreaming({ db, hub, events, live, finish: finish.save });
+  const history = createHistory({ db, live, attachments });
+  const dispatcher = createDispatcher({
+    db,
+    hub,
+    models: deps.models,
+    events,
+    messages: deps.messages,
+    live,
+    attachments,
+    history,
+    jobContext: deps.jobContext,
+    ended: streaming.ended,
+  });
+
+  return {
+    /** 见 `dispatch.service.ts` 的 `dispatch`：在一个对话里发一条消息并唤醒该唤醒的 Bot。 */
+    dispatch: dispatcher.dispatch,
+
+    /**
+     * 成员在对话里发一条消息（PRD C-1 ～ C-3，D7）：确认附件能用，经 `dispatch` 存下并唤醒 Bot，再标成他读到了自己这条（D3）。
+     * 返回时被唤醒的 Bot 的任务已经下发，但不等它们做完；Bot 的回复从 `/ws` 来。
+     * @param body 已经由请求体的 schema 校验过
+     * @returns 存下的消息
+     * @throws 附件不能用时 `AppError("invalid" | "conflict", …)`；没有这个对话时 `AppError("not-found", "没有这个对话")`
+     */
+    async send(chatId: string, memberId: string, body: SendMessageBody): Promise<Message> {
+      const ids = body.attachments ?? [];
+      await attachments.check(ids, memberId);
+      const sent = await dispatcher.dispatch({
+        chatId,
+        author: { kind: "member", id: memberId },
+        text: body.text,
+        attachments: ids,
+      });
+      if (!sent) throw new AppError("not-found", "没有这个对话");
+      await reads.markSent(memberId, sent.message);
+      return sent.message;
+    },
+
+    /** 见 `dispatch.service.ts` 的 `exclusive`：排进派发的队列执行。 */
+    exclusive: dispatcher.exclusive,
+
+    /**
+     * 停止一次任务（PRD C-5）。机器在线时让 runner 停下，任务等它报告后才变成已停止；机器离线时立即标成已停止。
+     * 已经结束的什么都不做。库里还是 `running`、内存里却没有的任务（结束时没写成库）在这里直接标成已停止，发 `run` 事件。
+     * @returns 有没有这个任务
+     */
+    async stop(runId: string): Promise<boolean> {
+      if (hub.stop(runId) || live.get(runId)) return true;
+      const run = await findRun(db, runId);
+      if (!run) return false;
+      if (run.status !== "running") return true;
+      const endedAt = new Date();
+      await cancelRun(db, runId, endedAt);
+      const message = await findReplyOfRun(db, runId);
+      if (message)
+        events.publish({
+          type: "run",
+          chatId: message.channelId,
+          messageId: message.id,
+          botId: run.botId,
+          run: presentRun({ ...run, status: "cancelled", endedAt }),
+        });
+      return true;
+    },
+
+    /**
+     * server 启动时调用一次，在开始接受 runner 的连接之前：上次进程退出时还在执行的任务，内存里的状态已经丢了，
+     * 把它们在库里标成失败（原因是「server 重启，任务中断」），回复里还在执行的工具调用改成 `error`，最后加一段 `notice` 写明原因。
+     * 机器上这些任务可能还在跑：它们的任务令牌已经失效，runner 重连时 hub 会让它们停下。
+     * @returns 收拾了几个任务
+     */
+    async recover(): Promise<number> {
+      const interrupted = await failRunning(db, [...live.ids()], RESTART_ERROR);
+      if (interrupted.length === 0) return 0;
+      for (const reply of await repliesOfRuns(db, interrupted)) {
+        const parts: Part[] = reply.parts.map((part) =>
+          part.kind === "tool" && part.state === "running" ? { ...part, state: "error" } : part,
+        );
+        parts.push({ kind: "notice", text: `任务失败：${RESTART_ERROR}` });
+        await updateMessageParts(db, reply.id, parts);
+      }
+      return interrupted.length;
+    },
+
+    /** 见 `finish.service.ts` 的 `onEnded`：登记任务结束、结果写完库之后调用的监听函数。 */
+    onEnded: finish.onEnded,
+
+    /**
+     * 等到调用这一刻已经排进队列的写库都执行完。删除 Bot、移除机器之前用它，让被停掉的任务先把最后的回复存下来；测试里用它等落库完成。
+     * 不会失败：队列里某一条出错只打印。
+     */
+    settled: live.settled,
+  };
+}

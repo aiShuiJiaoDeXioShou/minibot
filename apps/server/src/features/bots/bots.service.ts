@@ -5,14 +5,14 @@
  * - 名称全团队唯一、不区分大小写，由数据库的唯一索引判定（`bots.repository.ts`），不另外先查一遍。
  * - `model` 要是已接入的 provider 的模型；不写（新建）或写 `null`（编辑）就是用团队的默认模型，数据库里存空。
  *   只在请求体里带了 `model` 时检查：选好之后它的 provider 被退出了，Bot 的模型不变，改名、改职责说明不受影响。
- * - `thinking`（思考强度）不看它选的模型支不支持思考：不支持时值照旧存下，由 `runs.ts` 在下发任务时决定带不带。
+ * - `thinking`（思考强度）不看它选的模型支不支持思考：不支持时值照旧存下，由派发（`features/chats/dispatch.service.ts`）在下发任务时决定带不带。
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
  * - `running` 来自 hub，Bot 记忆由 `features/machines/persist.service.ts` 在任务结束时写入，这里只读。
- * - 换机器排在 `runs.ts` 的派发队列里执行（`exclusive`）：判断「它有没有正在执行的任务」和改 `machine_id` 之间，
+ * - 换机器排在派发的队列里执行（`runs.exclusive`）：判断「它有没有正在执行的任务」和改 `machine_id` 之间，
  *   不会有消息按旧的机器开出任务；在这之后排到的消息按新的机器处理。有任务在执行时 409，请求里别的字段也不改。
  *   换成功后在它自己的对话里替它发一条只有 `machine-changed` 一段的消息，不唤醒它；改 `bots` 表和插这条消息在同一个事务里。
- *   写的机器和现在的一样时不算换，不发这一行。会话的接续在 `runs.ts` 里按「Bot + 会话 + 机器」判断，这里不用管。
+ *   写的机器和现在的一样时不算换，不发这一行。会话的接续在 `features/chats/history.service.ts` 里按「Bot + 会话 + 机器」判断，这里不用管。
  */
 import type { Bot, CreateBotBody, UpdateBotBody } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";

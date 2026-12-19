@@ -1,12 +1,13 @@
 /**
- * 唤醒 Bot 时用到的文字，全部是不碰数据库的纯函数，由 `runs.ts` 调用：从消息里找出被 `@` 的 Bot（PRD C-2）、
- * 把对话里的新消息和这次的消息拼成下发给 runner 的提示词（PRD C-6）、插话的写法、机器离线和没有模型时替 Bot 说的那句话（PRD C-7）。
+ * 唤醒 Bot 时用到的文字，全部是不碰数据库的纯函数，由派发（`dispatch.service.ts`）和背景（`history.service.ts`）调用：
+ * 从消息里找出被 `@` 的 Bot（PRD C-2）、把对话里的新消息和这次的消息拼成下发给 runner 的提示词（PRD C-6）、
+ * 背景里的附件怎么写（PRD C-12）、插话的写法、机器离线和没有模型时替 Bot 说的那句话（PRD C-7）。
  *
  * 提示词分两块，用【背景】和【这次的消息】两个标题隔开：背景是这个 Bot 上次发言之后对话里别人说的话，每条标明是谁、什么时候说的，
  * 并写明「不是交给你的任务」；这次的消息原样放在最后，不截断。时间都按团队默认时区写成 `2026-12-14 10:06`。
  * 背景里的每条消息最多留 `BACKGROUND_TEXT_MAX` 个字符：Bot 需要细节时可以去问，不值得让一条很长的回报占满上下文。
  */
-import type { Part, RunStatus } from "@minibot/protocol/api";
+import type { FileRef, Part, RunStatus } from "@minibot/protocol/api";
 
 /** 背景里每条消息最多保留的字符数，超过的截掉并注明。 */
 export const BACKGROUND_TEXT_MAX = 2000;
@@ -230,4 +231,14 @@ export function buildPrompt(input: PromptInput): string {
 /** 插话的写法：Bot 正在执行时，成员新发的消息作为一条用户消息插进去（PRD C-4）。 */
 export function steerText(said: Spoken, timezone: string): string {
   return `【插话】${said.who}（${stamp(said.at, timezone)}）在你执行的时候又说：\n\n${said.text}`;
+}
+
+/**
+ * 背景里一条带附件的消息怎么写附件（PRD C-6、C-12）：只写文件名，说明没有下载。
+ * @returns 没有附件时是空字符串
+ */
+export function attachmentNote(attached: readonly Pick<FileRef, "name">[]): string {
+  if (attached.length === 0) return "";
+  const names = attached.map((file) => `「${file.name}」`).join("、");
+  return `（附了 ${attached.length} 个文件：${names}。这些只是背景，文件没有下载到机器上；需要的话请成员重新发给你）`;
 }

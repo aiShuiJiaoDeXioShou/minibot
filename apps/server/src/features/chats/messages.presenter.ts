@@ -1,6 +1,6 @@
 /**
  * 把 `messages` 表的一行转成接口里的 `Message`。HTTP 响应、`/ws` 的 `message` 事件都用它，这种类型只在这里转换。
- * 执行中的回复在内存里（`runs.ts`），它的内容、任务的状态和消息的附件由调用方作为参数传进来。
+ * 执行中的回复在内存里（`live-runs.ts`），它的内容、任务的状态和消息的附件由调用方作为参数传进来。
  */
 import type { Author, FileRef, Message, Part, Run } from "@minibot/protocol/api";
 import type { MessageRow } from "./messages.repository.ts";

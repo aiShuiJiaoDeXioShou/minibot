@@ -2,9 +2,9 @@
  * runner 连接与执行中的任务：校验 `hello` 并交给握手鉴权（`createHub` 的第一个参数，见 `features/machines/machine-auth.service.ts`）、每台机器只保留最新的一条连接、下发任务、
  * 收 `event`/`done` 并拼出 Bot 的回复、发放和回收 `/api/stream` 用的任务令牌。
  *
- * 这里只有执行中的任务：任务一结束就从内存里删掉，结束时的内容经 `onJobEnd` 交出去，由 `runs.ts` 写进 `runs` 和 `messages` 表。
+ * 这里只有执行中的任务：任务一结束就从内存里删掉，结束时的内容经 `onJobEnd` 交出去，由对话这个功能（`features/chats/`）写进 `runs` 和 `messages` 表。
  * server 重启后内存里的任务都没了，runner 在 `hello` 里报上来的、这里不认识的任务一律让它停止（发 `abort`）：
- * 它的任务令牌已经失效，模型请求不会再成功，`runs.ts` 在启动时已经把库里这些任务标成了失败。
+ * 它的任务令牌已经失效，模型请求不会再成功，对话这个功能在启动时已经把库里这些任务标成了失败（`runs.service.ts` 的 `recover`）。
  * 事件按 `seq` 去重：runner 重连后会补发 server 没确认的部分，重复的直接丢掉。
  *
  * Bot 的回复在内存里就是接口约定的 `Part[]`（`@minibot/protocol/api`）。runner 的四种事件这样变成它：
@@ -624,7 +624,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       ws.on("error", () => {});
     },
 
-    /** 再登记一组回调，之后发生的事它也会收到。`createHub` 之后才建好的模块（`runs.ts`）用它。 */
+    /** 再登记一组回调，之后发生的事它也会收到。`createHub` 之后才建好的模块（对话这个功能的 `streaming.service.ts`、附件）用它。 */
     listen(listener: HubListener): void {
       listeners.push(listener);
     },

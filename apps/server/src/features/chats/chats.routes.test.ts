@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Bot, Chat, ChatImpact, Message, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { Clock } from "../routines.ts";
 import { channels, messages, routines, runs } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -10,6 +9,9 @@ import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
+
+// 例行任务用的时钟，按 `testDeps` 收的参数取类型。
+type Clock = NonNullable<NonNullable<Parameters<typeof testDeps>[1]>["clock"]>;
 
 // 定时器只记下来，不会自己到点：测试看的是删除之后它被取消了。
 function recordingClock() {

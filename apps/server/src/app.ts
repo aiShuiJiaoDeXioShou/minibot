@@ -4,10 +4,12 @@
  * 这里只建对象，不开始任何后台的工作：收拾上次没结束的任务、排定时、去连 MCP 服务、清文件由 `main.ts` 在开始监听前做。
  *
  * 依赖的先后：
- * - `events` 最先建，几乎每个模块都往网页发事件；替 Bot 发消息（`messages`）、建主机 Bot（`hostBot`）接着建，旧模块里也用到它们。
+ * - `events` 最先建，几乎每个模块都往网页发事件；建主机 Bot（`hostBot`）接着建，旧模块里也用到它。
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
  *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、台账、Bot 记忆交给
- *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs.ts` 写库，它自己往 hub 上登记回调。
+ *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs`（`features/chats/`）写库，它自己往 hub 上登记回调。
+ * - hub 之后建文件（`files`、`attachments`），再建对话：执行中的任务和写库队列（`live`）交给消息这一层（`messages`）、已读（`reads`）
+ *   和 `runs` 共用，所以这三个互相不引用，按 `messages`、`reads`、`runs` 的先后建。
  * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。技能清单和连接工具来自
  *   `skills`、`connections` 的 service，它们在 `runs` 之后建，交给 `runs` 的函数在下发任务时才取它们。
  * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
@@ -36,13 +38,32 @@ import { type BotsService, createBotsService } from "#features/bots/bots.service
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
 import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
 import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
+import { createChatsRoutes } from "#features/chats/chats.routes.ts";
+import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
+import { createLiveRuns } from "#features/chats/live-runs.ts";
+import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createReadsRoutes } from "#features/chats/reads.routes.ts";
+import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
+import { createRunsService } from "#features/chats/runs.service.ts";
 import { createConnectionsRoutes } from "#features/connections/connections.routes.ts";
 import {
   type ConnectionsService,
   createConnectionsService,
 } from "#features/connections/connections.service.ts";
 import { createPool } from "#features/connections/pool.service.ts";
+import {
+  type AttachmentsService,
+  createAttachmentsService,
+} from "#features/files/attachments.service.ts";
+import { createDeliverablesRoutes } from "#features/files/deliverables.routes.ts";
+import {
+  createDeliverablesService,
+  type DeliverablesService,
+} from "#features/files/deliverables.service.ts";
+import { createFilesRoutes } from "#features/files/files.routes.ts";
+import { createFilesService, type FilesService } from "#features/files/files.service.ts";
+import { createUploadsRoutes } from "#features/files/uploads.routes.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
@@ -75,16 +96,8 @@ import {
   createTeamMemoryService,
   type TeamMemoryService,
 } from "#features/team-memory/team-memory.service.ts";
-import { chatsApi } from "./api/chats.ts";
-import { deliverablesApi } from "./api/deliverables.ts";
-import { filesApi } from "./api/files.ts";
 import type { ApiDeps } from "./api/http.ts";
-import { messagesApi } from "./api/messages.ts";
-import { readsApi } from "./api/reads.ts";
-import { uploadsApi } from "./api/uploads.ts";
-import { createFileStore } from "./files.ts";
 import { jobContext } from "./job-context.ts";
-import { createRuns } from "./runs.ts";
 import { callHandlers } from "./tools.ts";
 
 /** `assemble` 的输入：`main.ts` 从环境变量和数据库里读出来，测试换成固定的值。 */
@@ -109,10 +122,23 @@ export type AppConfig = {
   clock?: Clock;
 };
 
-/** 迁进 `features/` 的功能的 service。它们的 routes 只拿到自己的 service，不拿 `ApiDeps`。 */
+/**
+ * 迁进 `features/` 的功能的 service。它们的 routes 只拿到自己的 service，不拿 `ApiDeps`。
+ * 消息和任务（chats 的 `runs`）还在 `ApiDeps` 里。
+ */
 type Services = {
-  /** 替 Bot 发消息（chats）。 */
+  /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
+  /** 对话的列出、新建群聊、删除（chats）。 */
+  chats: ChatsService;
+  /** 未读和标记已读（chats）。 */
+  reads: ReadsService;
+  /** 成果和附件的文件存储（files）：存、取、删、定期清理。 */
+  files: FilesService;
+  /** 附件的上传、校验和任务能下载哪些（files）。 */
+  attachments: AttachmentsService;
+  /** 成果的列出、删除和交付（files）。 */
+  deliverables: DeliverablesService;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
   /** 看板概况（bots）。 */
@@ -165,7 +191,6 @@ export type App = ApiDeps &
 export function assemble(config: AppConfig): App {
   const { db, models, joinKey, serverUrl } = config;
   const events = createEvents();
-  const messages = createMessagesService({ db, events });
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
   const teamMemory = createTeamMemoryService({ db, events });
@@ -183,13 +208,21 @@ export function assemble(config: AppConfig): App {
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
   });
-  const runs = createRuns({
+  const files = createFilesService({ db, dir: config.filesDir });
+  const attachments = createAttachmentsService({ db, hub, files });
+  const live = createLiveRuns(hub);
+  const messages = createMessagesService({ db, events, live, attachments });
+  const reads = createReadsService({ db, events, settled: live.settled });
+  const runs = createRunsService({
     db,
     hub,
     models,
     events,
     messages,
-    jobContext: (input) => jobContext({ db, skills, connections }, input),
+    live,
+    attachments,
+    reads,
+    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
   const skills = createSkillsService({ db, events });
   const pool = createPool({
@@ -222,7 +255,15 @@ export function assemble(config: AppConfig): App {
     serverUrl,
     fallbackUrl: config.fallbackUrl,
   });
-  const files = createFileStore(db, config.filesDir);
+  const chats = createChatsService({
+    db,
+    hub,
+    events,
+    reads,
+    settled: runs.settled,
+    removeRoutine: (id) => routines.remove(id),
+  });
+  const deliverables = createDeliverablesService({ db, hub, events, files });
   const bots = createBotsService({
     db,
     hub,
@@ -252,9 +293,13 @@ export function assemble(config: AppConfig): App {
     runs,
     routines,
     connections,
-    files,
     serverUrl,
     messages,
+    chats,
+    reads,
+    files,
+    attachments,
+    deliverables,
     bots,
     overview,
     hostBot,
@@ -340,20 +385,19 @@ function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
     createPasswordRoutes(account),
     createMachinesRoutes(deps.machines),
     createBotsRoutes(deps.bots),
-    chatsApi(deps),
-    messagesApi(deps),
+    createChatsRoutes(deps.chats),
+    createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
-    // 0.2 的七条功能，各一个文件（PRD 6.1 节的分工表）。
-    deliverablesApi(deps),
-    filesApi(deps),
-    readsApi(deps),
+    createDeliverablesRoutes(deps.deliverables, deps.hub),
+    createFilesRoutes(deps.files),
+    createReadsRoutes(deps.reads),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createOverviewRoutes(deps.overview),
-    uploadsApi(deps),
+    createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);
 

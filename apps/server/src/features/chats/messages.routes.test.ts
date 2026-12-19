@@ -11,13 +11,13 @@ import type {
   ServerEvent,
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import type { EndedRun } from "../runs.ts";
 import { bots, messages, runs, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { loginableProvider } from "#testing/models.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
+import type { EndedRun } from "./finish.service.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 

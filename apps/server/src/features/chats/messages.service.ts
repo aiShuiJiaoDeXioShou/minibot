@@ -1,20 +1,47 @@
 /**
- * 消息这一层。现在只有一件事：server 替 Bot 在对话里发一条只有一段的消息，不唤醒任何 Bot。
- * 用到它的有：Bot 换机器的事件行（`bots.service.ts`）、填了凭证之后去连的结果（`connections.ts`）、
- * Bot 没执行时的说明（`runs.ts`）。写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`。
- * 发消息并唤醒 Bot、取消息还在 `runs.ts`，迁进 `features/chats/` 时加在这里。
+ * 消息这一层：存消息、分页取消息，以及 server 替 Bot 在对话里发一条只有一段的消息（不唤醒任何 Bot）。
+ * - 存消息（`store`）：成员发的、例行任务触发时发的那条，连同附件；唤醒 Bot 是任务那边的事（`runs.service.ts`），它先调这里存下消息。
+ * - 替 Bot 发的消息（`say`、`write`）：Bot 换机器的事件行（`bots.service.ts`）、填了凭证之后去连的结果（连接）、Bot 没执行时的说明（任务）。
+ * - 取消息（`page`）：执行中的回复以内存里的为准（`live-runs.ts`）。
+ * 写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`，附件经 `features/files/` 的附件这一层。
  */
-import type { Message, Part } from "@minibot/protocol/api";
+import type { Author, Message, MessagePage, MessagesQuery, Part } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
+import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
+import type { AttachmentsService } from "#features/files/attachments.service.ts";
+import { chatExists } from "./chats.repository.ts";
+import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
-import { insertMessage, type NewMessage } from "./messages.repository.ts";
+import {
+  insertMessage,
+  latestMessages,
+  type MessageRow,
+  messageInChat,
+  messagesByIds,
+  type NewMessage,
+} from "./messages.repository.ts";
+
+/** 一页默认几条消息。 */
+const PAGE_DEFAULT = 50;
 
 /**
  * server 替 Bot 发的一条消息：发在哪个对话、替哪个 Bot、唯一的那一段。例行任务触发时带着它的触发标记 `fireId`。
  * 这样的消息没有任务（不是回复），作者是那个 Bot。
  */
 export type BotNote = { chatId: string; botId: string; part: Part; fireId?: string | undefined };
+
+/**
+ * `store` 的参数：成员或例行任务发的一条消息。`text` 已经去掉了存不下的字符（`storable`）。
+ * `attachments` 是附件的文件 id（D7），按显示的顺序，已经校验过。
+ */
+export type StoreInput = {
+  chatId: string;
+  author: Exclude<Author, { kind: "bot" }>;
+  text: string;
+  fireId?: string | undefined;
+  attachments: readonly string[];
+};
 
 // 替 Bot 发的消息在 `messages` 表里的一行：没有任务，作者是那个 Bot。
 const values = (note: BotNote): NewMessage => ({
@@ -30,9 +57,16 @@ export type MessagesService = ReturnType<typeof createMessagesService>;
 
 /**
  * 创建消息这一层。一个 server 进程只建一个（`app.ts`）。
- * @param deps `events` 用来发 `message` 事件
+ * @param deps `events` 用来发 `message` 事件；`live` 是执行中的任务，取消息时用它盖过库里的回复；`attachments` 存取消息的附件
  */
-export function createMessagesService({ db, events }: { db: Db; events: Events }) {
+export function createMessagesService(deps: {
+  db: Db;
+  events: Events;
+  live: LiveRuns;
+  attachments: AttachmentsService;
+}) {
+  const { db, events, live, attachments } = deps;
+
   return {
     /**
      * 替 Bot 发一条只有一段的消息：写进 `messages` 表，再发 `message` 事件。
@@ -57,6 +91,73 @@ export function createMessagesService({ db, events }: { db: Db; events: Events }
     /** 发 `message` 事件，告诉网页有这条消息。`write` 写的消息在事务提交之后用它发。 */
     publish(message: Message): void {
       events.publish({ type: "message", message });
+    },
+
+    /**
+     * 存下成员或例行任务发的一条消息和它的附件（同一个事务），发 `message` 事件。不唤醒 Bot。
+     * 例行任务的消息记着它所属的 Bot（`author_id`）和触发时的名称、触发方式。
+     * @returns 存好的那一行（唤醒 Bot 时要用）和它在接口里的样子
+     * @throws 附件在校验之后被别的消息用掉、或者刚好被清掉时，抛附件这一层的 `AppError`，整条消息不存；数据库出错时原样抛出
+     */
+    async store(input: StoreInput): Promise<{ row: MessageRow; message: Message }> {
+      const { author } = input;
+      const row = await db.transaction(async (tx) => {
+        const inserted = await insertMessage(tx, {
+          channelId: input.chatId,
+          authorKind: author.kind,
+          authorId: author.kind === "routine" ? author.botId : author.id,
+          ...(author.kind === "routine" && {
+            routineId: author.id,
+            routineName: author.name,
+            routineVia: author.via,
+          }),
+          fireId: input.fireId,
+          parts: [{ kind: "text", text: input.text }],
+        });
+        await attachments.attach(tx, inserted.id, input.attachments);
+        return inserted;
+      });
+      const attached =
+        input.attachments.length > 0 ? ((await attachments.of([row.id])).get(row.id) ?? []) : [];
+      const message = presentMessage(row, { attachments: attached });
+      events.publish({ type: "message", message });
+      return { row, message };
+    },
+
+    /**
+     * 取一个对话里的一页消息，从早到晚排；同一时刻的几条按 id 排，每次取到的顺序相同。执行中的回复带着到当时为止的内容。
+     * @param query `before` 只取排在这条消息之前的，不写取最新的一页；`limit` 最多几条，不写是 50
+     * @throws 没有这个对话时 `AppError("not-found", "没有这个对话")`；`before` 不是这个对话里的消息时 `AppError("invalid", …)`
+     */
+    async page(chatId: string, query: MessagesQuery): Promise<MessagePage> {
+      if (!(await chatExists(db, chatId))) throw new AppError("not-found", "没有这个对话");
+      const { before } = query;
+      if (before !== undefined && !(await messageInChat(db, before, chatId)))
+        throw new AppError("invalid", "before 不是这个对话里的消息");
+      const limit = query.limit ?? PAGE_DEFAULT;
+      const rows = await latestMessages(db, chatId, before, limit + 1);
+      const shown = rows.slice(0, limit).toReversed();
+      const attached = await attachments.of(
+        shown
+          .filter(({ message }) => message.authorKind === "member")
+          .map(({ message }) => message.id),
+      );
+      // 上面查库的这段时间里，任务可能刚好结束、落库并从内存里清掉：手里这一行还是执行中的样子，内存里又已经没有它了，
+      // 直接用会把一条已经结束的回复报成执行中。这样的行重新读一次（库里已经是最终的内容）。
+      const stale = shown
+        .filter(({ run }) => run?.status === "running" && !live.get(run.id))
+        .map(({ message }) => message.id);
+      if (stale.length > 0) {
+        const fresh = await messagesByIds(db, stale);
+        const byId = new Map(fresh.map((row) => [row.message.id, row]));
+        for (const [index, row] of shown.entries()) shown[index] = byId.get(row.message.id) ?? row;
+      }
+      return {
+        messages: shown.map(({ message, run }) =>
+          live.message(message, run, attached.get(message.id)),
+        ),
+        hasMore: rows.length > limit,
+      };
     },
   };
 }

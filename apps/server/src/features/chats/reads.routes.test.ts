@@ -15,7 +15,6 @@ import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
-import { readStates } from "./reads.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const wang = { name: "小王", email: "wang@example.com", password: "battery staple" };
@@ -201,12 +200,12 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
   });
 
   test("一次查询取全部对话；读到的消息被删时 readAt 照旧；成员被删时记录跟着删", async () => {
-    const states = await readStates(t.db, bId);
+    const states = await deps.reads.states(bId);
     assert.equal(states.size, (await b.get<Chat[]>("/api/chats")).body.length);
     const [row] = await t.db.select().from(chatReads).where(eq(chatReads.channelId, group.id));
     assert.ok(row);
     await t.db.delete(messages).where(eq(messages.id, row.messageId!));
-    assert.ok((await readStates(t.db, row.userId, group.id)).get(group.id)?.readAt);
+    assert.ok((await deps.reads.states(row.userId, group.id)).get(group.id)?.readAt);
     await t.db.delete(users).where(eq(users.id, bId));
     assert.deepEqual(await t.db.select().from(chatReads).where(eq(chatReads.userId, bId)), []);
   });

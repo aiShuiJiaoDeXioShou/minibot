@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  attachmentNote,
   BACKGROUND_TEXT_MAX,
   buildPrompt,
   findMentions,
@@ -270,5 +271,13 @@ test("换机器的事件行在背景里写成一句说明，写明是谁换的�
   assert.equal(
     replyText([{ kind: "machine-changed", memberId: "gone" }], undefined, memberName),
     "（一位成员取消了你的机器，你现在没有机器，被唤醒时不能执行任务）",
+  );
+});
+
+test("attachmentNote 只写文件名", () => {
+  assert.equal(attachmentNote([]), "");
+  assert.equal(
+    attachmentNote([{ name: "a.log" }, { name: "截图.png" }]),
+    "（附了 2 个文件：「a.log」、「截图.png」。这些只是背景，文件没有下载到机器上；需要的话请成员重新发给你）",
   );
 });
