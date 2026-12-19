@@ -1,0 +1,36 @@
+/**
+ * 例行任务（PRD 4.6）：网页上只能查看、启用停用、删除、立即触发，创建和修改由 Bot 用 `routine` 工具做。
+ */
+import type { RunStatus } from "./messages.ts";
+
+/**
+ * 例行任务（PRD 4.6）。`schedule` 和 `webhook` 至少有一个。只能由 Bot 创建和修改，网页只能查看、启用停用、删除、立即触发。
+ */
+export type Routine = {
+  id: string;
+  botId: string;
+  name: string;
+  instruction: string;
+  /** `timezone` 总是有值：创建时没写的，这里是团队默认时区。`text` 是 cron 的中文说法，如「工作日 09:00」。 */
+  schedule?:
+    | { kind: "cron"; cron: string; text: string; timezone: string }
+    | { kind: "once"; at: number; timezone: string };
+  /** 完整的 webhook 地址：`<server 地址>/hook/<随机串>`。 */
+  webhook?: string;
+  /** 触发时把指令发到哪个对话。 */
+  chatId: string;
+  enabled: boolean;
+  /** 下次定时触发的时间；停用、或只有 webhook 时没有。 */
+  nextAt?: number;
+  lastAt?: number;
+  /** 上一次触发的结果：被唤醒的 Bot 都做完之前是 `running`，有一个失败（含机器离线）就是 `failed`。 */
+  lastStatus?: RunStatus;
+  /** 累计触发次数。 */
+  count: number;
+};
+
+/** `PATCH /api/routines/:id` 的请求体：启用或停用。 */
+export type UpdateRoutineBody = { enabled: boolean };
+
+/** `POST /api/routines/:id/trigger` 的响应：这次触发的触发标记，对话里这一组消息的 `fireId` 等于它。 */
+export type TriggerResult = { fireId: string };

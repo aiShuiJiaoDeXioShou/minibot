@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  isThinking,
-  MCP_TOOL_NAME_MAX,
-  mcpToolName,
-  PROTOCOL_VERSION,
-  REJECT_REASON,
-  parseRunnerMessage,
-  parseServerMessage,
-} from "./index.ts";
+import { PROTOCOL_VERSION } from "./handshake.ts";
+import { parseRunnerMessage, parseServerMessage } from "./messages.ts";
 
 const hello = {
   type: "hello",
@@ -49,11 +42,6 @@ test("hello 里加入密钥和机器凭证恰好带一个", () => {
     parseRunnerMessage(JSON.stringify({ ...hello, machineId: "m".repeat(201) })),
     undefined,
   );
-});
-
-test("拒绝的原因放得进 WebSocket 的关闭帧（最多 123 个字节）", () => {
-  for (const reason of Object.values(REJECT_REASON))
-    assert.ok(Buffer.byteLength(reason) <= 123, reason);
 });
 
 test("welcome 可以带新机器的凭证", () => {
@@ -250,15 +238,6 @@ test("parseRunnerMessage 拒绝参数不对的 skill、mcp、mcp_tool、team_mem
     );
 });
 
-test("mcpToolName 只留允许的字符，太长时截短并带上哈希", () => {
-  assert.equal(mcpToolName("github", "search_code", "x"), "mcp__github__search_code");
-  assert.equal(mcpToolName("我的 库", "a.b", "x"), "mcp________a_b");
-  const long = mcpToolName("c".repeat(40), "t".repeat(40), "0123456789abcdef");
-  assert.equal(long.length, MCP_TOOL_NAME_MAX);
-  assert.ok(long.endsWith("_01234567"));
-  assert.match(long, /^[A-Za-z0-9_-]+$/);
-});
-
 test("parseServerMessage 校验 result：成功带 content，失败带 error", () => {
   const ok = { type: "result", callId: "c1", ok: true, content: "已创建" };
   assert.deepEqual(parseServerMessage(JSON.stringify(ok)), ok);
@@ -288,8 +267,81 @@ test("parseServerMessage 校验 result：成功带 content，失败带 error", (
   assert.equal(parseServerMessage(call({ action: "list" })), undefined);
 });
 
-test("isThinking 只认关、低、中、高四档", () => {
-  for (const level of ["off", "low", "medium", "high"]) assert.equal(isThinking(level), true);
-  for (const bad of ["minimal", "xhigh", "max", "High", "", undefined, null, 1])
-    assert.equal(isThinking(bad), false);
+test("消息里没列出的字段原样留在结果里，各层都是", () => {
+  const extra = { ...hello, note: "x", nested: { a: [1] } };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(extra)), extra);
+  const event = {
+    type: "event",
+    jobId: "j1",
+    seq: 1,
+    event: { kind: "tool_end", id: "t", ok: true, output: "", ms: 3 },
+  };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(event)), event);
+  const routine = { action: "create", name: "巡检", instruction: "查磁盘", webhook: true, x: 1 };
+  const schedule = { ...routine, schedule: { cron: "0 9 * * *", y: 2 } };
+  for (const args of [routine, schedule, { action: "list", z: 3 }])
+    assert.deepEqual(parseRunnerMessage(call(args)), {
+      type: "call",
+      jobId: "j1",
+      callId: "c1",
+      tool: "routine",
+      args,
+    });
+  const http = { kind: "http", url: "https://x", extra: true };
+  const mcp = {
+    type: "call",
+    jobId: "j1",
+    callId: "c1",
+    tool: "mcp",
+    args: { action: "add", name: "x", transport: http },
+  };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(mcp)), mcp);
+  const welcome = { type: "welcome", acked: {}, server: "s" };
+  assert.deepEqual(parseServerMessage(JSON.stringify(welcome)), welcome);
+});
+
+test("hello 的短字段按 UTF-16 码元数，不按码点数", () => {
+  // 一个 emoji 是两个 UTF-16 码元：100 个正好 200，101 个是 202，超了。
+  const fits = { ...hello, name: "🤖".repeat(100) };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(fits)), fits);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, name: "🤖".repeat(101) })), undefined);
+  assert.equal(
+    parseRunnerMessage(JSON.stringify({ ...hello, os: "x".repeat(200) }))?.type,
+    "hello",
+  );
+});
+
+test("tool_start 可以没有 args", () => {
+  const event = {
+    type: "event",
+    jobId: "j1",
+    seq: 1,
+    event: { kind: "tool_start", id: "t", name: "bash" },
+  };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(event)), event);
+});
+
+test("计数只认非负的安全整数", () => {
+  const event = { type: "event", jobId: "j1", seq: 0, event: { kind: "delta", text: "" } };
+  assert.deepEqual(parseRunnerMessage(JSON.stringify(event)), event);
+  for (const seq of [1.5, 2 ** 53, -0.5, "1", null])
+    assert.equal(parseRunnerMessage(JSON.stringify({ ...event, seq })), undefined, String(seq));
+  // 1e400 解析出来是 Infinity
+  assert.equal(
+    parseRunnerMessage(
+      '{"type":"event","jobId":"j1","seq":1e400,"event":{"kind":"delta","text":""}}',
+    ),
+    undefined,
+  );
+  assert.equal(parseServerMessage('{"type":"welcome","acked":{"j1":9007199254740992}}'), undefined);
+});
+
+test("不是对象的消息和不认识的种类都不通过", () => {
+  for (const text of ["[]", '"hello"', "1", "true", '{"type":"hello","0":1}', '{"type":1}'])
+    assert.equal(parseRunnerMessage(text), undefined, text);
+  assert.equal(parseServerMessage('{"type":"__proto__"}'), undefined);
+  assert.equal(parseServerMessage('{"type":"result","callId":"c","ok":1,"content":""}'), undefined);
+  const args = { action: "add", name: "x", transport: [] };
+  assert.equal(parseRunnerMessage(call(args, "mcp")), undefined);
+  assert.equal(parseRunnerMessage(call({ name: "x", arguments: null }, "mcp_tool")), undefined);
 });

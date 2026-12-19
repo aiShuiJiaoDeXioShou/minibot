@@ -1,0 +1,233 @@
+/**
+ * 网页 ↔ server 的全部 HTTP 接口：路径和方法集中写在 `Api`（JSON 接口）和 `RawApi`（文件的下载、预览和上传）里，
+ * 一个键一个接口，两边都以它为准。各个请求体和响应体的类型在同目录按领域分的文件里。
+ *
+ * 全部接口通用的约定：
+ * - 请求体和响应体都是 JSON。时间一律是毫秒时间戳。可选字段没有值时不出现在 JSON 里，不写 `null`；
+ *   只有修改类的请求体用 `null` 表示「清空」（如把 Bot 的模型改回默认）。
+ * - 出错时状态码不是 2xx，响应体是 `ApiError`，`error` 是一句可以直接显示给用户的中文。常用的状态码：
+ *   400 请求体不对；401 没登录；404 没有这个资源；409 和现有数据冲突（重名、机器离线等）；410 邀请或重置链接已失效。
+ * - 登录态是 HttpOnly 的 cookie，网页不用自己带；除 `Api` 里注明「不用登录」的接口外，没登录一律 401。
+ * - 列表接口返回全量，不分页；只有对话里的消息分页。
+ * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
+ *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
+ */
+import type {
+  AccountBody,
+  ChangePasswordBody,
+  Invite,
+  InviteStatus,
+  LoginBody,
+  Member,
+  PasswordReset,
+  ResetPasswordBody,
+  ResetStatus,
+  SessionState,
+  SignedIn,
+} from "./account.ts";
+import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
+import type { Chat, ChatImpact, CreateChatBody, MarkReadBody, ReadState } from "./chats.ts";
+import type { Connection, FillSecretBody } from "./connections.ts";
+import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
+import type { Machine, RenameMachineBody } from "./machines.ts";
+import type { Message, MessagePage, MessagesQuery, SendMessageBody } from "./messages.ts";
+import type { Overview } from "./overview.ts";
+import type { Provider, StartLoginBody } from "./providers.ts";
+import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type { Settings, UpdateSettingsBody } from "./settings.ts";
+import type { Skill, SkillDetail, SkillFileContent, SkillFileQuery } from "./skills.ts";
+import type { TeamMemory } from "./team-memory.ts";
+
+/** 出错时的响应体。 */
+export type ApiError = { error: string };
+
+/** 不需要返回内容的操作成功时的响应体。 */
+export type Ok = { ok: true };
+
+/**
+ * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
+ * `response` 是成功时的响应体。成功一律 200。路径里 `:xxx` 是对应资源的 id。
+ * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
+ */
+export type Api = {
+  /** 不用登录。server 是否在运行。 */
+  "GET /api/health": { response: Ok };
+
+  /** 不用登录。网页打开时先调它，决定显示首次访问流程、登录页还是正常页面。 */
+  "GET /api/session": { response: SessionState };
+  /** 不用登录。创建第一个账号并登录。已经有账号时 409。 */
+  "POST /api/setup": { body: AccountBody; response: SignedIn };
+  /** 不用登录。邮箱或密码不对时 401，不区分是哪一个不对。 */
+  "POST /api/login": { body: LoginBody; response: SignedIn };
+  /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
+  "POST /api/logout": { response: Ok };
+  /** 成员列表，按加入的先后排。 */
+  "GET /api/members": { response: Member[] };
+  /** 生成一条邀请。 */
+  "POST /api/invites": { response: Invite };
+  /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */
+  "GET /api/invites/:token": { response: InviteStatus };
+  /** 不用登录。用邀请注册并登录。邀请不能用时 410；邮箱已经注册过时 409，这时邀请还能再用。 */
+  "POST /api/invites/:token/accept": { body: AccountBody; response: SignedIn };
+  /**
+   * 改自己的密码。现在的密码不对时 400（原因里写明）。成功后这个成员别的登录会话全部失效（它们的 `/ws` 也断开），
+   * 当前这个保留；别人给他生成的、还没用过的重置链接一并作废。
+   */
+  "POST /api/password": { body: ChangePasswordBody; response: Ok };
+  /**
+   * 移除一个成员（PRD A-2：任何成员都可以）：账号删除，他的登录会话立即失效、`/ws` 断开；他生成的、还没用过的邀请和重置链接作废。
+   * 他在对话里说过的话留着。不能移除自己，409；没有这个成员时 404。成功后发 `changed: members`。
+   */
+  "DELETE /api/members/:id": { response: Ok };
+  /** 给别的成员生成一条重置链接（找回密码）。给自己生成时 409（改自己的密码用 `POST /api/password`）；没有这个成员时 404。 */
+  "POST /api/members/:id/reset": { response: PasswordReset };
+  /** 不用登录。重置页打开时调它；链接不存在、用过、过期、被作废都是 200 加 `valid: false`。 */
+  "GET /api/resets/:token": { response: ResetStatus };
+  /**
+   * 不用登录。用重置链接设新密码并登录。链接不能用时 410。成功后这个成员原有的登录会话全部失效（`/ws` 断开），
+   * 只剩这次新开的。两个请求同时用同一条链接时只有一个成功。
+   */
+  "POST /api/resets/:token/accept": { body: ResetPasswordBody; response: SignedIn };
+
+  /** 机器列表，主机排第一，其余按加入的先后排。 */
+  "GET /api/machines": { response: Machine[] };
+  /** 改名。 */
+  "PATCH /api/machines/:id": { body: RenameMachineBody; response: Machine };
+  /**
+   * 移除机器（D1）：上面的 Bot 不删，变成「没有机器」，它们的对话、记忆、例行任务、成果、技能、连接都保留；
+   * 机器上执行中的任务标成失败。主机不能移除，409。成功后发 `changed: machines`，有 Bot 被影响时还有 `changed: bots`。
+   */
+  "DELETE /api/machines/:id": { response: Ok };
+
+  /** Bot 列表，按新建的先后排。 */
+  "GET /api/bots": { response: Bot[] };
+  /** 新建 Bot，同时建好它自己的对话。名称和别的 Bot 重复（不区分大小写）时 409；`machineId` 指的机器不存在时 404。 */
+  "POST /api/bots": { body: CreateBotBody; response: Bot };
+  /**
+   * 编辑 Bot。重名时 409；换的机器不存在时 404；它有正在执行的任务时换机器 409（「它正在执行任务，等它做完或者先停止，再换机器」），
+   * 这时请求里别的字段也不改。换机器后对话、记忆、例行任务、技能、连接、成果都不变，旧机器上的工作日志留在旧机器上（D1）。
+   */
+  "PATCH /api/bots/:id": { body: UpdateBotBody; response: Bot };
+  /** 删除 Bot，连同它自己的对话、例行任务、成果、它自己的技能和连接；它在群聊里说过的话留着。正在执行的任务先停止。 */
+  "DELETE /api/bots/:id": { response: Ok };
+
+  /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
+  "GET /api/chats": { response: Chat[] };
+  /**
+   * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
+   * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
+   */
+  "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
+  /** 建一个群聊。 */
+  "POST /api/chats": { body: CreateChatBody; response: Chat };
+  /** 删除群聊会一起删掉什么，确认弹窗用。没有这个对话时 404；是 Bot 自己的对话时 409。 */
+  "GET /api/chats/:id/impact": { response: ChatImpact };
+  /**
+   * 删除一个群聊，连同里面的全部消息和把结果发到这里的例行任务；在这里执行中的任务先停止。任何成员都可以。
+   * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
+   */
+  "DELETE /api/chats/:id": { response: Ok };
+  /** 分页取一个对话里的消息。 */
+  "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
+  /**
+   * 发一条消息，返回存下来的这条消息。被唤醒的 Bot 的回复随后从 `/ws` 来；
+   * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。
+   * 附件（D7）：超过 10 个、有不认识的 id、某个 id 已经用在别的消息里时 400，消息不存。发消息的人自己读到了这条（D3）。
+   */
+  "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
+
+  /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
+  "POST /api/runs/:id/stop": { response: Ok };
+
+  /** 一个 Bot 名下的例行任务，按创建的先后排。 */
+  "GET /api/bots/:id/routines": { response: Routine[] };
+  /** 启用或停用。 */
+  "PATCH /api/routines/:id": { body: UpdateRoutineBody; response: Routine };
+  /** 删除。 */
+  "DELETE /api/routines/:id": { response: Ok };
+  /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
+  "POST /api/routines/:id/trigger": { response: TriggerResult };
+
+  /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
+  "GET /api/memory": { response: TeamMemory };
+
+  /** 看板「概况」（D6）。 */
+  "GET /api/overview": { response: Overview };
+
+  /**
+   * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
+   * `before` 不是现有成果的 id 时 400。
+   */
+  "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
+  /** D2：一个 Bot 交付过的成果，最新的在前。没有这个 Bot 时 404。 */
+  "GET /api/bots/:id/deliverables": { response: Deliverable[] };
+  /**
+   * D2：删除一份成果，连同 server 上存的文件。对话里那张卡片改成「已删除」（`part` 事件）。没有时 404。
+   * 成功后发 `changed: deliverables`。
+   */
+  "DELETE /api/deliverables/:id": { response: Ok };
+  /** D2：server 上存着的文件一共占多大（PRD F-1，设置页的「团队」里显示）。 */
+  "GET /api/files/usage": { response: FileUsage };
+
+  /** D4：全部技能（团队共享的和各个 Bot 自己的），先团队共享的，再按 Bot 新建的先后，同一归属内按名称排。 */
+  "GET /api/skills": { response: Skill[] };
+  /** D4：一条技能的详情。没有时 404。 */
+  "GET /api/skills/:id": { response: SkillDetail };
+  /** D4：技能里一个文件的内容。没有这条技能或这个文件时 404。 */
+  "GET /api/skills/:id/file": { query: SkillFileQuery; response: SkillFileContent };
+
+  /** D5：全部连接，排法同技能。 */
+  "GET /api/connections": { response: Connection[] };
+  /**
+   * D5：成员填一条凭证（连接上唯一的写接口）。值只存在 server 上，不进对话记录、不进模型的上下文、不到机器上。
+   * 没有这条连接 404；它的设置里没有引用这个名称 404；值是空的或超过 10000 个字符 400。已经填过的直接换成新的。
+   * 成功后：引用它的、还在等的凭证卡片都改成 `filled`（`part` 事件）；server 随即去连这条连接，连的结果以这个 Bot 的名义
+   * 在最近那张卡片所在的对话里发一条 `secret-filled` 消息（`message` 事件），不唤醒 Bot；发 `changed: connections`。
+   * 响应在存下之后就返回，不等连接的结果。
+   */
+  "PUT /api/connections/:id/secrets/:name": { body: FillSecretBody; response: Ok };
+
+  /** 读设置。 */
+  "GET /api/settings": { response: Settings };
+  /** 改默认模型或默认时区。模型不在可用的模型里、时区不是合法的 IANA 时区名时 400。 */
+  "PATCH /api/settings": { body: UpdateSettingsBody; response: Settings };
+  /**
+   * 更换加入密钥：生成一把新的存进数据库，立刻生效，返回新的设置。已经连着的机器不受影响，它们下次重新连接时
+   * 必须用新密钥；主机 runner 下次被 server 拉起时自动用新的。加入密钥来自环境变量 `MINIBOT_JOIN_KEY` 时 409。
+   * 成功后发 `changed: settings`。
+   */
+  "POST /api/settings/join-key": { response: Settings };
+
+  /** pi 支持的全部 provider 和各自是否已接入。 */
+  "GET /api/providers": { response: Provider[] };
+  /** 开始接入一个 provider。立即返回，过程中的每一步从 `/ws` 的 `login` 事件来。 */
+  "POST /api/providers/:id/login": { body: StartLoginBody; response: Ok };
+  /** 退出一个 provider：删掉 server 上它的凭证。默认模型是它的模型时，默认模型一并清空。 */
+  "POST /api/providers/:id/logout": { response: Ok };
+};
+
+/**
+ * 不是 JSON 的 HTTP 接口：文件的下载、预览和上传（D2、D7）。网页不经 `lib/api.ts` 的 `api()`，下载和预览直接把地址放进
+ * `<a href>`、`<img src>`；上传用 `XMLHttpRequest`（要显示进度时）或 `fetch`。都要登录，出错时响应体仍是 `ApiError`。
+ */
+export type RawApi = {
+  /**
+   * 下载或预览一个文件（成果或附件）。响应体是文件内容，`Content-Type` 是 `FileRef.mime`（文本类加 `; charset=utf-8`）。
+   * 不带 `inline` 时是下载（`Content-Disposition: attachment`，文件名是 `FileRef.name`）；`inline=1` 时是预览（`inline`）。
+   * 没有这个文件（从没有过、成果被删了、消息被删了）时 404。
+   */
+  "GET /api/files/:id": { query: { inline?: "1" } };
+  /**
+   * 上传一个附件（D7），之后在 `SendMessageBody.attachments` 里用它的 id。请求体是文件的原始内容（不是 multipart）；
+   * `Content-Type` 是文件的类型（浏览器给的，没有时写 `application/octet-stream`）；文件名放在请求头 `X-File-Name`，
+   * 用 `encodeURIComponent` 编码，1～255 个字符。响应是 JSON 的 `FileRef`。
+   * 超过 20 MB 时 413（不存）；没有文件名 400。上传了但 24 小时内没有用在消息里的会被删掉。
+   */
+  "POST /api/uploads": { response: FileRef };
+};
+
+/** 某个接口成功时的响应体类型，如 `ApiResponse<"GET /api/session">`。 */
+export type ApiResponse<K extends keyof Api> = Api[K]["response"];
+
+/** 某个接口的请求体类型；这个接口不带请求体时是 `undefined`。 */
+export type ApiBody<K extends keyof Api> = Api[K] extends { body: infer B } ? B : undefined;

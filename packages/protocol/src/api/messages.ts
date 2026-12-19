@@ -1,0 +1,199 @@
+/**
+ * 对话里的消息：消息由哪几种段落组成、作者是谁、Bot 的回复对应的那次任务，以及分页取消息、发消息的请求和响应。
+ */
+import type { JobStatus } from "#common/job-status.ts";
+import type { FileRef } from "./files.ts";
+import type { Owner } from "./skills.ts";
+
+/**
+ * 一次任务的状态。`lost` 是「失联」：机器断线期间，执行中的任务显示成它，重连后以机器上报的为准。
+ * `lost` 只出现在接口里，数据库里存的仍然是 `running`。
+ */
+export type RunStatus = "running" | JobStatus | "lost";
+
+/** 一次任务。`endedAt` 在任务结束后才有。 */
+export type Run = {
+  id: string;
+  status: RunStatus;
+  startedAt: number;
+  endedAt?: number | undefined;
+};
+
+/**
+ * Bot 的内置工具（PRD N-5、R-1，0.2 的 D2、D4、D5、D6）。`bash`、`read`、`write`、`edit` 在 runner 上执行；
+ * 其余的由 server 执行（runner 发 `call`），`deliver` 的文件经 HTTP 上传。
+ */
+export type BuiltinTool =
+  | "bash"
+  | "read"
+  | "write"
+  | "edit"
+  | "routine"
+  | "deliver"
+  | "skill"
+  | "mcp"
+  | "team_memory";
+
+/**
+ * 工具调用里的工具名：内置工具，或者某条连接（MCP）提供的工具。后者的名字是 server 按 `mcpToolName` 的规则生成的
+ * （`mcp__<连接名>__<工具名>`，见 `@minibot/protocol` 的 `MCP_TOOL_PREFIX`），界面上不解析这个名字，
+ * 看工具调用里的 `mcp` 字段才知道是哪条连接的哪个工具。
+ */
+export type ToolName = BuiltinTool | `mcp__${string}`;
+
+/**
+ * 凭证卡片（D5）的状态。`waiting` 是等成员填；`filled` 是已经有人填了（这一张填的，或者同一条连接的同名凭证在别的卡片里填过）；
+ * `void` 是不再需要：连接被删掉了，或者它已经不再引用这条凭证。
+ */
+export type SecretCardState = "waiting" | "filled" | "void";
+
+/** 消息里的一段。Bot 的一条回复由文字和工具调用交替组成；成员的消息只有一段文字。 */
+export type Part =
+  | { kind: "text"; text: string }
+  | {
+      kind: "tool";
+      /** 这次工具调用的 id，同一条消息里不重复。 */
+      id: string;
+      tool: ToolName;
+      /**
+       * 显示在工具名后面的那段：bash 是命令；read、write、edit、deliver 是文件路径；routine 是例行任务的名称；
+       * skill、mcp 是动作和技能或连接的名称（如 `install log-check`）；team_memory 是动作；
+       * MCP 工具是参数的 JSON（最多 2000 个字符，可能截断），是哪条连接的哪个工具看 `mcp`。
+       */
+      target: string;
+      /**
+       * 只有连接（MCP）提供的工具才有：哪条连接（id 和调用时的名称）的哪个工具（MCP 服务给的原名）。
+       * 由 server 在工具调用开始时按这次任务下发的工具清单填上；连接之后被删了也还留着当时的名称。
+       */
+      mcp?: { connectionId: string; connection: string; tool: string };
+      /** `running` 是还没有结果；任务被停止时，还在 `running` 的工具调用改成 `error`。 */
+      state: "running" | "ok" | "error";
+      output?: string;
+      /** 输出超过 4 KB 被截断了（PRD C-3）。 */
+      truncated?: boolean;
+      /**
+       * 只有 `routine` 工具成功创建、修改、删除了一条例行任务时才有，由 server 在工具调用结束时填上：
+       * 做了什么，和这条例行任务操作之后的名称（删除的是删除前的名称）。查看列表、失败、还在执行的没有；
+       * 加这个字段之前存下的消息也没有，这时只能看 `target`。
+       */
+      routine?: { action: "create" | "update" | "delete"; name: string };
+      /**
+       * 只有 `skill` 工具成功改动了一条技能时才有（D4），由 server 在工具调用结束时填上，界面据此把这一行显示成事件行：
+       * `install` 是新装，`update` 是覆盖了同名同归属的，`move` 是改了归属，`remove` 是删除。`owner` 是操作之后的归属（删除的是删除前的），
+       * `name` 是技能的名称。`list`、`use`、失败、还在执行的没有。
+       */
+      skill?: { action: "install" | "update" | "move" | "remove"; name: string; owner: Owner };
+      /**
+       * 只有 `mcp` 工具成功改动了一条连接时才有（D5），由 server 在工具调用结束时填上，界面据此把这一行显示成事件行。
+       * `owner` 是操作之后的归属（删除的是删除前的），`name` 是操作之后的名称。`list`、`reconnect`、`request_secret`、失败、还在执行的没有。
+       */
+      connection?: {
+        action: "add" | "update" | "enable" | "disable" | "remove";
+        name: string;
+        owner: Owner;
+      };
+    }
+  /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
+  | { kind: "notice"; text: string }
+  /**
+   * D2：Bot 这次交付的一份成果，显示成卡片。由 server 在收到 runner 上传的文件时加在回复的末尾（那时 `deliver` 工具调用还在执行，
+   * 一般就紧跟在它后面），
+   * runner 不发对应的事件。`file` 和 `note` 是交付时的样子；成果被删除后 server 把 `removed` 改成 `true` 并发 `part` 事件，
+   * 卡片显示「已删除」，不能再下载。`toolCallId` 是交付它的那次 `deliver` 工具调用的 id：界面在这次调用成功后只显示卡片，
+   * 不再显示那一行工具调用。
+   */
+  | {
+      kind: "deliverable";
+      deliverableId: string;
+      toolCallId: string;
+      file: FileRef;
+      note?: string;
+      removed?: true;
+    }
+  /**
+   * D5：凭证卡片。由 server 在处理 `mcp` 工具的 `add`、`update`、`request_secret` 时加进回复（新引用了还没填的 `${secret:NAME}` 时，每条一张），
+   * runner 不发对应的事件。`name` 是凭证的名称（如 `GITHUB_TOKEN`），`hint` 是 Bot 写的一句去哪里拿。
+   * 状态变化时 server 改这一段并发 `part` 事件；`filledBy` 是填的成员，`filledAt` 是填的时间，只在 `filled` 时有。
+   * 填凭证用 `PUT /api/connections/:id/secrets/:name`，值不进这一段、不进对话记录。
+   */
+  | {
+      kind: "secret";
+      connectionId: string;
+      connection: string;
+      name: string;
+      hint?: string;
+      state: SecretCardState;
+      filledBy?: string;
+      filledAt?: number;
+    }
+  /**
+   * D5：成员填了凭证之后，对话里以这个 Bot 的名义出现的那一行（「张三填写了 GITHUB_TOKEN，连接 github 已连上，提供 12 个工具」）。
+   * 它是 server 替 Bot 发的一条新消息里唯一的一段，发在卡片所在的对话里；Bot 下次被唤醒时作为背景读到它。
+   * `memberId` 是填的成员；`result` 是 server 随即去连的结果：连上了带工具数，连不上带原因（一句中文）。
+   */
+  | {
+      kind: "secret-filled";
+      memberId: string;
+      connectionId: string;
+      connection: string;
+      name: string;
+      result: { ok: true; tools: number } | { ok: false; error: string };
+    }
+  /**
+   * D1：成员给 Bot 换了机器或者取消了它的机器之后，这个 Bot 自己的对话里出现的那一行（「小王把它换到了 backup-01」「小王取消了它的机器」）。
+   * 它是 server 替 Bot 发的一条新消息里唯一的一段，不唤醒 Bot；Bot 下次被唤醒时作为背景读到它，知道自己换了地方。
+   * `memberId` 是操作的成员；`machine` 是换到的机器当时的名称，没有这个字段就是取消了机器。新建 Bot 时选机器不发这一行。
+   */
+  | { kind: "machine-changed"; memberId: string; machine?: string };
+
+/**
+ * 消息的作者。例行任务触发时发出的那条指令，作者是例行任务：`id` 是例行任务的 id，`botId` 是它所属的 Bot，
+ * `name` 是触发时的名称（例行任务之后可能被删，一次性的触发完就删）。
+ * 成员或 Bot 被删除后，它们的消息还在，`id` 在成员列表或 Bot 列表里查不到。
+ */
+export type Author =
+  | { kind: "member"; id: string }
+  | { kind: "bot"; id: string }
+  | {
+      kind: "routine";
+      id: string;
+      botId: string;
+      name: string;
+      via: "schedule" | "webhook" | "manual";
+    };
+
+/**
+ * 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。
+ * Bot 的回复在任务开始时就建好（`parts` 为空、`run.status` 是 `running`），执行中由 `/ws` 的事件往里追加；
+ * 这时从接口取到的 `parts` 是到当时为止的内容。
+ */
+export type Message = {
+  id: string;
+  chatId: string;
+  /** 例行任务的触发标记：同一次触发发出的指令和各个 Bot 的回复带同一个值（PRD R-5）。成员触发的没有。 */
+  fireId?: string | undefined;
+  author: Author;
+  createdAt: number;
+  parts: Part[];
+  /** D7：成员发消息时附上的文件，按附上的顺序；没有附件时没有这个字段。Bot 的回复没有附件（它交付的文件是 `deliverable` 段）。 */
+  attachments?: FileRef[];
+  /** Bot 的回复才有：这条回复对应的那次任务。机器离线时的回复没有任务，只有一段 `notice`。 */
+  run?: Run | undefined;
+};
+
+/**
+ * `GET /api/chats/:id/messages` 的查询参数。不写 `before` 取最新的一页；往上翻时把手里最早一条消息的 id 作为 `before`。
+ * `limit` 默认 50，最大 200。
+ */
+export type MessagesQuery = { before?: string; limit?: number | undefined };
+
+/** 一页消息，按时间从早到晚排。`hasMore` 为真表示更早的还有。 */
+export type MessagePage = { messages: Message[]; hasMore: boolean };
+
+/**
+ * `POST /api/chats/:id/messages` 的请求体。Bot 的对话里这条消息直接交给那个 Bot；群聊里用 `@Bot名` 指定，
+ * 可以同时 @ 多个，没有 @ 任何 Bot 的消息不触发任务（PRD C-1、C-2）。
+ * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个；每个只能用在一条消息里。
+ * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个。
+ */
+export type SendMessageBody = { text: string; attachments?: string[] };

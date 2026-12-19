@@ -342,7 +342,11 @@ importers:
         specifier: ^1.97.0
         version: 1.97.0
 
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/service: {}
 

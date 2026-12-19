@@ -1,0 +1,89 @@
+/**
+ * 由 server 执行的工具：runner 发 `call`，server 回 `result`。工具有 `routine`、`skill`、`mcp`、`team_memory`
+ * 和连接（MCP）提供的工具（`mcp_tool`），各自的参数在同目录的 `routine.ts`、`skill.ts`、`mcp.ts`、`team-memory.ts` 里。
+ *
+ * `call` 和 `result` 是一问一答，不带 `seq`：runner 重连后把还没等到 `result` 的 `call` 原样再发一遍，
+ * server 按 `callId` 去重，同一次调用只执行一次。
+ *
+ * 消息里没列出的字段原样留在解析结果里（`looseObject`）。
+ */
+import { z } from "zod";
+import { filled, looseObject } from "#common/fields.ts";
+import { jobMcpToolSchema } from "./job.ts";
+import { mcpArgsSchema, mcpToolArgsSchema } from "./mcp.ts";
+import { routineArgsSchema } from "./routine.ts";
+import { skillArgsSchema } from "./skill.ts";
+import { teamMemoryArgsSchema } from "./team-memory.ts";
+
+/** `result.content` 最多几个字符（MCP 工具的结果可能很长）。 */
+export const RESULT_TEXT_MAX = 100_000;
+
+/** `result.images` 最多几张。 */
+export const RESULT_IMAGES_MAX = 4;
+
+/** `result.images` 里每张图片（解码后）的上限，字节。 */
+export const RESULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+// 一种工具的 `call`：`tool` 是工具名，`args` 按这种工具的参数校验。
+const callOf = <T extends string, A extends z.ZodType>(tool: T, args: A) =>
+  looseObject({
+    type: z.literal("call"),
+    jobId: z.string(),
+    callId: filled,
+    tool: z.literal(tool),
+    args,
+  });
+
+/**
+ * Bot 调用了需要 server 执行的工具。`callId` 由 runner 生成，每次调用不同；重连后补发的 `call` 带着原来的 `callId`。
+ * `tool` 和 `args` 一一对应：`tool` 不是这几种的，或者 `args` 不合这种工具的参数，整条不通过。
+ */
+export const callSchema = z.discriminatedUnion("tool", [
+  callOf("routine", routineArgsSchema),
+  callOf("skill", skillArgsSchema),
+  callOf("mcp", mcpArgsSchema),
+  callOf("mcp_tool", mcpToolArgsSchema),
+  callOf("team_memory", teamMemoryArgsSchema),
+]);
+
+/** 需要 server 执行的一次工具调用，见 `callSchema`。 */
+export type Call = z.infer<typeof callSchema>;
+
+/** 由 server 执行的工具。 */
+export type CallTool = Call["tool"];
+
+/** 每种由 server 执行的工具和它的参数。`call` 的 `tool` 是这里的键。 */
+export type CallArgs = { [T in CallTool]: Extract<Call, { tool: T }>["args"] };
+
+/** 工具结果里的一张图片（MCP 工具可能返回图片）。`data` 是 base64，`mime` 如 `image/png`。 */
+export const resultImageSchema = looseObject({ mime: z.string(), data: z.string() });
+
+/** 工具结果里的一张图片，见 `resultImageSchema`。 */
+export type ResultImage = z.infer<typeof resultImageSchema>;
+
+/**
+ * 对一次 `call` 的回复。`content` 和 `error` 都是给模型看的文字，runner 原样作为工具结果。
+ * MCP 工具的结果：文字部分拼成 `content`（server 截到 `RESULT_TEXT_MAX` 个字符，截掉的写明），图片放进 `images`
+ * （最多 `RESULT_IMAGES_MAX` 张，每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的丢掉并在文字里写明）；
+ * MCP 服务报告出错（`isError`）时是 `ok: false`，`error` 是它给的文字。
+ * `mcpTools` 只有 `mcp` 工具改动了连接时才有：这个 Bot 现在能用的全部连接工具，runner 在这次任务里换上（D5）。
+ */
+export const resultSchema = z.discriminatedUnion("ok", [
+  looseObject({
+    type: z.literal("result"),
+    callId: filled,
+    ok: z.literal(true),
+    content: z.string(),
+    images: z.array(resultImageSchema).optional(),
+    mcpTools: z.array(jobMcpToolSchema).optional(),
+  }),
+  looseObject({
+    type: z.literal("result"),
+    callId: filled,
+    ok: z.literal(false),
+    error: z.string(),
+  }),
+]);
+
+/** 对一次 `call` 的回复，见 `resultSchema`。 */
+export type Result = z.infer<typeof resultSchema>;

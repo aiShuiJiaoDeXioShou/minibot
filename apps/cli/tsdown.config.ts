@@ -19,6 +19,8 @@ export default defineConfig({
       "croner",
       // 技能的 SKILL.md 开头的 YAML frontmatter（D4）。
       "yaml",
+      // protocol 里 runner 和 server 之间的消息校验。
+      "zod",
       // runner 的内核：打包时去掉用不到的代码（包括各家模型厂商的 SDK）。
       "@earendil-works/pi-agent-core",
       "@earendil-works/pi-ai",
