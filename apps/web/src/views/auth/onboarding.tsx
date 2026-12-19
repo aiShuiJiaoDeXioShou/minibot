@@ -11,14 +11,13 @@ import { WorkingDots } from "#components/status.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
-import type { Provider } from "@minibot/protocol/api";
+import { accountBodySchema, loginBodySchema, type Provider } from "@minibot/protocol/api";
+import { schemaProblem } from "#lib/form.ts";
 import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
 export type AccountDraft = { name: string; email: string; password: string };
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * 居中的一张卡片：头像、标题、一句说明，下面是内容。登录前的每一页都用它；
@@ -91,15 +90,12 @@ function AccountForm({
 }) {
   const [draft, setDraft] = useState<AccountDraft>({ name: "", email: "", password: "" });
   const [tried, setTried] = useState(false);
+  // 注册按 accountBodySchema、登录按 loginBodySchema 检查，原因是 server 的原文；登录的 schema 不查邮箱的格式。
+  const schema = withName ? accountBodySchema : loginBodySchema;
   const errors = {
-    name: withName && !draft.name.trim() ? "填一个名字，Bot 和同事会这样称呼你" : undefined,
-    email: EMAIL.test(draft.email.trim()) ? undefined : "邮箱格式不对",
-    password:
-      withName && draft.password.length < 8
-        ? "密码至少 8 位"
-        : !draft.password
-          ? "填写密码"
-          : undefined,
+    name: withName ? schemaProblem(accountBodySchema.shape.name, draft.name) : undefined,
+    email: schemaProblem(schema.shape.email, draft.email),
+    password: schemaProblem(schema.shape.password, draft.password),
   };
   const submit = (e: SubmitEvent) => {
     e.preventDefault();

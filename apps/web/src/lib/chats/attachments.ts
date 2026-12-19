@@ -2,9 +2,11 @@
  * 输入框里待发送的附件（D7）：附上时按上限挑出能附上的、写出超限的说明，上传过程中的状态变化，什么时候能发送。
  * 全是纯函数，不依赖 React；界面在 `components/chat/composer.tsx`。上传的函数由页面交给输入框，正式的是 `lib/files/queries.ts` 的 `uploadFile`。
  * 上限（单个 20 MB、一条消息 10 个）取自 `@minibot/protocol`，和 server 的校验一致；这里先挡一次，免得传了 20 MB 才被拒。
+ * 能不能发送用发消息的请求体 schema 判断，也和 server 一致。
  */
 import { ATTACHMENTS_MAX, FILE_MAX_BYTES } from "@minibot/protocol";
-import type { FileRef } from "@minibot/protocol/api";
+import { type FileRef, sendMessageBodySchema } from "@minibot/protocol/api";
+import { schemaProblem } from "#lib/form.ts";
 
 /**
  * 上传一个文件的函数：`onProgress` 收到 0～100 的进度；`signal` 中止时放弃上传，Promise 以 `AbortError` 拒绝。
@@ -122,12 +124,24 @@ export function admit<T extends { name: string; size: number }>(
 }
 
 /**
- * 能不能发送：有文字或者有附件，并且附件都传完了（还在传或没传上的都不行）。
- * @param text 输入框里的文字，已去掉首尾空白
+ * 文字和传完了的附件哪里不合 `sendMessageBodySchema`，和 server 是同一份规则：文字和附件至少有一样，文字最多 20000 个字符。
+ * @param text 输入框里的文字
+ * @returns 合格时是 `undefined`，否则是 server 收到同样的内容时会报的那句原因
+ */
+export function messageProblem(
+  text: string,
+  list: readonly PendingAttachment[],
+): string | undefined {
+  return schemaProblem(sendMessageBodySchema, { text, attachments: attachmentIds(list) });
+}
+
+/**
+ * 能不能发送：附件都传完了（还在传或没传上的都不行），并且没有 `messageProblem` 说的问题。
+ * @param text 输入框里的文字
  */
 export function canSend(text: string, list: readonly PendingAttachment[]): boolean {
   if (list.some((item) => item.state !== "done")) return false;
-  return text !== "" || list.length > 0;
+  return messageProblem(text, list) === undefined;
 }
 
 /** 发送时带上的文件 id，按附上的顺序。调用方先用 `canSend` 确认都传完了。 */

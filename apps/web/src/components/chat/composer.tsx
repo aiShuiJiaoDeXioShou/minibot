@@ -28,6 +28,7 @@ import {
   admit,
   attachmentIds,
   canSend,
+  messageProblem,
   type PendingAttachment,
   pasteName,
   reduceAttachments,
@@ -159,9 +160,11 @@ export function Composer({
     attach(images.map((file) => new File([file], pasteName(now, file.type), { type: file.type })));
   };
 
-  const ready = canSend(value.trim(), attached);
+  const text = value.trim();
+  const ready = canSend(text, attached);
+  // 写了字才说明哪里不行（如超过 20000 个字符）；什么都没写时不报「请填写消息」，只是不能发送。
+  const problem = text ? messageProblem(text, attached) : undefined;
   const send = async () => {
-    const text = value.trim();
     if (!ready || pending) return;
     const sent = attached;
     if ((await onSend(text, attachmentIds(sent))) === false) return;
@@ -354,6 +357,11 @@ export function Composer({
           </Button>
         </div>
       </div>
+      {problem && (
+        <p role="alert" className="px-5 pt-1.5 text-label-sm text-destructive">
+          {problem}
+        </p>
+      )}
       {notices.length > 0 && (
         <p role="alert" className="px-5 pt-1.5 text-label-sm text-destructive">
           {notices.join(" ")}

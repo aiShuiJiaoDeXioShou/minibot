@@ -6,6 +6,7 @@ import {
   attachmentIds,
   canSend,
   fileSize,
+  messageProblem,
   middleEllipsis,
   type PendingAttachment,
   pasteName,
@@ -93,11 +94,20 @@ test("canSend 有文字或附件，而且附件都传完了；attachmentIds 按�
   };
   const failed: PendingAttachment = { key: "x", name: "x", size: 1, state: "failed", error: "e" };
   assert.equal(canSend("", []), false);
+  assert.equal(canSend("  ", []), false);
   assert.equal(canSend("hi", []), true);
   assert.equal(canSend("", [done("1")]), true);
   assert.equal(canSend("hi", [done("1"), uploading]), false);
   assert.equal(canSend("hi", [failed]), false);
+  assert.equal(canSend("x".repeat(20_001), []), false);
   assert.deepEqual(attachmentIds([done("2"), done("1")]), ["f2", "f1"]);
+});
+
+test("messageProblem 按发消息的 schema 给出 server 的原文", () => {
+  assert.equal(messageProblem("", []), "请填写消息");
+  assert.equal(messageProblem("", [done("1")]), undefined);
+  assert.equal(messageProblem(` ${"x".repeat(20_000)} `, []), undefined);
+  assert.equal(messageProblem("x".repeat(20_001), [done("1")]), "消息不能超过 20000 个字符");
 });
 
 test("fileSize、pasteName、middleEllipsis", () => {

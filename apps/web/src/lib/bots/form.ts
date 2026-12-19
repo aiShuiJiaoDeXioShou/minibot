@@ -1,23 +1,20 @@
-/** Bot 表单（新建、设置）里不涉及界面的部分：名称有没有被占用、保存时该发哪些字段。 */
+/** Bot 表单（新建、设置）里不涉及界面的部分：名称哪里不合规矩、有没有被占用，保存时该发哪些字段。 */
 import type { Thinking } from "@minibot/protocol";
-import type { Bot, UpdateBotBody } from "@minibot/protocol/api";
-
-/** 名称最多几个字符，和 server 一样按 JavaScript 字符串的长度算（PRD N-3）。 */
-const NAME_MAX = 40;
+import { type Bot, createBotBodySchema, type UpdateBotBody } from "@minibot/protocol/api";
+import { schemaProblem } from "#lib/form.ts";
 
 /**
- * 名称哪里不合规矩（PRD N-3）：空、超过 40 个字符、有 `@` 或换行等控制字符、和别的 Bot 重名。
- * 提示文字和 server 返回的一致，最终仍以 server 为准。
+ * 名称哪里不合规矩（PRD N-3）：先按 `createBotBodySchema` 的 `name` 检查（空、超过 40 个字符、有 `@` 或换行等控制字符），
+ * 原因是 server 的原文；新建和编辑是同一条规则（`updateBotBodySchema` 的 `name` 只是可以不写）。
+ * 这些都合格了，再看是不是和别的 Bot 重名。
  * @param taken 别的 Bot 已经用掉的名称
  * @returns 合规矩时返回 `undefined`，否则是可以直接显示的一句话
  */
 export function nameProblem(taken: Iterable<string>, name: string): string | undefined {
-  const trimmed = name.trim();
-  if (!trimmed) return "名称不能为空";
-  if (trimmed.length > NAME_MAX) return `名称不能超过 ${NAME_MAX} 个字符`;
-  if (/[@\p{Cc}]/u.test(trimmed)) return "名称要写在一行里，不能有 @";
-  if (nameTaken(taken, trimmed)) return "这个名称已经被别的 Bot 用了";
-  return undefined;
+  return (
+    schemaProblem(createBotBodySchema.shape.name, name) ??
+    (nameTaken(taken, name) ? "这个名称已经被别的 Bot 用了" : undefined)
+  );
 }
 
 /**

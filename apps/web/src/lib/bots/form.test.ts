@@ -11,15 +11,16 @@ test("nameTaken 不区分大小写，不算首尾空白", () => {
   assert.equal(nameTaken([], ""), false);
 });
 
-test("nameProblem 按 PRD N-3 检查名称", () => {
+test("nameProblem 按 PRD N-3 检查名称，原因是 server 的原文，最后才看重名", () => {
   const taken = ["主机"];
   assert.equal(nameProblem(taken, "备份助手"), undefined);
-  assert.equal(nameProblem(taken, "  "), "名称不能为空");
+  assert.equal(nameProblem(taken, "  "), "请填写名称");
   assert.equal(nameProblem(taken, "x".repeat(40)), undefined);
   assert.equal(nameProblem(taken, "x".repeat(41)), "名称不能超过 40 个字符");
   assert.equal(nameProblem(taken, "ops@web"), "名称要写在一行里，不能有 @");
   assert.equal(nameProblem(taken, "两\n行"), "名称要写在一行里，不能有 @");
   assert.equal(nameProblem(taken, " 主机 "), "这个名称已经被别的 Bot 用了");
+  assert.equal(nameProblem(["@主机"], "@主机"), "名称要写在一行里，不能有 @");
 });
 
 test("botPatch 只带改了的字段，模型改回默认时发 null", () => {

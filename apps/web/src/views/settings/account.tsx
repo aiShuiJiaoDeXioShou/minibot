@@ -26,7 +26,7 @@ import {
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
-import { newPasswordProblems } from "#lib/account/password.ts";
+import { changePasswordProblems } from "#lib/account/password.ts";
 import { useAction } from "#lib/use-action.ts";
 import type { Member } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
@@ -46,10 +46,7 @@ export function PasswordCard({
   const [draft, setDraft] = useState({ current: "", password: "", again: "" });
   const [tried, setTried] = useState(false);
   const change = useAction(onChange);
-  const problems = {
-    current: draft.current ? undefined : "填写现在的密码",
-    ...newPasswordProblems(draft.password, draft.again),
-  };
+  const problems = changePasswordProblems(draft);
   const show = (message?: string) => (tried ? message : undefined);
   const edit = (patch: Partial<typeof draft>) => {
     setDraft({ ...draft, ...patch });

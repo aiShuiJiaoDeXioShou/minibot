@@ -20,8 +20,14 @@ import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import { MachineSelect } from "./machine-select.tsx";
 import { initialMachine, NO_MACHINE } from "#lib/bots/machine.ts";
 import { nameProblem } from "#lib/bots/form.ts";
+import { schemaProblem } from "#lib/form.ts";
 import { useAction } from "#lib/use-action.ts";
-import type { BotAvatarLook, Machine, Provider } from "@minibot/protocol/api";
+import {
+  type BotAvatarLook,
+  createChatBodySchema,
+  type Machine,
+  type Provider,
+} from "@minibot/protocol/api";
 
 /**
  * 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型；`machineId` 为 `undefined` 表示先不安排。
@@ -64,11 +70,12 @@ function NewBotForm({
   const name = draft.name.trim();
   const previewId = name || "新 Bot";
   const avatar = draft.avatar ?? botLook(previewId);
-  // 还没填名称时不报「不能为空」，只是不能提交。
-  const nameError = name ? nameProblem(takenNames, name) : undefined;
+  const problem = nameProblem(takenNames, name);
+  // 还没填名称时不报「请填写名称」，只是不能提交。
+  const nameError = name ? problem : undefined;
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name || nameError || create.pending) return;
+    if (problem || create.pending) return;
     const { machine, ...rest } = draft;
     const created = await create.run({
       ...rest,
@@ -138,7 +145,7 @@ function NewBotForm({
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={!name || Boolean(nameError) || create.pending}>
+        <Button type="submit" disabled={Boolean(problem) || create.pending}>
           新建 Bot
         </Button>
       </DialogFooter>
@@ -178,9 +185,12 @@ function NewChatForm({
 }) {
   const [name, setName] = useState("");
   const create = useAction(onCreate);
+  const problem = schemaProblem(createChatBodySchema.shape.name, name);
+  // 还没填名称时不报「请填写名称」，只是不能提交。
+  const nameError = name.trim() ? problem : undefined;
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name.trim() || create.pending) return;
+    if (problem || create.pending) return;
     if (await create.run(name.trim())) onClose();
   };
   return (
@@ -197,15 +207,17 @@ function NewChatForm({
           id="new-chat-name"
           placeholder="例如：巡检"
           value={name}
+          aria-invalid={Boolean(nameError)}
           onChange={(e) => setName(e.target.value)}
         />
+        {nameError && <FieldHint error>{nameError}</FieldHint>}
       </div>
       {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={!name.trim() || create.pending}>
+        <Button type="submit" disabled={Boolean(problem) || create.pending}>
           新建群聊
         </Button>
       </DialogFooter>

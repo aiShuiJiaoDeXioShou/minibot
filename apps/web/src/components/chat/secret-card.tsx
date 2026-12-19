@@ -12,9 +12,10 @@ import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { secretAnchor, secretFilledText } from "#lib/connections/connections.ts";
+import { schemaProblem } from "#lib/form.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { useAction } from "#lib/use-action.ts";
-import type { Part } from "@minibot/protocol/api";
+import { fillSecretBodySchema, type Part } from "@minibot/protocol/api";
 
 const URL_PATTERN = /(https?:\/\/[^\s，。、）)]+)/;
 
@@ -66,9 +67,12 @@ function WaitingCard({
     }, 300);
     return () => clearTimeout(timer);
   }, [hash, anchor]);
+  const problem = schemaProblem(fillSecretBodySchema.shape.value, value);
+  // 空着时不报「请填写凭证」，只是不能保存。
+  const valueError = value ? problem : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (value) void save.run();
+    if (!problem) void save.run();
   };
   return (
     <form id={anchor} className={frame} onSubmit={submit}>
@@ -85,17 +89,18 @@ function WaitingCard({
           autoComplete="off"
           placeholder="粘贴到这里"
           aria-label={`${part.name} 的值`}
-          aria-invalid={save.error ? true : undefined}
+          aria-invalid={save.error || valueError ? true : undefined}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
             save.reset();
           }}
         />
-        <Button type="submit" className="h-10" disabled={!value || save.pending}>
+        <Button type="submit" className="h-10" disabled={Boolean(problem) || save.pending}>
           {save.pending ? "正在保存" : "保存"}
         </Button>
       </div>
+      {valueError && <p className="text-label-sm text-destructive">{valueError}</p>}
       {save.error && <p className="text-label-sm text-destructive">没有保存：{save.error}</p>}
       <p className="text-label-sm text-muted-foreground">
         只存在 server 上，不会出现在对话里，Bot 也看不到。任何成员都可以填。

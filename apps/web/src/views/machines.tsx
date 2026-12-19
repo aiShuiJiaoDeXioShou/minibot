@@ -30,12 +30,13 @@ import {
   DialogTitle,
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
+import { schemaProblem } from "#lib/form.ts";
 import type { AddCommands } from "#lib/machines/commands.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
-import type { Bot, Machine } from "@minibot/protocol/api";
+import { type Bot, type Machine, renameMachineBodySchema } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
 
 /** 「加一台机器」弹窗。复制命令到要加入的机器上执行即可。 */
@@ -86,9 +87,10 @@ function RenameDialog({
 }) {
   const [name, setName] = useState(machine.name);
   const rename = useAction(onRename);
+  const problem = schemaProblem(renameMachineBodySchema.shape.name, name);
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!name.trim() || rename.pending) return;
+    if (problem || rename.pending) return;
     if (await rename.run(name.trim())) onClose();
   };
   return (
@@ -107,16 +109,16 @@ function RenameDialog({
               id="machine-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              aria-invalid={!name.trim()}
+              aria-invalid={Boolean(problem)}
             />
-            {!name.trim() && <FieldHint error>名称不能为空</FieldHint>}
+            {problem && <FieldHint error>{problem}</FieldHint>}
             {rename.error && <FieldHint error>没有改名：{rename.error}</FieldHint>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               取消
             </Button>
-            <Button type="submit" disabled={!name.trim() || rename.pending}>
+            <Button type="submit" disabled={Boolean(problem) || rename.pending}>
               保存
             </Button>
           </DialogFooter>

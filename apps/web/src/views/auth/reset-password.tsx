@@ -5,7 +5,7 @@
 import { type SubmitEvent, useState } from "react";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
-import { newPasswordProblems, PASSWORD_MIN } from "#lib/account/password.ts";
+import { resetPasswordProblems } from "#lib/account/password.ts";
 import type { Member } from "@minibot/protocol/api";
 import { EntryCard } from "./onboarding.tsx";
 
@@ -30,7 +30,7 @@ export function ResetPasswordView({
 }) {
   const [draft, setDraft] = useState({ password: "", again: "" });
   const [tried, setTried] = useState(false);
-  const problems = newPasswordProblems(draft.password, draft.again);
+  const problems = resetPasswordProblems(draft);
   const show = (message?: string) => (tried ? message : undefined);
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -63,7 +63,7 @@ export function ResetPasswordView({
           {show(problems.password) ? (
             <FieldHint error>{problems.password}</FieldHint>
           ) : (
-            <FieldHint>至少 {PASSWORD_MIN} 个字符。</FieldHint>
+            <FieldHint>至少 8 个字符。</FieldHint>
           )}
         </div>
         <div className="flex flex-col gap-1.5">
