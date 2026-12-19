@@ -32,7 +32,7 @@
 - `apps/runner`：每台机器上的常驻进程。
 - `apps/web`：React 页面，构建结果由 server 托管。
 - 加一种工具或一种消息段落，各在一处登记：由 server 执行的工具在 server 的 `calls.ts`，runner 的工具和系统提示词段落在 runner 的 `features.ts`，消息里的段落怎么显示在 web 的 `components/chat/part-kinds.tsx`。
-- `packages/protocol`：runner ↔ server 的消息类型与校验。
+- `packages/protocol`：runner ↔ server 的消息和工具参数，写成 zod schema，类型由 schema 推出；网页 ↔ server 的接口类型在 `@minibot/protocol/api`。
 - `packages/service`：把进程注册成 systemd 服务，server 和 runner 共用。
 - `packages/lint-rules`：本仓库自己的 oxlint 规则。
 - `.agents/skills`：给 AI 的技能。`minibot-icons` 是图标的绘制规范，加图标、画图标之前先读。
@@ -70,12 +70,12 @@
 
 - **用相对路径引用别的包。** 跨包只能用包名（如 `@minibot/protocol`），并在本包的 `package.json` 里声明。server 和 runner 互相不引用，只通过 protocol 交换消息。oxlint 会报错。
 - **依赖加错地方，或者加了不用。** 依赖加到用它的那个包里（`pnpm --filter @minibot/server add …`）。没被引用的依赖 knip 会报错；预装但还没用到的几个列在 `knip.jsonc` 里，写了第一处 import 后要从那里删掉。
-- **新加的运行时依赖没进发布包。** 发布的只有 `apps/cli`，其余包和它们的依赖由 tsdown 打进 `dist/`。server 或 runner 新加运行时依赖后，要把它加进 `apps/cli/tsdown.config.ts` 的 `deps.onlyBundle`，否则构建报错。
+- **新加的运行时依赖没进发布包。** 发布的只有 `apps/cli`，其余包和它们的依赖由 tsdown 打进 `dist/`。server、runner 或 protocol 新加运行时依赖后，要把它加进 `apps/cli/tsdown.config.ts` 的 `deps.onlyBundle`，否则构建报错。
 - **把 pi SDK 当普通依赖处理。** pi 不打包，版本在 `pnpm-workspace.yaml` 的 `catalog` 里固定，三个包都写 `catalog:`。与 pi 的接触面只放在两个文件：`apps/runner/src/pi.ts`（会话与工具）和 `apps/server/src/llm.ts`（模型转发）。升级 pi 要单独验证。
 - **按源码目录找运行时要读的文件。** 网页的静态文件、迁移 SQL 这类文件，发布后在 `apps/cli/dist/` 里 bundle 的旁边，不在源码目录。用 `fileURLToPath(new URL("./xxx", import.meta.url))` 定位，并在 `tsdown.config.ts` 的 `copy` 里拷进去。不用 `process.cwd()`，也不用 `URL.pathname`（路径里有中文或空格时是错的）。
 - **写了 Node 不能直接运行的 TypeScript。** 开发时 Node 直接运行 `.ts`：相对导入写 `.ts` 扩展名，不用 `enum`、参数属性等需要编译的语法。
 - **为几行代码加依赖。** 先用 Node 自带的：`node:test`、`util.parseArgs`、`crypto.scrypt`、全局 `WebSocket` 和 `fetch`。
-- **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处校验一次（参照 `parseHello`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
+- **直接使用外部传进来的数据。** runner 发来的消息、webhook 的请求、模型的输出都不可信：在入口处用 protocol 里的 zod schema 校验一次（参照 `parseRunnerMessage`），里面只传校验过的类型。事件回调里抛出的异常会让整个进程退出。
 - **改了 `schema.ts` 没重新生成迁移。** 跑 `pnpm --filter @minibot/server db:generate --name <说明>`，把生成的 SQL 和 `meta/` 一起提交。不要手改已经提交过的迁移文件。
 - **按名称排序随数据库的区域设置变。** macOS 和 Linux 上 PostgreSQL 默认的排序规则不同（Linux 的 `en_US.UTF-8` 忽略大小写和连字符），`order by` 名称、路径排出来不一样，本机测试过了 CI 上失败。要固定顺序的列用 `db.ts` 的 `byBytes`。
 - **测试之间共用数据。** 需要数据库的测试用 `apps/server/src/testing.ts` 的 `useTestDatabase()`，每个测试文件一个临时库；同一个文件里的测试共用这个库，数据不会自动清掉，断言不要依赖表是空的。

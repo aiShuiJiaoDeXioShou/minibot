@@ -18,7 +18,7 @@
 | 部分 | 状态 |
 |---|---|
 | TypeScript 严格选项、`#` 别名 | 已完成 |
-| `packages/protocol` 改用 zod | 未开始 |
+| `packages/protocol` 改用 zod | 已完成 |
 | web | 未开始 |
 | runner | 未开始 |
 | server | 未开始 |
@@ -280,17 +280,60 @@ apps/web/src/
 
 ```text
 packages/protocol/src/
-├── common/      两边都用到的 schema：消息的段落、工具名、思考强度、id 等
-├── runner/      runner ↔ server：hello、welcome、job、事件、call 和 result、拒绝的原因
-├── api/         网页 ↔ server：一类资源一个文件，加上 /ws 推送的事件
-├── index.ts     包入口 @minibot/protocol（common 和 runner）
-└── api/index.ts 包入口 @minibot/protocol/api
+├── index.ts             包入口 @minibot/protocol：common 和 runner 的导出（fields.ts 除外）
+├── common/              runner 的消息和网页的接口都用到的定义
+│   ├── thinking.ts      思考强度
+│   ├── job-status.ts    任务结束时的状态
+│   ├── files.ts         单个文件的大小上限、一条消息最多几个附件
+│   └── fields.ts        各个 schema 共用的写法：looseObject、有内容的字符串、非负整数。只在本包里用
+├── runner/              runner ↔ server
+│   ├── handshake.ts     协议版本、hello、welcome、拒绝的原因
+│   ├── job.ts           job、steer、abort
+│   ├── events.ts        event、done、ack
+│   ├── call.ts          call、result
+│   ├── routine.ts  skill.ts  mcp.ts  team-memory.ts
+│   │                    由 server 执行的工具各自的参数；mcp.ts 里还有连接工具交给模型时的名字
+│   ├── http.ts          任务令牌的 HTTP 接口：交付成果、上传和取用技能、下载附件
+│   └── messages.ts      两个方向的消息，parseRunnerMessage、parseServerMessage
+└── api/                 网页 ↔ server：一类资源一个文件
+    ├── index.ts         包入口 @minibot/protocol/api
+    ├── endpoints.ts     Api、RawApi：全部 HTTP 接口，和全部接口通用的约定
+    ├── ws.ts            /ws 上 server 推的事件和网页发的消息
+    └── account.ts  bots.ts  chats.ts  messages.ts  machines.ts  files.ts  routines.ts
+        skills.ts  connections.ts  overview.ts  team-memory.ts  settings.ts  providers.ts
 ```
 
-- 一个领域一个文件（t3code 的 `packages/contracts`）。
-- 每种消息、每种请求体一个 schema，类型用 `z.infer` 得到。
-- 入口解析函数（比如 `parseRunnerMessage`、`parseServerMessage`）用 schema 实现，对外的函数名和行为保持不变。
+- 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
+- 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`#api/*` 现在没有人用：`api/` 里的文件只引用同目录的文件和 `common/`，`api/` 以外也没有文件引用 `api/`。
 - 握手时带协议版本号，版本不一致就明确拒绝（现有做法，woodpecker、pi-env 也是这样）。
+
+### 什么写成 schema
+
+- 进程收到、需要校验的数据，写成 zod schema，类型用 `z.infer` 得到。现在是 runner 发给 server 的消息、server 发给 runner 的消息，以及消息里的工具参数（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）。
+- 网页 ↔ server 的接口类型（`api/`）只按领域拆了文件，还是 TypeScript 类型：请求体的校验和中文报错现在写在 server 的各个接口文件里。请求体的 schema 由重构 server 各功能的任务，在改到那个功能时写进 `api/`。任务令牌的 HTTP 接口上传技能的请求体 `SkillBundle` 也一样，现在由 server 的 `parseBundle` 校验。
+- 只由 server 产生、收的一方不校验的响应和推送，保持 TypeScript 类型，比如 `Bot`、`Message`、`ServerEvent`、`DeliverResponse`。
+- schema 叫 `xxxSchema`，类型叫 `Xxx`，都从包入口导出。消息和字段的含义写在 schema 的 JSDoc 里，类型的 JSDoc 指过去。
+- 入口解析函数（`parseRunnerMessage`、`parseServerMessage`）用 schema 实现，对外的函数名和行为和改用 zod 之前一样。
+
+### 和 zod 默认行为不同的地方
+
+下面几处 zod 默认的做法和原来手写的校验不一样，schema 里按原来的行为写：
+
+| 地方 | zod 默认 | 这里的写法 |
+|---|---|---|
+| 没列出的字段 | `z.object` 去掉它们 | `fields.ts` 的 `looseObject`：运行时就是 `z.looseObject`，原样留着；推出的类型和 `z.object` 的一样，不带 `[k: string]: unknown`。`JobModel` 的类型要带上其余字段，后面接 `.catchall(z.unknown())` |
+| 字符串的长度上限 | `.max(n)` 按 Unicode 码点数 | 在 `refine` 里比 `text.length`（UTF-16 码元数） |
+| 不能为空的字符串 | `.trim()` 会把值也改掉 | `fields.ts` 的 `filled`：在 `refine` 里比 `text.trim() !== ""`，不改值 |
+| 可以没有的 `unknown` 字段 | `z.unknown()` 要求键存在 | `z.unknown().optional()`，比如 `tool_start.args` |
+
+计数用 `z.int().min(0)`，`z.int()` 只认安全整数，和原来的 `Number.isSafeInteger` 一样，不用特别处理。
+
+唯一没有照原来做的是键名为 `__proto__` 的字段：zod 不把它复制进结果（复制进去会换掉结果对象的原型），`z.record` 里这个键的值也不校验；原来的校验把它当成普通字段。
+
+### 可选字段
+
+- 用 `.optional()`。它推出的类型是 `?: T | undefined`，和打开 `exactOptionalPropertyTypes` 后现有类型的写法一样。
+- 不用 `.exactOptional()`，除非确实要区分「没有这个键」和「值是 `undefined`」。消息经过 JSON，值是 `undefined` 的键发不出去，两者在收到的一方没有区别。
 
 ## 7. 用 lint 守住的规定
 
