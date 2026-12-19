@@ -152,6 +152,10 @@ describe("技能的规则", () => {
 
   test("上传的请求体：格式、文件数、单个文件和合计大小", () => {
     // 不合格时抛 AppError：写法不对是 invalid（400），超过上限是 too-large（413）。
+    assert.throws(() => parseBundle([]), {
+      kind: "invalid",
+      message: "请求体要是 SkillBundle 的 JSON",
+    });
     assert.throws(() => parseBundle({ files: "x" }), {
       kind: "invalid",
       message: "files 要是数组",

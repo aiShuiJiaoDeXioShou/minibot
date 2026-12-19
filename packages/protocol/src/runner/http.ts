@@ -38,7 +38,7 @@ const BUNDLE_FILE_ERROR = "files 里的每一项要有 path、executable、data"
  * `executable` 是有没有执行权限（脚本要保持可执行）；`data` 是 base64 编码的内容。必须有 `SKILL.md`。
  * `folder` 只在上传时带：机器上那个文件夹的名字，server 用它检查 `name` 和文件夹同名；取用时没有。
  *
- * server 收到上传时用它校验，不通过时 400，原因是这里写的中文：不是对象时「请求体要是 SkillBundle 的 JSON」（是数组时「files 要是数组」），
+ * server 收到上传时用它校验，不通过时 400，原因是这里写的中文：不是对象（包括数组）时「请求体要是 SkillBundle 的 JSON」，
  * `files` 不是数组、`folder` 不是字符串、`files` 里某一项缺字段或类型不对时各一句。这里只管写法：路径合不合规、有没有 `SKILL.md`
  * 在安装时检查；文件数和大小的上限（413）要解码 base64 才知道，由 server 在校验之后检查。没列出的字段去掉。
  */
@@ -57,11 +57,7 @@ export const skillBundleSchema = z.object(
     ),
     folder: z.string({ error: "folder 要是字符串" }).optional(),
   },
-  {
-    // 数组也是 JSON 的对象，原来按「没有 files 字段」报错，这里照旧。
-    error: (issue) =>
-      Array.isArray(issue.input) ? "files 要是数组" : "请求体要是 SkillBundle 的 JSON",
-  },
+  { error: "请求体要是 SkillBundle 的 JSON" },
 );
 
 /** 一条技能的全部文件，见 `skillBundleSchema`。 */

@@ -130,7 +130,8 @@ describe("技能的契约", { skip: skipWithoutDatabase }, () => {
     const cases: [BodyInit, string][] = [
       ["不是 JSON", "请求体要是 SkillBundle 的 JSON"],
       ["null", "请求体要是 SkillBundle 的 JSON"],
-      ["[]", "files 要是数组"],
+      ["[]", "请求体要是 SkillBundle 的 JSON"],
+      [JSON.stringify([{ files: [] }]), "请求体要是 SkillBundle 的 JSON"],
       [JSON.stringify({ files: "x" }), "files 要是数组"],
       [JSON.stringify({ files: [], folder: 1 }), "folder 要是字符串"],
       [JSON.stringify({ files: [{ path: "a" }] }), "files 里的每一项要有 path、executable、data"],
