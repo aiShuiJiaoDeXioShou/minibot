@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { THINKING_LEVELS, type Thinking } from "#common/thinking.ts";
-import { textField } from "./fields.ts";
+import { modelRef, textField } from "./fields.ts";
 
 const AVATAR_ERROR = "头像要写成 { shape, color }：shape 是六种形状之一，color 是 1 到 6";
 
@@ -58,13 +58,6 @@ const botName = textField("名称", { max: 40 }).refine(
 
 // 职责说明最多 20000 个字符，可以是空字符串，但字段要有。
 const botPrompt = textField("职责说明", { min: 0, max: 20_000 });
-
-const MODEL_ERROR = "模型要写成 provider/id 的形式";
-
-// 模型的写法：`provider/id`，最多 200 个字符。server 上有没有这个模型、它的 provider 接入了没有，由 server 看模型目录判断。
-const modelRef = z
-  .string({ error: MODEL_ERROR })
-  .refine((ref) => ref.length <= 200 && ref.includes("/"), MODEL_ERROR);
 
 // 机器的 id：不是空字符串。机器在不在由 server 判断。`error` 是没写对时的原因，新建和编辑各有一句。
 const machineRef = (error: string) => z.string({ error }).refine((id) => id !== "", error);

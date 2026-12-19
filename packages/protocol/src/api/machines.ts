@@ -1,6 +1,8 @@
 /**
- * 机器：装了 runner 的机器，和改名的请求体。
+ * 机器：装了 runner 的机器，和改名的请求体。请求体写成 zod schema，server 收到时用它校验。
  */
+import { z } from "zod";
+import { textField } from "./fields.ts";
 import type { RunStatus } from "./messages.ts";
 
 /**
@@ -25,5 +27,8 @@ export type Machine = {
   lastRun?: { status: RunStatus; at: number } | undefined;
 };
 
-/** `PATCH /api/machines/:id` 的请求体。 */
-export type RenameMachineBody = { name: string };
+/** `PATCH /api/machines/:id` 的请求体：名称 1～40 个字符，去掉首尾空白。机器名可以重复。 */
+export const renameMachineBodySchema = z.object({ name: textField("名称", { max: 40 }) });
+
+/** `PATCH /api/machines/:id` 的请求体，见 `renameMachineBodySchema`。 */
+export type RenameMachineBody = z.infer<typeof renameMachineBodySchema>;

@@ -1,5 +1,5 @@
 /**
- * 网页请求体的 schema 共用的写法：文字字段。只在本包里用，包入口不导出。
+ * 网页请求体的 schema 共用的写法：文字字段、模型的写法。只在本包里用，包入口不导出。
  *
  * 报错是给人看的中文原文，和 server 原来逐个取字段校验时的一字不差（测试、`docs/deploy.md` 和 README 里引用的是这些原文）。
  * 一个字段不合格时 zod 会给出几条原因，server 只报第一条（`core/http/body.ts`），所以检查按原来的先后排。
@@ -23,3 +23,13 @@ export function textField(label: string, limits: { max: number; min?: number; tr
     .refine((value) => value.length === 0 || value.length >= min, `${label}至少 ${min} 个字符`)
     .refine((value) => value.length <= limits.max, `${label}不能超过 ${limits.max} 个字符`);
 }
+
+const MODEL_ERROR = "模型要写成 provider/id 的形式";
+
+/**
+ * 模型的写法：`provider/id`，最多 200 个字符。不是字符串、太长、没有 `/` 时都报「模型要写成 provider/id 的形式」。
+ * Bot 的模型和团队的默认模型都用它。server 上有没有这个模型、它的 provider 接入了没有，要看 server 的模型目录，不在这里判断。
+ */
+export const modelRef = z
+  .string({ error: MODEL_ERROR })
+  .refine((ref) => ref.length <= 200 && ref.includes("/"), MODEL_ERROR);

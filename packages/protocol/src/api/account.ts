@@ -1,6 +1,10 @@
 /**
  * 账号：成员、登录状态、注册和登录的请求体、邀请、改密码和重置密码。
+ * 请求体写成 zod schema：server 收到时用它校验（报的就是这里写的中文原因），网页的表单也可以用它。
+ * 邮箱是否已经注册、密码对不对、链接还能不能用，要查库才知道，不在这里，由 server 判断。
  */
+import { z } from "zod";
+import { textField } from "./fields.ts";
 
 /** 团队成员。 */
 export type Member = { id: string; name: string; email: string };
@@ -17,11 +21,33 @@ export type SessionState =
 /** 登录成功后的响应：`SessionState` 里已登录的那一种。 */
 export type SignedIn = Extract<SessionState, { state: "signedIn" }>;
 
-/** 建账号时填的内容，创建第一个账号和用邀请注册都用它。名称 1～40 个字，密码 8～200 个字符。 */
-export type AccountBody = { name: string; email: string; password: string };
+// 密码不去掉首尾空白，最多 200 个字符。新密码（注册、改密码、重置）至少 8 个字符，登录时填的只要不是空的。
+const newPassword = (label: string) => textField(label, { min: 8, max: 200, trim: false });
 
-/** `POST /api/login` 的请求体。 */
-export type LoginBody = { email: string; password: string };
+/**
+ * 建账号时填的内容，创建第一个账号和用邀请注册都用它：名称 1～40 个字符，邮箱最多 254 个字符、要有 `@`，密码 8～200 个字符。
+ * 名称和邮箱去掉首尾空白，密码原样。邮箱是否已经注册过由 server 判断。字段按这里的先后检查，报第一个不合格的字段的原因。
+ */
+export const accountBodySchema = z.object({
+  name: textField("名称", { max: 40 }),
+  email: textField("邮箱", { max: 254 }).refine(
+    (email) => /^[^\s@]+@[^\s@]+$/.test(email),
+    "邮箱的格式不对",
+  ),
+  password: newPassword("密码"),
+});
+
+/** 建账号时填的内容，见 `accountBodySchema`。 */
+export type AccountBody = z.infer<typeof accountBodySchema>;
+
+/** `POST /api/login` 的请求体：邮箱最多 254 个字符（去掉首尾空白），密码最多 200 个字符（原样）。 */
+export const loginBodySchema = z.object({
+  email: textField("邮箱", { max: 254 }),
+  password: textField("密码", { max: 200, trim: false }),
+});
+
+/** `POST /api/login` 的请求体，见 `loginBodySchema`。 */
+export type LoginBody = z.infer<typeof loginBodySchema>;
 
 /**
  * 新生成的邀请。链接是 `<网页地址>/invite/<token>`，由网页自己拼。`token` 只在这一次返回，server 不存原文；
@@ -32,8 +58,17 @@ export type Invite = { token: string; expiresAt: number };
 /** 一条邀请是否还能用。不能用时 `reason` 是可以直接显示的原因（不存在、已经用过、过期）。 */
 export type InviteStatus = { valid: true; expiresAt: number } | { valid: false; reason: string };
 
-/** `POST /api/password` 的请求体：现在的密码和新密码。新密码的规则和注册时一样，8～200 个字符。 */
-export type ChangePasswordBody = { current: string; password: string };
+/**
+ * `POST /api/password` 的请求体：现在的密码（最多 200 个字符）和新密码（规则和注册时一样，8～200 个字符），都不去掉首尾空白。
+ * 现在的密码对不对由 server 判断。
+ */
+export const changePasswordBodySchema = z.object({
+  current: textField("现在的密码", { max: 200, trim: false }),
+  password: newPassword("新密码"),
+});
+
+/** `POST /api/password` 的请求体，见 `changePasswordBodySchema`。 */
+export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>;
 
 /**
  * 新生成的重置链接（找回密码）。链接是 `<网页地址>/reset/<token>`，由网页自己拼。`token` 只在这一次返回，server 不存原文；
@@ -49,5 +84,8 @@ export type ResetStatus =
   | { valid: true; expiresAt: number; member: Member }
   | { valid: false; reason: string };
 
-/** `POST /api/resets/:token/accept` 的请求体：新密码，8～200 个字符。 */
-export type ResetPasswordBody = { password: string };
+/** `POST /api/resets/:token/accept` 的请求体：新密码，8～200 个字符，不去掉首尾空白。 */
+export const resetPasswordBodySchema = z.object({ password: newPassword("新密码") });
+
+/** `POST /api/resets/:token/accept` 的请求体，见 `resetPasswordBodySchema`。 */
+export type ResetPasswordBody = z.infer<typeof resetPasswordBodySchema>;

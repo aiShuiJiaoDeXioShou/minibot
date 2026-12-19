@@ -1,10 +1,13 @@
 /**
  * 模型的 provider：pi 支持哪些、server 上接入了哪些，以及在网页里接入时一步一步的提问（PRD M-5、M-6）。
- * 接入过程中的回答经 `/ws` 发，类型在 `ws.ts`。
+ * 接入过程中的回答经 `/ws` 发，类型在 `ws.ts`。发起接入的请求体写成 zod schema，server 收到时用它校验。
  */
+import { z } from "zod";
+
+const AUTH_METHODS = ["apiKey", "oauth"] as const;
 
 /** 接入一个 provider 的方式：填 API key，或用账号登录。 */
-export type AuthMethod = "apiKey" | "oauth";
+export type AuthMethod = (typeof AUTH_METHODS)[number];
 
 /** pi 支持的一个模型 provider，以及 server 上有没有它的凭证。 */
 export type Provider = {
@@ -38,8 +41,20 @@ export type LoginStep =
   | { kind: "done"; message: string }
   | { kind: "error"; message: string };
 
+const LOGIN_ID_ERROR = "请求体里要有 loginId";
+
 /**
  * `POST /api/providers/:id/login` 的请求体。`loginId` 由网页生成（一个随机的 UUID；不经 HTTPS 也不在 localhost 打开时浏览器没有 `crypto.randomUUID`，要用 `crypto.getRandomValues` 拼），之后 `/ws` 上这次接入的事件
  * 和回答都带着它；由网页生成是为了在收到第一条事件之前就知道它。`method` 不写、而 provider 有多种接入方式时，第一步是 `choose`。
+ * `loginId` 不能是空白，最多 100 个字符（和 `/ws` 消息里 `loginId` 的上限一样），原样使用、不去掉首尾空白。
+ * 有没有这个 provider、它支不支持这种方式，由 server 判断。字段按这里的先后检查。
  */
-export type StartLoginBody = { loginId: string; method?: AuthMethod | undefined };
+export const startLoginBodySchema = z.object({
+  loginId: z
+    .string({ error: LOGIN_ID_ERROR })
+    .refine((id) => id.trim() !== "" && id.length <= 100, LOGIN_ID_ERROR),
+  method: z.enum(AUTH_METHODS, { error: "method 只能是 apiKey 或 oauth" }).optional(),
+});
+
+/** `POST /api/providers/:id/login` 的请求体，见 `startLoginBodySchema`。 */
+export type StartLoginBody = z.infer<typeof startLoginBodySchema>;
