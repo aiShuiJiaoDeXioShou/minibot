@@ -446,7 +446,7 @@ minibot 是给微小企业用的机器运维助手：侧栏是一列 Bot，点�
 
 Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「头像」一条），成员的头像是灰色圆形加名字的第一个字。一个有眼睛、一个有字，所以不靠颜色也分得出是人还是 Bot。
 
-图标：自己画，不用第三方图标库。16×16 的画布，只按 16px 显示，`stroke="currentColor"`，线宽 1（取 DeepSeek Harness 图标规范的 Regular 档），图形画在 2 到 14 之间、实际约 12px，圆头圆角，全部是线条。图形在 `apps/web/src/components/icon-glyphs.ts`，画法见 `.agents/skills/minibot-icons/SKILL.md`。不用 emoji 和 Unicode 符号（▸ ■ ⏱）当图标。
+图标：自己画，不用第三方图标库。16×16 的画布，只按 16px 显示，`stroke="currentColor"`，线宽 1（取 DeepSeek Harness 图标规范的 Regular 档），图形画在 2 到 14 之间、实际约 12px，圆头圆角，全部是线条。图形在 `apps/web/src/components/graphics/icon-glyphs.ts`，画法见 `.agents/skills/minibot-icons/SKILL.md`。不用 emoji 和 Unicode 符号（▸ ■ ⏱）当图标。
 
 0.2 加的图标和用在哪：
 
@@ -468,7 +468,7 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 
 小写字母 m 加一个圆点：名字的前两个字母 mi。圆点是状态灯，也是 Bot 本身。
 
-- **图形。** 32×32 的画布。m 用线宽 5 的线条画成，圆头圆角，两个拱；圆点在右上角，直径 6.2。文件是 `apps/web/public/logo.svg`（浏览器图标）和 `apps/web/src/components/logo.tsx`（网页里的 `<Logo />`），两个文件的图形必须一致。
+- **图形。** 32×32 的画布。m 用线宽 5 的线条画成，圆头圆角，两个拱；圆点在右上角，直径 6.2。文件是 `apps/web/public/logo.svg`（浏览器图标）和 `apps/web/src/components/graphics/logo.tsx`（网页里的 `<Logo />`），两个文件的图形必须一致。
 - **颜色。** m 用墨色（`on-surface`），圆点用蓝色（`accent`）；深色模式换成各自的深色值。logo.svg 里写的是当前 token 的值，换色时要跟着改。
 - **尺寸。** 最小 16px（浏览器标签页）。侧栏里 32px，登录和首次访问页面可以放大到 64px 以上。
 - **留白。** 图形四周留出它自身高度的四分之一，不放别的元素。
@@ -535,7 +535,7 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 - **时间**用 24 小时制：今天写「10:02」，昨天写「昨天 22:14」，更早写「12-19 18:00」，跨年才带年份。耗时写「48 秒」「3 分 12 秒」。例行任务的时间后面带时区：「工作日 09:00（Asia/Shanghai）」。
 - **数字和单位**之间留空格（「4 KB」「累计 12 次」）；Bot 回报里的原样输出不改写。
 - **标点**用中文全角；提到界面上的名称用「」。
-- **名称拼进句子时的空格**：名称挨着中文的那一端是英文字母或数字时留一个空格（「跟 db-01 说点什么」「file-server 的台账」），是中文时不留（「跟主机说点什么」「主机的台账」）；用「」括起来的不加。代码里用 `lib/spacing.ts` 的 `zh` 拼。
+- **名称拼进句子时的空格**：名称挨着中文的那一端是英文字母或数字时留一个空格（「跟 db-01 说点什么」「file-server 的台账」），是中文时不留（「跟主机说点什么」「主机的台账」）；用「」括起来的不加。代码里用 `lib/text/spacing.ts` 的 `zh` 拼。
 
 ## Components
 
@@ -549,7 +549,7 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 - **未读标记（`unread-dot`）**：有我没看过的新消息时，第一行时间的右边加一个 8px 的 `accent` 圆点，时间的字换成 `on-surface`；群聊那一行（没有时间）把圆点放在行的最右边、上下居中。只有圆点，不写条数。它和别的标记分得开：在线圆点是头像右下角的绿点，「执行中」是第二行最前面、用 Bot 自己颜色的三个跳动圆点，未读是第一行最右边、不动的蓝点。选中的那一行（正在看的对话）滚到底就消掉，不会一直亮着。圆点对读屏软件写成「有未读消息」。
 - **底部三项**：「机器 / 看板 / 设置」，40px 的行，图标依次是 `machine`、`board`、`settings`；没有标记。
 
-**头像。** Bot 是一个彩色的小身体加两只竖着的白眼睛，实现在 `apps/web/src/components/bot-avatar.tsx`。
+**头像。** Bot 是一个彩色的小身体加两只竖着的白眼睛，实现在 `apps/web/src/components/graphics/bot-avatar.tsx`。
 
 - **身体**有六种：圆（round）、圆角方（squircle）、胶囊（pill）、云（cloud）、六齿的齿轮（gear）、鹅卵石（pebble）。形状和颜色（`bot-1` 到 `bot-6`）共 36 种，新建 Bot 时选；没选过的（加这个功能之前建的）由 Bot 的 id 算出来。
 - **跟着鼠标。** 鼠标移到头像上，或者移到包着头像的链接、按钮上（侧栏里那一行），空闲和完成神态的头像轻轻跳两下。28px 以上的头像，空闲、完成、失败神态时眼睛朝鼠标的方向偏一点（水平最多边长的 4.5%，竖直 3.5%），鼠标离头像超过 360px 或离开窗口时回正；执行中和离线不跟。只认鼠标，触屏不动。
@@ -714,7 +714,12 @@ shadcn 里没有的另加：`--brand`（这里的蓝 `accent`）、`--brand-cont
 | 东西 | 文件 |
 |---|---|
 | 从 shadcn/ui 拷来、按这份规范改过的基础组件 | `apps/web/src/components/ui/`：button、badge（状态标签和小标签）、card、dialog、alert-dialog（删除确认）、input（输入框、多行、标签、说明）、select、switch、sheet（窄屏的侧栏抽屉） |
-| 头像、状态、侧栏、顶栏、可复制的内容、接入模型的弹窗等 | `apps/web/src/components/` |
+| 图标、logo、头像 | `apps/web/src/components/graphics/` |
+| 外框、侧栏、顶栏、加载中和空状态这几种占位 | `apps/web/src/components/layout/` |
+| 文件卡片、预览弹窗、成果列表 | `apps/web/src/components/files/` |
+| 接入模型的弹窗、选模型 | `apps/web/src/components/models/` |
+| 新建 Bot 和群聊的弹窗、选头像、选机器 | `apps/web/src/components/bots/` |
+| 状态、可复制的内容、Markdown、时区选择 | `apps/web/src/components/` |
 | 对话：气泡、工具调用、状态行、输入框、消息列表、文件卡片、凭证卡片 | `apps/web/src/components/chat/` |
 | 每个页面的界面（只接收数据和回调） | `apps/web/src/views/` |
 | 设计稿：假数据、模拟 Bot 执行的假后端、组件一览 | `apps/web/src/design/`，地址 `/design` |
