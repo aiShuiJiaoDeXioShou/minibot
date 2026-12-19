@@ -295,6 +295,322 @@
           }
         ]
       }
+    },
+    {
+      "files": ["apps/server/src/features/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/features/**/*.repository.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/features/**/*.routes.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              },
+              {
+                "regex": "\\.repository(\\.ts)?$",
+                "message": "routes 和 tool 不能 import repository：经本功能的 service 调用。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/features/**/*.tool.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              },
+              {
+                "regex": "\\.repository(\\.ts)?$",
+                "message": "routes 和 tool 不能 import repository：经本功能的 service 调用。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/core/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "regex": "^#features/",
+                "message": "core/ 不能 import features/：要用业务能力时，由 app.ts 把函数传进来。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/core/db/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "regex": "^#features/",
+                "message": "core/ 不能 import features/：要用业务能力时，由 app.ts 把函数传进来。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/core/http/**", "apps/server/src/core/ws/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "regex": "^#features/",
+                "message": "core/ 不能 import features/：要用业务能力时，由 app.ts 把函数传进来。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/core/llm/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "regex": "^#features/",
+                "message": "core/ 不能 import features/：要用业务能力时，由 app.ts 把函数传进来。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["hono", "hono/**", "@hono/**"],
+                "message": "hono 只能在 *.routes.ts、app.ts、main.ts、core/http/、core/ws/ 里 import：service 不认识 HTTP。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/core/**/*.test.ts", "apps/server/src/features/**/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": ["dist", ".agents/skills", ".claude"]

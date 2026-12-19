@@ -4,11 +4,14 @@
  * 这里只建对象，不开始任何后台的工作：收拾上次没结束的任务、排定时、去连 MCP 服务、清文件由 `main.ts` 在开始监听前做。
  *
  * 依赖的先后：
- * - `events` 最先建，几乎每个模块都往网页发事件。
+ * - `events` 最先建，几乎每个模块都往网页发事件；替 Bot 发消息（`messages`）、建主机 Bot（`hostBot`）接着建，旧模块里也用到它们。
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
  *   hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库；任务的回复和结果由 `runs.ts` 写库，它自己往 hub 上登记回调。
  * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。
+ * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
+ *   所以 `features/` 里不 import 旧模块。
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话，出错统一由 `handleError` 转成响应。
+ *   旧接口文件收整个 `ApiDeps`，迁进 `features/` 的功能的 routes 只收自己的 service。
  */
 import { Hono } from "hono";
 import type { Db } from "#core/db/client.ts";
@@ -21,7 +24,12 @@ import { createHub } from "#core/hub/hub.ts";
 import { type Models, streamHandler } from "#core/llm/llm.ts";
 import { createEvents } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
-import { botsApi } from "./api/bots.ts";
+import { createBotsRoutes } from "#features/bots/bots.routes.ts";
+import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
+import { createHostBotService } from "#features/bots/host-bot.service.ts";
+import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
+import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
+import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { chatsApi } from "./api/chats.ts";
 import { connectionsApi } from "./api/connections.ts";
 import { deliverablesApi } from "./api/deliverables.ts";
@@ -32,7 +40,6 @@ import { machinesApi } from "./api/machines.ts";
 import { membersApi } from "./api/members.ts";
 import { memoryApi } from "./api/memory.ts";
 import { messagesApi } from "./api/messages.ts";
-import { overviewApi } from "./api/overview.ts";
 import { passwordApi } from "./api/password.ts";
 import { providersApi } from "./api/providers.ts";
 import { readsApi } from "./api/reads.ts";
@@ -76,23 +83,34 @@ export type AppConfig = {
   clock?: Clock;
 };
 
+/** 迁进 `features/` 的功能的 service。它们的 routes 只拿到自己的 service，不拿 `ApiDeps`。 */
+export type Services = {
+  /** 替 Bot 发消息（chats）。 */
+  messages: MessagesService;
+  /** Bot 的增删改查（bots）。 */
+  bots: BotsService;
+  /** 看板概况（bots）。 */
+  overview: OverviewService;
+};
+
 /**
- * 装配好的一套 server：接口的全部依赖（`ApiDeps`）、不在 `ApiDeps` 里的几个模块，
+ * 装配好的一套 server：旧接口文件的全部依赖（`ApiDeps`）、迁进 `features/` 的功能的 service、不在这两处的几个模块，
  * `/ws` 握手时认网页连接的函数（交给 `core/ws/sockets.ts` 的 `mountSockets`），和挂好全部路由的 HTTP 应用。
  */
-export type App = ApiDeps & {
-  /** 团队记忆（D6）：`team_memory` 工具的处理函数。 */
-  teamMemory: TeamMemory;
-  /** 技能（D4）：`skill` 工具的处理函数。 */
-  skills: Skills;
-  /** 按 cookie 认出网页的 `/ws` 连接是哪个登录会话的，和 HTTP 接口认的是同一个。 */
-  authenticate: Authenticate;
-  /**
-   * HTTP 应用：`/api/health`、`/api/stream`（模型转发，runner 用任务令牌调）、`createApi` 的全部接口。
-   * 网页的静态文件不在这里，由 `main.ts` 挂在后面。
-   */
-  http: Hono;
-};
+export type App = ApiDeps &
+  Services & {
+    /** 团队记忆（D6）：`team_memory` 工具的处理函数。 */
+    teamMemory: TeamMemory;
+    /** 技能（D4）：`skill` 工具的处理函数。 */
+    skills: Skills;
+    /** 按 cookie 认出网页的 `/ws` 连接是哪个登录会话的，和 HTTP 接口认的是同一个。 */
+    authenticate: Authenticate;
+    /**
+     * HTTP 应用：`/api/health`、`/api/stream`（模型转发，runner 用任务令牌调）、`createApi` 的全部接口。
+     * 网页的静态文件不在这里，由 `main.ts` 挂在后面。
+     */
+    http: Hono;
+  };
 
 /**
  * 按依赖顺序建好全部模块和 HTTP 应用（见本文件开头）。每调用一次得到一套新的 hub 和 events。
@@ -101,7 +119,9 @@ export type App = ApiDeps & {
 export function assemble(config: AppConfig): App {
   const { db, models, joinKey, serverUrl } = config;
   const events = createEvents();
-  const persist = createPersist(db, events);
+  const messages = createMessagesService({ db, events });
+  const hostBot = createHostBotService({ db, events });
+  const persist = createPersist(db, events, hostBot);
   const teamMemory = createTeamMemory({ db, events });
   const admit = createMachineAuth({
     db,
@@ -122,6 +142,7 @@ export function assemble(config: AppConfig): App {
     hub,
     models,
     events,
+    messages,
     jobContext: (input) => jobContext(db, input),
   });
   const skills = createSkills({ db, events });
@@ -129,6 +150,7 @@ export function assemble(config: AppConfig): App {
     db,
     hub,
     events,
+    messages,
     ...(config.reservedEnv && { reservedEnv: config.reservedEnv }),
     settled: runs.settled,
   });
@@ -141,7 +163,18 @@ export function assemble(config: AppConfig): App {
     ...(config.clock && { clock: config.clock }),
   });
   const files = createFileStore(db, config.filesDir);
-  const deps: ApiDeps = {
+  const bots = createBotsService({
+    db,
+    hub,
+    events,
+    models,
+    messages,
+    exclusive: runs.exclusive,
+    settled: runs.settled,
+    pruneConnections: () => connections.prune(),
+  });
+  const overview = createOverviewService({ db, hub });
+  const deps: ApiDeps & Services = {
     db,
     hub,
     models,
@@ -153,6 +186,10 @@ export function assemble(config: AppConfig): App {
     files,
     joinKey,
     serverUrl,
+    hostBot,
+    messages,
+    bots,
+    overview,
   };
 
   const http = new Hono();
@@ -198,11 +235,12 @@ const PUBLIC: [method: string, path: RegExp][] = [
  * - 每个 `/api/*` 请求先按 cookie 认登录会话，当前成员放进 `ApiEnv`；只有 `PUBLIC` 里的接口不用登录，其余的没登录一律 401。
  *   登录过的请求顺带把推断出的 server 地址告诉 `routines`（`noteServerUrl`）：Bot 建 webhook 时没有请求可以推断，用的是它。
  * - 出错的响应都是 `{ "error": "原因" }`，由 `core/http/errors.ts` 的 `handleError` 统一转换。没有匹配的 `/api/*` 返回 404。
- * - 加一类还按旧写法的资源：在 `api/` 下新建一个文件，导出一个收 `ApiDeps`、返回 `Hono<ApiEnv>` 的函数，在下面的 `resources` 里加一项。
+ * - 加一类资源：照 `features/bots/` 写 routes、service、repository、presenter，在 `assemble` 里建好 service，
+ *   在下面的 `routes` 里按 `createBotsRoutes(deps.bots)` 的样子加一项。新接口默认要登录，不用另外声明。
  *   `/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，处理函数第一步用 `runnerJob` 认任务。
- * @param deps 接口用到的依赖，原样传给每类资源
+ * @param deps 接口用到的依赖：旧接口文件原样收它，迁进 `features/` 的只收自己的 service
  */
-export function createApi(deps: ApiDeps): Hono<ApiEnv> {
+export function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
   const { db, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
@@ -220,29 +258,29 @@ export function createApi(deps: ApiDeps): Hono<ApiEnv> {
     await next();
   });
 
-  const resources = [
-    sessionApi,
-    invitesApi,
-    membersApi,
-    passwordApi,
-    machinesApi,
-    botsApi,
-    chatsApi,
-    messagesApi,
-    memoryApi,
-    settingsApi,
-    providersApi,
-    routinesApi,
+  const routes = [
+    sessionApi(deps),
+    invitesApi(deps),
+    membersApi(deps),
+    passwordApi(deps),
+    machinesApi(deps),
+    createBotsRoutes(deps.bots),
+    chatsApi(deps),
+    messagesApi(deps),
+    memoryApi(deps),
+    settingsApi(deps),
+    providersApi(deps),
+    routinesApi(deps),
     // 0.2 的七条功能，各一个文件（PRD 6.1 节的分工表）。
-    deliverablesApi,
-    filesApi,
-    readsApi,
-    skillsApi,
-    connectionsApi,
-    overviewApi,
-    uploadsApi,
+    deliverablesApi(deps),
+    filesApi(deps),
+    readsApi(deps),
+    skillsApi(deps),
+    connectionsApi(deps),
+    createOverviewRoutes(deps.overview),
+    uploadsApi(deps),
   ];
-  for (const resource of resources) api.route("/api", resource(deps));
+  for (const route of routes) api.route("/api", route);
 
   api.route("/", hooksApi(deps));
 

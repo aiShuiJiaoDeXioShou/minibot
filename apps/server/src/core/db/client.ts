@@ -1,6 +1,6 @@
 /**
  * 数据库连接（PRD D-3）：用 `postgres` 驱动加 Drizzle 连 PostgreSQL，启动时检查能否连上、版本是否够，然后执行迁移。
- * 只有 server 连数据库，别的文件从这里拿 `Db`，不自己建连接。还有两个和 PostgreSQL 打交道的小工具：
+ * 只有 server 连数据库，别的文件从这里拿 `Db` 和 `Executor`，不自己建连接。还有两个和 PostgreSQL 打交道的小工具：
  * 按字节排序（`byBytes`），从数据库报的错里取错误码（`pgErrorCode`）。
  *
  * 迁移 SQL 由 drizzle-kit 按 `schema/` 里的表生成，放在 `apps/server/drizzle/`；发布后被拷到 bundle 旁边的 `drizzle/`。
@@ -9,15 +9,28 @@
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type SQL, sql as fragment } from "drizzle-orm";
-import type { AnyPgColumn, PgDatabase } from "drizzle-orm/pg-core";
+import { type ExtractTablesWithRelations, type SQL, sql as fragment } from "drizzle-orm";
+import type { AnyPgColumn, PgDatabase, PgTransaction } from "drizzle-orm/pg-core";
 import { drizzle, type PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import * as schema from "#core/db/schema/index.ts";
 
-/** 查询用的句柄。事务回调里的 `tx` 也是这个类型，所以收 `Db` 的函数既能直接用，也能放进事务里。 */
+/** 查询用的句柄。service 拿它开事务（`db.transaction`），旧模块直接拿它查询。 */
 export type Db = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
+
+// 事务回调里拿到的 `tx`：能执行的查询和 `Db` 一样，提交还是回滚由开事务的一方决定。
+type Transaction = PgTransaction<
+  PostgresJsQueryResultHKT,
+  typeof schema,
+  ExtractTablesWithRelations<typeof schema>
+>;
+
+/**
+ * 执行查询的对象：`Db`，或者事务回调里的 `tx`。repository 的函数第一个参数收它，
+ * 所以同一个函数既能单独执行，也能放进 service 开的事务里，和别的写入一起提交或回滚。
+ */
+export type Executor = Db | Transaction;
 
 /** 一个已经检查过、迁移完的数据库。`close` 关掉全部连接，之后 `db` 不能再用。 */
 export type Database = { db: Db; close: () => Promise<void> };
@@ -32,7 +45,7 @@ export function byBytes(column: AnyPgColumn): SQL {
 
 /**
  * 数据库拒绝了这次写入时，PostgreSQL 给的错误码（如 `23505` 是违反唯一约束，`23503` 是外键指向的行不存在）。
- * Drizzle 会把驱动的错误包一层放在 `cause` 里，所以顺着 `cause` 找。
+ * Drizzle 会把驱动的错误包一层放在 `cause` 里，所以顺着 `cause` 找。repository 用它把这类错误换成 `AppError`。
  * @returns 不是数据库报的错时返回 `undefined`
  */
 export function pgErrorCode(error: unknown): string | undefined {

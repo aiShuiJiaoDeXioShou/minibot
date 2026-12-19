@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Bot, Chat, Machine } from "@minibot/protocol/api";
-import { ensureHostBot } from "./host-bot.ts";
 import { bots, channels, machines, settings } from "#core/db/schema/index.ts";
 import { joinRunner } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -48,7 +47,7 @@ describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip:
 
     await joinRunner(deps.hub);
     await deps.persist.settled();
-    assert.equal(await ensureHostBot(t.db), false);
+    assert.equal(await deps.hostBot.ensure(), false);
     assert.deepEqual((await web.get("/api/bots")).body, []);
     assert.deepEqual(await t.db.select().from(channels), []);
   });
@@ -103,7 +102,7 @@ describe("主机 Bot：同时触发", { skip: skipWithoutDatabase }, () => {
     await joinRunner(deps.hub);
     const [setup] = await Promise.all([web.post("/api/setup", boss), deps.persist.settled()]);
     assert.equal(setup.status, 200);
-    const results = await Promise.all(Array.from({ length: 8 }, () => ensureHostBot(t.db)));
+    const results = await Promise.all(Array.from({ length: 8 }, () => deps.hostBot.ensure()));
     // 建账号和主机连上这两处里有一处已经建好了，后面这 8 次都不该再建。
     assert.deepEqual(new Set(results), new Set([false]));
     assert.equal((await t.db.select().from(bots)).length, 1);
@@ -133,7 +132,7 @@ describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase
       credentialHash: "x",
       isHost: true,
     });
-    const results = await Promise.all(Array.from({ length: 8 }, () => ensureHostBot(t.db)));
+    const results = await Promise.all(Array.from({ length: 8 }, () => deps.hostBot.ensure()));
     assert.deepEqual(results.filter(Boolean), [true]);
     const list = (await web.get<Bot[]>("/api/bots")).body;
     assert.deepEqual(

@@ -58,6 +58,8 @@ import {
   unusableModelNotice,
 } from "./prompt.ts";
 import { bots, channels, machines, messages, runs, users } from "#core/db/schema/index.ts";
+import { presentMessage } from "#features/chats/messages.presenter.ts";
+import type { MessagesService } from "#features/chats/messages.service.ts";
 import { readSettings } from "./settings.ts";
 
 // Bot 在一段新的上下文里第一次被唤醒时，带上对话里最近的这么多条消息作为背景（和 PRD R-5 给例行任务的交接一样多）。
@@ -159,18 +161,6 @@ export function shownStatus(status: Exclude<RunStatus, "lost">, online: boolean)
   return status === "running" && !online ? "lost" : status;
 }
 
-function authorOf(row: MessageRow): Author {
-  if (row.authorKind === "routine")
-    return {
-      kind: "routine",
-      id: row.routineId ?? "",
-      botId: row.authorId,
-      name: row.routineName ?? "",
-      via: row.routineVia ?? "manual",
-    };
-  return { kind: row.authorKind, id: row.authorId };
-}
-
 const plainText = (parts: readonly Part[]) =>
   parts.map((part) => (part.kind === "text" ? part.text : "")).join("");
 
@@ -221,6 +211,7 @@ export type Runs = ReturnType<typeof createRuns>;
  * 创建消息和任务这一层。一个 server 进程只建一个，放在 `ApiDeps.runs` 里。它自己往 `hub` 上登记回调（`hub.listen`），
  * 不用在 `createHub` 时传；只管经它的 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  * @param deps `events` 用来发 `message`、`part.delta`、`part`、`run` 和 `changed` 事件；`models` 用来查 Bot 选的模型；
+ *   `messages` 用来替 Bot 发没执行的说明；
  *   `jobContext` 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次，出错时这个 Bot 按「server 出错了，未执行」处理
  */
 export function createRuns(deps: {
@@ -228,12 +219,13 @@ export function createRuns(deps: {
   hub: Hub;
   models: Models;
   events: Events;
+  messages: MessagesService;
   jobContext: (input: {
     bot: { id: string; memory: string };
     triggerId: string;
   }) => Promise<Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments">>;
 }) {
-  const { db, hub, models, events, jobContext } = deps;
+  const { db, hub, models, events, messages: notes, jobContext } = deps;
   const live = new Map<string, Live>();
   const endListeners: ((run: EndedRun) => void)[] = [];
 
@@ -258,29 +250,24 @@ export function createRuns(deps: {
     };
   }
 
-  // 数据库里的一行消息（和它的任务）变成接口里的 `Message`；任务还在 `live` 里时，回复和状态用内存里的。
+  // 数据库里的一行消息（和它的任务）变成接口里的 `Message`（`presentMessage`）；任务还在 `live` 里时，回复和状态用内存里的。
   // `attached` 是这条消息的附件（D7），由调用方查好传进来。
   function present(row: MessageRow, run: RunRow | null, attached?: FileRef[]): Message {
     const current = run ? live.get(run.id) : undefined;
-    return {
-      id: row.id,
-      chatId: row.channelId,
-      ...(row.fireId !== null && { fireId: row.fireId }),
-      author: authorOf(row),
-      createdAt: row.createdAt.getTime(),
-      parts: current ? [...current.job.parts] : row.parts,
-      ...(attached && attached.length > 0 && { attachments: attached }),
-      ...(run && {
-        run: current
-          ? liveRun(current)
-          : {
+    return presentMessage(row, {
+      parts: current && [...current.job.parts],
+      run: current
+        ? liveRun(current)
+        : run
+          ? {
               id: run.id,
               status: run.status,
               startedAt: run.startedAt.getTime(),
               ...(run.endedAt && { endedAt: run.endedAt.getTime() }),
-            },
-      }),
-    };
+            }
+          : undefined,
+      attachments: attached,
+    });
   }
 
   const publishRun = (run: Live) =>
@@ -400,21 +387,8 @@ export function createRuns(deps: {
   });
 
   // 替 Bot 发一条只有一段 `notice` 的消息。
-  async function say(chatId: string, botId: string, fireId: string | undefined, text: string) {
-    const [row] = await db
-      .insert(messages)
-      .values({
-        channelId: chatId,
-        authorKind: "bot",
-        authorId: botId,
-        fireId,
-        parts: [{ kind: "notice", text }],
-      })
-      .returning();
-    const message = present(row!, null);
-    events.publish({ type: "message", message });
-    return message;
-  }
+  const say = (chatId: string, botId: string, fireId: string | undefined, text: string) =>
+    notes.say({ chatId, botId, fireId, part: { kind: "notice", text } });
 
   type Wake = {
     chat: ChatRow;

@@ -31,7 +31,7 @@ import {
   RESULT_TEXT_MAX,
   type ResultImage,
 } from "@minibot/protocol";
-import type { Connection, ConnectionStatus, Message, Owner, Part } from "@minibot/protocol/api";
+import type { Connection, ConnectionStatus, Owner, Part } from "@minibot/protocol/api";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { byBytes, type Db, pgErrorCode } from "#core/db/client.ts";
 import type { Events } from "#core/ws/events.ts";
@@ -46,6 +46,7 @@ import {
   type McpToolInfo,
 } from "./mcp-client.ts";
 import { bots, connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
+import type { MessagesService } from "#features/chats/messages.service.ts";
 
 type Row = typeof connections.$inferSelect;
 type SecretPart = Extract<Part, { kind: "secret" }>;
@@ -357,7 +358,8 @@ function describe(name: string, outcome: Outcome): string {
 
 /**
  * 创建连接这一层。一个 server 进程只建一个；`start` 之后才会去连库里的连接，`close` 断开全部（结束本机命令的进程）。
- * @param deps `hub` 用来往执行中的回复里加凭证卡片、查这次任务的工具清单；`events` 发 `changed: connections`、`message`、`part`；
+ * @param deps `hub` 用来往执行中的回复里加凭证卡片、查这次任务的工具清单；`events` 发 `changed: connections`、`part`；
+ *   `messages` 替 Bot 发填了凭证之后去连的结果；
  *   `env` 是 `${env:…}` 取值和本机命令的 `PATH`、`HOME` 的来源，默认是 server 进程的环境变量；
  *   `reservedEnv` 是 `${env:…}` 不许取的模型凭证变量（见 `expand`）；
  *   `settled` 等执行完的任务把回复存进库（改已入库的卡片之前调用，免得被刚结束的任务的最终内容盖掉）
@@ -366,11 +368,12 @@ export function createConnections(deps: {
   db: Db;
   hub: Hub;
   events: Events;
+  messages: MessagesService;
   env?: Readonly<Record<string, string | undefined>>;
   reservedEnv?: readonly string[];
   settled?: () => Promise<void>;
 }) {
-  const { db, hub, events } = deps;
+  const { db, hub, events, messages: notes } = deps;
   const env = deps.env ?? process.env;
   const reserved = new Set(deps.reservedEnv);
   const live = new Map<string, Live>();
@@ -1162,13 +1165,17 @@ export function createConnections(deps: {
                         ? "连接已停用"
                         : (outcome.error ?? "原因不明"),
                 };
-          await say(where.chatId, where.botId, {
-            kind: "secret-filled",
-            memberId,
-            connectionId,
-            connection: row.name,
-            name,
-            result,
+          await notes.say({
+            chatId: where.chatId,
+            botId: where.botId,
+            part: {
+              kind: "secret-filled",
+              memberId,
+              connectionId,
+              connection: row.name,
+              name,
+              result,
+            },
           });
         })
         .catch((error: unknown) => console.error("填写凭证后去连出错：", error));
@@ -1210,22 +1217,6 @@ export function createConnections(deps: {
         createdAt: row.createdAt.getTime(),
       }
     );
-  }
-
-  // 替 Bot 发一条只有一段的消息（`secret-filled`）。
-  async function say(chatId: string, botId: string, part: Part) {
-    const [row] = await db
-      .insert(messages)
-      .values({ channelId: chatId, authorKind: "bot", authorId: botId, parts: [part] })
-      .returning();
-    const message: Message = {
-      id: row!.id,
-      chatId,
-      author: { kind: "bot", id: botId },
-      createdAt: row!.createdAt.getTime(),
-      parts: [part],
-    };
-    events.publish({ type: "message", message });
   }
 
   registry.set(db, api);

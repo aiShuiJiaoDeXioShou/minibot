@@ -11,7 +11,7 @@ import type { Hello } from "@minibot/protocol";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "#core/db/client.ts";
 import type { Events } from "#core/ws/events.ts";
-import { ensureHostBot } from "./host-bot.ts";
+import type { HostBotService } from "#features/bots/host-bot.service.ts";
 import { bots, machines, runs } from "#core/db/schema/index.ts";
 
 /** runner 上报内容的落库，见 `createPersist`。 */
@@ -20,8 +20,9 @@ export type Persist = ReturnType<typeof createPersist>;
 /**
  * 创建落库的回调。
  * @param events 写完之后往网页发 `machine` 和 `changed` 事件
+ * @param hostBot 主机的 `hello` 落库之后检查要不要建主机 Bot
  */
-export function createPersist(db: Db, events: Events) {
+export function createPersist(db: Db, events: Events, hostBot: HostBotService) {
   let tail: Promise<void> = Promise.resolve();
   const enqueue = (what: string, work: () => Promise<void>) => {
     tail = tail.then(work).catch((error: unknown) => console.error(`${what}失败：`, error));
@@ -64,9 +65,7 @@ export function createPersist(db: Db, events: Events) {
       enqueue(`登记机器 ${hello.machineId} `, () => saveHello(hello, at));
       if (!hello.host) return;
       enqueue("建主机 Bot ", async () => {
-        if (!(await ensureHostBot(db))) return;
-        events.publish({ type: "changed", resource: "bots" });
-        events.publish({ type: "changed", resource: "chats" });
+        await hostBot.ensure();
       });
     },
 
