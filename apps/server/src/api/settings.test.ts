@@ -4,7 +4,6 @@ import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, messages, settings, users } from "#core/db/schema/index.ts";
 import { createJoinKey } from "../join-key.ts";
-import { parseTimezone } from "../settings.ts";
 import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
@@ -38,16 +37,6 @@ test("server 的地址：设了 MINIBOT_URL 就用它，否则按请求头推断
     ),
     "https://minibot.example.com",
   );
-});
-
-test("时区名：只认 IANA 时区名，返回规范写法", () => {
-  assert.equal(parseTimezone("Asia/Shanghai"), "Asia/Shanghai");
-  assert.equal(parseTimezone("asia/shanghai"), "Asia/Shanghai");
-  assert.equal(parseTimezone("America/Port-au-Prince"), "America/Port-au-Prince");
-  assert.equal(parseTimezone("Etc/GMT+8"), "Etc/GMT+8");
-  assert.equal(parseTimezone("UTC"), "UTC");
-  for (const bad of ["", "+08:00", "Mars/Phobos", "北京时间", "Asia/Shanghai ", "GMT+8", "../x"])
-    assert.equal(parseTimezone(bad), undefined, bad);
 });
 
 // 这一组测试按顺序进行，共用一套依赖。

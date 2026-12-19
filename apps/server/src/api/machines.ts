@@ -16,7 +16,7 @@ import { asc, desc, eq, isNotNull } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "#core/db/client.ts";
 import type { Hub } from "#core/hub/hub.ts";
-import { shownStatus } from "../runs.ts";
+import { shownStatus } from "#features/chats/runs.presenter.ts";
 import { bots, machines, runs } from "#core/db/schema/index.ts";
 import { type ApiDeps, text } from "./http.ts";
 import type { ApiEnv } from "#core/http/env.ts";

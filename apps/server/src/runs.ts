@@ -1,7 +1,7 @@
 /**
  * 消息和任务（PRD 4.3、6.4）：存下一条消息，找出要唤醒的 Bot，给每个 Bot 开一次任务或把消息作为插话交给它正在执行的任务；
  * 任务执行中把 hub 报上来的回复变化推给网页，结束时把回复和任务状态写进 `messages` 和 `runs` 表。
- * 取消息（`page`）、停止任务（`stop`）、server 启动时收拾上次没结束的任务（`recover`）也在这里。文字怎么拼在 `prompt.ts`。
+ * 取消息（`page`）、停止任务（`stop`）、server 启动时收拾上次没结束的任务（`recover`）也在这里。文字怎么拼在 `features/chats/prompt.ts`。
  *
  * 唤醒一个 Bot 的五种结果，按这个顺序判断：没有机器（D1）或机器离线，替它发一条只有 `notice` 的消息；它正在这个对话的同一段上下文里执行，
  * 消息作为插话交给那次任务，不产生新的回复；没有可用的模型，同样发一条 `notice`；否则开始一次任务。
@@ -56,7 +56,8 @@ import {
   type Spoken,
   steerText,
   unusableModelNotice,
-} from "./prompt.ts";
+} from "#features/chats/prompt.ts";
+import { shownStatus } from "#features/chats/runs.presenter.ts";
 import { bots, channels, machines, messages, runs, users } from "#core/db/schema/index.ts";
 import { presentMessage } from "#features/chats/messages.presenter.ts";
 import type { MessagesService } from "#features/chats/messages.service.ts";
@@ -152,14 +153,6 @@ export type EndedRun = {
   fireId?: string;
   status: Exclude<RunStatus, "running" | "lost">;
 };
-
-/**
- * 数据库里的任务状态在接口里怎么显示：还是 `running`、而它所在的机器不在线时是「失联」（`lost`），其余原样。
- * @param online 任务所在的机器现在是否在线
- */
-export function shownStatus(status: Exclude<RunStatus, "lost">, online: boolean): RunStatus {
-  return status === "running" && !online ? "lost" : status;
-}
 
 const plainText = (parts: readonly Part[]) =>
   parts.map((part) => (part.kind === "text" ? part.text : "")).join("");

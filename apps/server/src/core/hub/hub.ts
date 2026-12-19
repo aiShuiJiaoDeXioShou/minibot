@@ -206,7 +206,7 @@ function mcpKey(args: unknown): string | undefined {
   return typeof a.action === "string" && name ? `${a.action}\n${name}` : undefined;
 }
 
-// runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/pi.ts`），截过的中间有一行「省略 N 个字符」。
+// runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/jobs/pi.ts`），截过的中间有一行「省略 N 个字符」。
 // 协议里没有「是否截断」这个字段，只能从结果本身看出来。
 const OUTPUT_LIMIT = 4096;
 const TRUNCATION_MARK = /\n…（省略 \d+ 个字符）…\n/;
@@ -226,7 +226,7 @@ export function storable(text: string): string {
 }
 
 // `routine` 工具调用的参数里和显示有关的部分：动作，和修改、删除时的 id、创建时的名称。参数是模型填的，
-// 按 runner 整理参数时的规则（`apps/runner/src/routine.ts`）去掉两端空白，查看列表和填错的不记。
+// 按 runner 整理参数时的规则（`apps/runner/src/features/routine.ts`）去掉两端空白，查看列表和填错的不记。
 type RoutineRef = { action: "create"; name: string } | { action: "update" | "delete"; id: string };
 
 const trimmed = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -241,7 +241,7 @@ function routineRef(args: unknown): RoutineRef | undefined {
 }
 
 // `skill` 工具调用的参数里认得出是哪条技能的部分（D4）：`install` 是文件夹的名字（规则要求它和技能同名），
-// `remove`、`move` 是技能的名称。参数是模型填的，按 runner 的写法（`apps/runner/src/skill.ts`）取，认不出的不记。
+// `remove`、`move` 是技能的名称。参数是模型填的，按 runner 的写法（`apps/runner/src/features/skill.ts`）取，认不出的不记。
 type SkillRef = { action: "install" | "remove" | "move"; name: string };
 
 const folderName = (path: string) =>

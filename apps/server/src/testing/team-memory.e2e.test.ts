@@ -124,7 +124,7 @@ describe("团队记忆的端到端流程", { skip: skipWithoutDatabase }, () => 
     assert.equal(memory.text, "- 改配置文件之前先备份原文件");
     assert.equal(memory.updatedBy, bot.id);
 
-    // 记下下发的团队记忆：真实的 runner 把它写进系统提示词（`apps/runner/src/prompt.ts`）。
+    // 记下下发的团队记忆：真实的 runner 把它写进系统提示词（`apps/runner/src/jobs/prompt.ts`）。
     const sent: string[] = [];
     const startJob = deps.hub.startJob;
     deps.hub.startJob = (input, id) => {
