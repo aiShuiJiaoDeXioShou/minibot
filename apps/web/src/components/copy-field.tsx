@@ -3,7 +3,7 @@
  * 复制结果在按钮上原地显示两秒，不用 toast。
  */
 import { useState } from "react";
-import { Icon } from "./icon.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { cn } from "#lib/utils.ts";
 

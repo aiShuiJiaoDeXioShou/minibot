@@ -10,7 +10,7 @@
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop` 要是稳定的函数，否则 `memo` 不起作用。
  */
 import { memo, type ReactNode, useMemo } from "react";
-import { BotAvatar, MemberAvatar } from "#components/bot-avatar.tsx";
+import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { MessageAttachments } from "./attachments.tsx";
 import { renderPart } from "./part-kinds.tsx";
 import { EventLine, RunLine } from "./parts.tsx";

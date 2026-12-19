@@ -5,8 +5,8 @@
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { deliverableWhere } from "#components/deliverable-list.tsx";
-import { LoadError, Loading } from "#components/layout.tsx";
+import { deliverableWhere } from "#components/files/deliverable-list.tsx";
+import { LoadError, Loading } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/api.ts";
 import { type BoardTab, usePaths } from "#lib/paths.ts";
 import { accountQueries } from "#lib/account/queries.ts";

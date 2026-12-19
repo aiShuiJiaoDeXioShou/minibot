@@ -3,7 +3,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router";
-import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";

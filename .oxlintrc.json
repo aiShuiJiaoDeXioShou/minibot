@@ -45,9 +45,9 @@
     },
     {
       "files": [
-        "apps/web/src/components/icon.tsx",
-        "apps/web/src/components/bot-avatar.tsx",
-        "apps/web/src/components/logo.tsx"
+        "apps/web/src/components/graphics/icon.tsx",
+        "apps/web/src/components/graphics/bot-avatar.tsx",
+        "apps/web/src/components/graphics/logo.tsx"
       ],
       "rules": {
         "minibot/no-raw-svg": "off"

@@ -11,15 +11,15 @@ import type { Bot, Skill, SkillDetail, SkillFile } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
-import { BotAvatar } from "#components/bot-avatar.tsx";
-import { Icon } from "#components/icon.tsx";
+import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import {
   EmptyState,
   LoadError,
   Loading,
   NotFound,
   PLACEHOLDER_BOT_ID,
-} from "#components/layout.tsx";
+} from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";

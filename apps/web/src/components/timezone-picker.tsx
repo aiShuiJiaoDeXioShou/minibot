@@ -3,7 +3,7 @@
  * 常用的几个排在最前面，排法和筛选在 `lib/text/timezones.ts`。键盘：输入筛选，上下键移动，回车选中，Esc 关闭。
  */
 import { type KeyboardEvent, useId, useState } from "react";
-import { Icon } from "./icon.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
 import { filterTimezones } from "#lib/text/timezones.ts";

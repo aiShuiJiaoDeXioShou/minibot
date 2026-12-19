@@ -17,8 +17,8 @@ import type {
 } from "@minibot/protocol/api";
 import type { MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { BotAvatar, type BotMood } from "#components/bot-avatar.tsx";
-import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { BotAvatar, type BotMood } from "#components/graphics/bot-avatar.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { RunBadge } from "#components/status.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Card } from "#components/ui/card.tsx";

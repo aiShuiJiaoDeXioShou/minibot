@@ -5,9 +5,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { BotAvatar } from "#components/bot-avatar.tsx";
-import { Icon } from "#components/icon.tsx";
-import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout.tsx";
+import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card } from "#components/ui/card.tsx";

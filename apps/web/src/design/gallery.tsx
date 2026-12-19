@@ -10,13 +10,13 @@ import {
   type BotMood,
   botLook,
   MemberAvatar,
-} from "#components/bot-avatar.tsx";
+} from "#components/graphics/bot-avatar.tsx";
 import { Bubble, EventLine, RunLine } from "#components/chat/parts.tsx";
 import { WorkLog } from "#components/chat/work-log.tsx";
 import { CopyField } from "#components/copy-field.tsx";
-import { Icon } from "#components/icon.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { InlineText } from "#components/markdown.tsx";
-import { ModelLoginDialog } from "#components/model-login.tsx";
+import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { ConnectionParts } from "./connections.tsx";
 import { OnlineBadge, RunBadge } from "#components/status.tsx";
 import { Badge } from "#components/ui/badge.tsx";
@@ -27,7 +27,7 @@ import { Switch } from "#components/ui/switch.tsx";
 import type { LoginStep, RunStatus } from "@minibot/protocol/api";
 import { AttachmentsGallery } from "./attachments.tsx";
 import { usePaths } from "#lib/paths.ts";
-import { ThemePicker } from "#views/settings.tsx";
+import { ThemePicker } from "#views/settings/settings.tsx";
 
 const MOODS: { mood: BotMood; label: string }[] = [
   { mood: "idle", label: "空闲：偶尔眨眼" },

@@ -218,7 +218,7 @@
 }
 
 /*
- * Bot 头像的动作（components/bot-avatar.tsx）。结构是 bot-body > bot-look > bot-gaze > bot-eyes：
+ * Bot 头像的动作（components/graphics/bot-avatar.tsx）。结构是 bot-body > bot-look > bot-gaze > bot-eyes：
  * 身体上下晃或跳、眼睛左右看、眼睛朝鼠标看、眨眼分别动四层，互不覆盖 transform。
  * SVG 里的 px 按 viewBox 的单位算，头像放大缩小时动作幅度跟着变。
  */

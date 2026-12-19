@@ -6,9 +6,9 @@
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { BotFrame } from "#components/bot-header.tsx";
-import { deliverableWhere } from "#components/deliverable-list.tsx";
-import { LoadError, Loading, NotFound } from "#components/layout.tsx";
+import { BotFrame } from "#components/layout/bot-header.tsx";
+import { deliverableWhere } from "#components/files/deliverable-list.tsx";
+import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/api.ts";
 import { botPatch } from "#lib/bots/form.ts";
 import { isRunning } from "#lib/chats/messages.ts";
@@ -28,10 +28,10 @@ import {
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { useConversation } from "#lib/use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
-import { BotChatView } from "#views/bot-chat.tsx";
-import { BotDeliverablesView } from "#views/bot-deliverables.tsx";
-import { BotRoutinesView } from "#views/bot-routines.tsx";
-import { BotSettingsView } from "#views/bot-settings.tsx";
+import { BotChatView } from "#views/bot/chat.tsx";
+import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
+import { BotRoutinesView } from "#views/bot/routines.tsx";
+import { BotSettingsView } from "#views/bot/settings.tsx";
 
 function ChatTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
   const now = useNow(false);

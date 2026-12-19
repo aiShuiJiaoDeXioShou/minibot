@@ -4,7 +4,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { NewBotDialog } from "#components/create-dialogs.tsx";
+import { NewBotDialog } from "#components/bots/create-dialogs.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries, useCreateBot } from "#lib/bots/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";

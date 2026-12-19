@@ -1,9 +1,9 @@
 /**
- * 对话里的成果卡片（D2）：回复里的 `deliverable` 段画成通用的文件卡片（`components/file-card.tsx`），被删后显示「文件已删除」。
+ * 对话里的成果卡片（D2）：回复里的 `deliverable` 段画成通用的文件卡片（`components/files/file-card.tsx`），被删后显示「文件已删除」。
  * 它和交付它的那次 `deliver` 工具调用靠 `toolCallId` 对上：调用成功后卡片画在那次调用的位置、不再显示那一行（`placeDeliverables`）。
  */
 import type { Part } from "@minibot/protocol/api";
-import { FileCard } from "#components/file-card.tsx";
+import { FileCard } from "#components/files/file-card.tsx";
 
 type DeliverablePart = Extract<Part, { kind: "deliverable" }>;
 

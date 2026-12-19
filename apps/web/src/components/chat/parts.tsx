@@ -3,8 +3,8 @@
  * 工具调用在同目录的 `work-log.tsx`；怎么把一串消息排成这些零件，见 `conversation.tsx`。
  */
 import type { ReactNode } from "react";
-import { BotAvatar } from "#components/bot-avatar.tsx";
-import { Icon, type IconName } from "#components/icon.tsx";
+import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { RUN_STATUS_TEXT } from "#components/status.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { formatDuration } from "#lib/text/format.ts";

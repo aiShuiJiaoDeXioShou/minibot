@@ -13,8 +13,8 @@ import type {
   Routine,
   RunStatus,
 } from "@minibot/protocol/api";
-import type { ResetLink } from "#views/account-settings.tsx";
-import type { InviteLink } from "#views/settings.tsx";
+import type { ResetLink } from "#views/settings/account.tsx";
+import type { InviteLink } from "#views/settings/settings.tsx";
 
 /**
  * 设计稿的全部数据，每一项的结构和 server 接口给的一样。Bot 的 `running`、机器的 `running` 和 `lastRun`、

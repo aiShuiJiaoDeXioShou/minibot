@@ -5,8 +5,8 @@
  */
 import type { Bot, TeamMemory } from "@minibot/protocol/api";
 import { useState } from "react";
-import { BotAvatar } from "#components/bot-avatar.tsx";
-import { Icon } from "#components/icon.tsx";
+import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { formatBytes, formatTime } from "#lib/text/format.ts";

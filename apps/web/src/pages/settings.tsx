@@ -4,7 +4,7 @@
  */
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
-import { ModelLoginDialog } from "#components/model-login.tsx";
+import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { errorText } from "#lib/api.ts";
 import { paths } from "#lib/paths.ts";
 import { fileQueries } from "#lib/files/queries.ts";
@@ -25,8 +25,8 @@ import { botQueries } from "#lib/bots/queries.ts";
 import { commonTimezones } from "#lib/text/timezones.ts";
 import { useModelLogin } from "#lib/settings/use-model-login.ts";
 import { useNow } from "#lib/use-now.ts";
-import type { ResetLink } from "#views/account-settings.tsx";
-import { SettingsView } from "#views/settings.tsx";
+import type { ResetLink } from "#views/settings/account.tsx";
+import { SettingsView } from "#views/settings/settings.tsx";
 
 // 浏览器认识的全部 IANA 时区名。有的浏览器不列 UTC，补上。
 const TIMEZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];

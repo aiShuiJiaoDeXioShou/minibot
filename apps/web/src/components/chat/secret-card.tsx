@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { Bubble } from "./parts.tsx";
-import { Icon } from "#components/icon.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Input } from "#components/ui/input.tsx";

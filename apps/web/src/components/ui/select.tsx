@@ -4,7 +4,7 @@
  */
 import { Select as SelectPrimitive } from "radix-ui";
 import type * as React from "react";
-import { Icon } from "#components/icon.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { cn } from "#lib/utils.ts";
 
 /** 下拉选择的根，`value` 和 `onValueChange` 控制选中项。 */

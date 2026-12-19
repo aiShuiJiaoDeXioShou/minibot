@@ -3,8 +3,8 @@
  * 状态怎么变在 `lib/chats/attachments.ts`，输入框本身在 `composer.tsx`。
  */
 import type { FileRef } from "@minibot/protocol/api";
-import { FileCard } from "#components/file-card.tsx";
-import { Icon } from "#components/icon.tsx";
+import { FileCard } from "#components/files/file-card.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { fileSize, middleEllipsis, type PendingAttachment } from "#lib/chats/attachments.ts";
 import { cn } from "#lib/utils.ts";
 

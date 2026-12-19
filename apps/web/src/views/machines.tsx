@@ -4,10 +4,10 @@
  */
 import { type SubmitEvent, useState } from "react";
 import { Link } from "react-router";
-import { BotAvatar } from "#components/bot-avatar.tsx";
+import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { CopyField } from "#components/copy-field.tsx";
-import { Icon } from "#components/icon.tsx";
-import { Page } from "#components/layout.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
+import { Page } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { OnlineBadge, RunBadge } from "#components/status.tsx";
 import {

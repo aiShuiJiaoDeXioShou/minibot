@@ -1,0 +1,227 @@
+/**
+ * 在网页里接入模型的弹窗（PRD M-5、M-6）。server 把 pi 登录过程中的提问和通知转成一步步的 `LoginStep`，
+ * 这里按当前这一步显示：选接入方式、输入 API key、打开授权链接（必要时把跳转后的地址粘贴回来）、显示设备码、等待、完成或出错。
+ * 用户的回答通过 `onAnswer` 交回去。关闭弹窗就是取消登录。出错是最后一步，「重试」是重新发起一次接入（`onRetry`）。
+ */
+import { type SubmitEvent, useState } from "react";
+import { CopyField } from "#components/copy-field.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
+import { WorkingDots } from "#components/status.tsx";
+import { Button } from "#components/ui/button.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "#components/ui/dialog.tsx";
+import { FieldHint, Input, Label } from "#components/ui/input.tsx";
+import type { LoginStep, Provider } from "@minibot/protocol/api";
+import { zh } from "#lib/text/spacing.ts";
+
+function TextAnswer({
+  label,
+  secret,
+  placeholder,
+  hint,
+  submitText,
+  onAnswer,
+}: {
+  label: string;
+  secret: boolean;
+  placeholder?: string | undefined;
+  /** 输入框下面的说明；密钥的输入框固定说明「只保存在 server 上」，不用它。 */
+  hint?: string;
+  submitText: string;
+  onAnswer: (value: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    if (value.trim()) onAnswer(value.trim());
+  };
+  return (
+    <form onSubmit={submit} className="grid grid-cols-1 gap-4">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="login-answer">{label}</Label>
+        <Input
+          id="login-answer"
+          type={secret ? "password" : "text"}
+          autoComplete="off"
+          autoFocus
+          className={secret ? "font-mono" : undefined}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        {secret ? (
+          <FieldHint>只保存在 server 上，机器上不会有任何模型凭证。</FieldHint>
+        ) : (
+          hint && <FieldHint>{hint}</FieldHint>
+        )}
+      </div>
+      <DialogFooter>
+        <Button type="submit" disabled={!value.trim()}>
+          {submitText}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function StepBody({
+  step,
+  onAnswer,
+  onRetry,
+  onClose,
+}: {
+  step: LoginStep;
+  onAnswer: (value: string) => void;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  switch (step.kind) {
+    case "choose":
+      return (
+        <div className="grid grid-cols-1 gap-2">
+          {step.options.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => onAnswer(o.id)}
+              className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border bg-card px-4 py-3 text-left hover:bg-accent"
+            >
+              <span className="text-label-lg">{o.label}</span>
+              <span className="text-label-sm text-muted-foreground">{o.hint}</span>
+            </button>
+          ))}
+        </div>
+      );
+    case "prompt":
+      return (
+        <TextAnswer
+          key={step.message}
+          label={step.message}
+          secret={step.secret}
+          placeholder={step.placeholder}
+          submitText="下一步"
+          onAnswer={onAnswer}
+        />
+      );
+    case "select":
+      return (
+        <div className="grid grid-cols-1 gap-2">
+          <p className="text-body-sm">{step.message}</p>
+          {step.options.map((o) => (
+            <Button key={o} variant="outline" className="justify-start" onClick={() => onAnswer(o)}>
+              {o}
+            </Button>
+          ))}
+        </div>
+      );
+    case "open-url":
+      return (
+        <div className="grid grid-cols-1 gap-4">
+          <p className="text-body-sm">{step.message}</p>
+          <div className="flex items-center gap-2">
+            <CopyField value={step.url} className="min-w-0 flex-1" />
+            {/* 要粘贴回来时「完成登录」是主操作，一个区域只放一个墨色按钮。 */}
+            <Button asChild variant={step.pasteBack ? "outline" : "default"}>
+              <a href={step.url} target="_blank" rel="noreferrer">
+                打开
+              </a>
+            </Button>
+          </div>
+          {step.pasteBack && (
+            <TextAnswer
+              label="授权后浏览器跳到的地址"
+              secret={false}
+              placeholder="http://localhost:…"
+              hint="浏览器和 server 不在同一台机器时，授权后会跳到一个打不开的 localhost 地址。把地址栏里的整个地址粘贴到这里。"
+              submitText="完成登录"
+              onAnswer={onAnswer}
+            />
+          )}
+        </div>
+      );
+    case "device-code":
+      return (
+        <div className="grid grid-cols-1 gap-4">
+          <p className="text-body-sm">在浏览器里打开下面的地址，输入这个设备码：</p>
+          <p className="text-center font-mono text-display tracking-widest">{step.code}</p>
+          <CopyField value={step.url} label="复制地址" />
+          <p className="flex items-center gap-2 text-label-sm text-muted-foreground">
+            <WorkingDots className="text-brand" /> 等待授权完成。关闭这个窗口就是取消登录。
+          </p>
+        </div>
+      );
+    case "waiting":
+      return (
+        <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
+          <WorkingDots className="text-brand" /> {step.message}
+        </p>
+      );
+    case "done":
+      return (
+        <div className="grid grid-cols-1 gap-4">
+          <p className="flex items-center gap-2 text-body-sm">
+            <span className="inline-flex size-6 items-center justify-center rounded-full bg-success-container text-success">
+              <Icon name="check" />
+            </span>
+            {step.message}
+          </p>
+          <DialogFooter>
+            <Button onClick={onClose}>完成</Button>
+          </DialogFooter>
+        </div>
+      );
+    case "error":
+      return (
+        <div className="grid grid-cols-1 gap-4">
+          <p className="text-body-sm text-destructive">{step.message}</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              关闭
+            </Button>
+            <Button onClick={onRetry}>重试</Button>
+          </DialogFooter>
+        </div>
+      );
+  }
+}
+
+/**
+ * 接入模型的弹窗。`provider` 为空时关闭。
+ * @param props.step 当前这一步，由外层按 server 转来的 pi 提问更新
+ * @param props.onAnswer 用户对当前这一步的回答：选的方式（`apiKey` / `oauth`）、填的文字、选的项
+ * @param props.onRetry 出错后点了「重试」
+ * @param props.onClose 关闭弹窗；没到「完成」就关闭等于取消登录
+ */
+export function ModelLoginDialog({
+  provider,
+  step,
+  onAnswer,
+  onRetry,
+  onClose,
+}: {
+  provider: Provider | undefined;
+  step: LoginStep | undefined;
+  onAnswer: (value: string) => void;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={Boolean(provider && step)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{zh`接入${provider?.name ?? ""}`}</DialogTitle>
+          <DialogDescription>
+            接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在 server 上。
+          </DialogDescription>
+        </DialogHeader>
+        {step && <StepBody step={step} onAnswer={onAnswer} onRetry={onRetry} onClose={onClose} />}
+      </DialogContent>
+    </Dialog>
+  );
+}

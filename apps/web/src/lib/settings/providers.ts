@@ -1,6 +1,6 @@
 /**
  * 模型 provider 列表的排序和筛选（PRD M-5）。pi 列出的 provider 有四十多个，设置页和首次访问都要让人快速找到要接入的那一个。
- * 还有退出一个 provider 会影响到什么。只是不依赖 React 的纯函数，给 `views/settings.tsx` 和 `views/onboarding.tsx` 共用。
+ * 还有退出一个 provider 会影响到什么。只是不依赖 React 的纯函数，给 `views/settings/settings.tsx` 和 `views/auth/onboarding.tsx` 共用。
  */
 import type { Bot, Provider } from "@minibot/protocol/api";
 

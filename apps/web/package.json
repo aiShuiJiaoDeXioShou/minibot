@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "icons": "node src/components/icon-preview.ts"
+    "icons": "node src/components/graphics/icon-preview.ts"
   },
   "dependencies": {
     "@minibot/protocol": "workspace:*",
