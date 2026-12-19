@@ -34,7 +34,7 @@ import {
   updateBot,
 } from "./bots.repository.ts";
 
-/** Bot 这一层要用的东西。后三项来自还没迁进 `features/` 的模块，由 `app.ts` 接上。 */
+/** Bot 这一层要用的东西。后三项是别的功能的动作（对话的 `runs`、连接的 `connections`），由 `app.ts` 交进来。 */
 export type BotsServiceDeps = {
   db: Db;
   /** 机器是否在线、Bot 是否在执行、停掉 Bot 的任务。 */

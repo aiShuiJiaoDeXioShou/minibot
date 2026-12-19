@@ -16,7 +16,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import * as schema from "#core/db/schema/index.ts";
 
-/** 查询用的句柄。service 拿它开事务（`db.transaction`），旧模块直接拿它查询。 */
+/** 查询用的句柄。service 拿它开事务（`db.transaction`），不开事务时直接把它交给 repository 的函数查询。 */
 export type Db = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
 
 // 事务回调里拿到的 `tx`：能执行的查询和 `Db` 一样，提交还是回滚由开事务的一方决定。

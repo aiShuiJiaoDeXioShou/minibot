@@ -1,6 +1,6 @@
 /**
  * 账号（登录状态、邀请、成员、密码和重置链接）的契约测试：只经 HTTP 接口和 `/ws` 的事件断言现在的行为，
- * 补的是 `api/session.test.ts`、`api/invites.test.ts`、`api/members.test.ts`、`api/password.test.ts` 没有逐字断言的报错原文和事件。
+ * 补的是 `session.routes.test.ts`、`invites.routes.test.ts`、`members.routes.test.ts`、`password.routes.test.ts` 没有逐字断言的报错原文和事件。
  * 重构之后这些用例不通过，就是对外的行为变了。
  */
 import assert from "node:assert/strict";

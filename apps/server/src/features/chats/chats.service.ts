@@ -23,7 +23,7 @@ import {
 import type { ReadsService } from "./reads.service.ts";
 import { runningRunIds } from "./runs.repository.ts";
 
-/** 对话这一层要用的东西。最后一项来自还没迁进 `features/` 的例行任务，由 `app.ts` 接上。 */
+/** 对话这一层要用的东西。最后一项是例行任务的 `routines.remove`，由 `app.ts` 交进来。 */
 export type ChatsServiceDeps = {
   db: Db;
   /** 停掉在群聊里执行的任务。 */

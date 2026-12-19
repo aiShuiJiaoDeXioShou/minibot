@@ -1,6 +1,6 @@
 /**
  * 对话、消息、任务和已读的契约测试：只经 HTTP 接口、`/ws` 的事件和假 runner 断言现在的行为。
- * `api/chats.test.ts`、`api/messages.test.ts`、`api/reads.test.ts` 已经覆盖了主要流程；这里补的是没有逐字断言的报错原文、
+ * `chats.routes.test.ts`、`messages.routes.test.ts`、`reads.routes.test.ts` 已经覆盖了主要流程；这里补的是没有逐字断言的报错原文、
  * 几处校验的先后、没有可用模型时替 Bot 说的话（逐字），以及任务失败时回复末尾那段说明和发出的事件。
  */
 import assert from "node:assert/strict";

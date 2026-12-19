@@ -57,7 +57,7 @@ export type Via = Extract<Author, { kind: "routine" }>["via"];
 
 type FinalStatus = Exclude<RunStatus, "running" | "lost">;
 
-/** 一个结束了的任务里这一层用到的部分（`runs.ts` 的 `EndedRun`）。 */
+/** 一个结束了的任务里这一层用到的部分（`features/chats/finish.service.ts` 的 `EndedRun`）。 */
 export type EndedFireRun = { id: string; fireId?: string | undefined; status: FinalStatus };
 
 // 触发时发出指令并唤醒 Bot（`runs.dispatch`）的参数里这一层用到的部分。
@@ -75,7 +75,10 @@ type FireDispatch = {
 // `runs.dispatch` 的结果里这一层用到的部分：每个被唤醒的 Bot 的结果，`started` 时带着任务的 id。
 type FireDispatched = { woken: { outcome: string; runId?: string | undefined }[] };
 
-/** 定时和触发这一层要用的东西。`dispatch`、`onEnded` 来自 `runs.ts`，`defaultTimezone` 来自设置，都由 `app.ts` 接上。 */
+/**
+ * 定时和触发这一层要用的东西。`dispatch`、`onEnded` 来自对话那边的 `features/chats/runs.service.ts`，`defaultTimezone` 来自设置，
+ * 都由 `app.ts` 交进来。
+ */
 export type SchedulerDeps = {
   db: Db;
   /** 往网页发 `changed: routines`。 */

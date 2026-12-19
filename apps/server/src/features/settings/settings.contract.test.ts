@@ -1,6 +1,6 @@
 /**
  * 设置（默认模型、默认时区、加入密钥）和模型接入（provider 的列表、接入、退出，`/ws` 上的回答和取消）的契约测试：
- * 只经 HTTP 接口和 `/ws` 的事件断言现在的行为，补的是 `api/settings.test.ts`、`api/join-key.test.ts`、`api/providers.test.ts`
+ * 只经 HTTP 接口和 `/ws` 的事件断言现在的行为，补的是 `settings.routes.test.ts`、`settings.routes.join-key.test.ts`、`providers.routes.test.ts`
  * 没有逐字断言的报错原文、校验的先后和接入过程中的几种结束方式。
  */
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { loginableProvider } from "#testing/models.ts";
 import { FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
-// 只能填 API key 的假 provider，和 `api/providers.test.ts` 用的不是同一个环境变量。
+// 只能填 API key 的假 provider，和 `providers.routes.test.ts` 用的不是同一个环境变量。
 const ENV = "MINIBOT_TEST_CONTRACT_KEYCO_KEY";
 
 type JoinKey = NonNullable<NonNullable<Parameters<typeof testDeps>[1]>["joinKey"]>;

@@ -1,6 +1,6 @@
 /**
  * 技能的契约测试：只经网页的 HTTP 接口、任务令牌的 HTTP 接口（上传和取用技能）、`/ws` 的事件和假 runner 的 `call`/`result`
- * 断言现在的行为。`skills.test.ts` 已经覆盖了主要流程，但多用正则比对、上传请求体的校验只直接测了 `parseBundle`；
+ * 断言现在的行为。`skills.service.test.ts` 已经覆盖了主要流程，但多用正则比对，上传请求体的校验只在 `rules.test.ts` 里直接测了 `parseBundle`；
  * 这里补的是经 HTTP 的每种报错原文（逐字）、`skill` 工具每个动作的结果和报错原文，以及失败时不发事件。
  */
 import assert from "node:assert/strict";

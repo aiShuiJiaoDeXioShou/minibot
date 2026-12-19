@@ -1,6 +1,6 @@
 /**
  * 文件（成果、附件的上传和下载、文件占用）的契约测试：只经网页的 HTTP 接口、任务令牌的 HTTP 接口（交付成果、下载附件）、
- * `/ws` 的事件和假 runner 断言现在的行为。`api/deliverables.test.ts`、`api/uploads.test.ts` 已经覆盖了主要流程，
+ * `/ws` 的事件和假 runner 断言现在的行为。`deliverables.routes.test.ts`、`uploads.routes.test.ts` 已经覆盖了主要流程，
  * 但不少报错只看了状态码或用正则比对；这里补的是这些报错的原文（逐字）、几处校验的先后，以及交付和删除时发出的事件。
  */
 import assert from "node:assert/strict";

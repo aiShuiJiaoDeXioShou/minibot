@@ -1,6 +1,6 @@
 /**
  * 连接（MCP）的契约测试：只经网页的 HTTP 接口、`/ws` 的事件和假 runner 的 `call`/`result` 断言现在的行为，MCP 服务用
- * `#testing/mcp-fake.ts` 的 HTTP 假服务（不起本机命令的进程）。`connections.test.ts` 已经覆盖了主要流程，但多用正则比对，
+ * `#testing/mcp-fake.ts` 的 HTTP 假服务（不起本机命令的进程）。`connections.service.test.ts` 已经覆盖了主要流程，但多用正则比对，
  * 填凭证的报错只看了状态码，「只有主机上的 Bot 能加本机命令」是绕过 hub 直接调处理函数测的；
  * 这里补的是这些报错的原文（逐字）、`mcp` 工具每个动作的结果和报错原文、失败时不发事件，以及经别的机器上的 runner 发起的调用。
  */

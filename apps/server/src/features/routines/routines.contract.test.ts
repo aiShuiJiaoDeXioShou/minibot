@@ -1,6 +1,6 @@
 /**
  * 例行任务的契约测试：只经 HTTP 接口、webhook（`/hook/:token`）、`/ws` 的事件和假 runner 的 `call`/`result` 断言现在的行为。
- * `api/routines.test.ts`、`routines.test.ts` 已经覆盖了接口的主要流程和触发；那里的 `routine` 工具多用正则比对，
+ * `routines.routes.test.ts`、`routines.service.test.ts` 已经覆盖了接口的主要流程和触发；那里的 `routine` 工具多用正则比对，
  * 这里补的是交给模型的内容和报错的原文（逐字）、几个没测到的报错（一次性的时间已过不能启用、webhook 停用和太大时的原文），
  * 以及失败时不发事件。时钟固定在上海时间 2026-12-15（周二）09:30，定时器不会到点。
  */

@@ -1,6 +1,6 @@
 /**
  * 机器的契约测试：只经 HTTP 接口、`/ws` 的事件和假 runner 断言现在的行为。
- * `api/machines.test.ts`、`machine-auth.test.ts`、`persist.test.ts` 已经覆盖了列表、改名、移除和握手；这里补的是
+ * `machines.routes.test.ts`、`machine-auth.service.test.ts`、`persist.service.test.ts` 已经覆盖了列表、改名、移除和握手；这里补的是
  * 请求体不是对象时的原文，以及经真正的对话下发一次任务时，机器列表里的 `running`、`lastRun`、台账和发出的事件。
  */
 import assert from "node:assert/strict";

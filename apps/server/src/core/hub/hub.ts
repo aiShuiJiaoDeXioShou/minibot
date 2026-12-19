@@ -20,7 +20,8 @@
  * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
  * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
  *
- * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `features/machines/persist.service.ts` 和 `runs.ts` 写库。
+ * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `features/machines/persist.service.ts`（机器、台账、Bot 记忆）
+ * 和 `features/chats/` 的 `streaming.service.ts`（执行中的回复）、`finish.service.ts`（结束时的回复和任务状态）写库。
  * 回调有两个来源：`createHub` 的 `HubOptions`，和之后用 `listen` 登记的；同一件事每一处都会收到，先登记的先收到。
  * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
  */

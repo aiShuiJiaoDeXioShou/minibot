@@ -27,7 +27,7 @@ import {
 } from "./machines.repository.ts";
 import type { PersistService } from "./persist.service.ts";
 
-/** 机器这一层要用的东西。最后一项来自还没迁进 `features/` 的模块，由 `app.ts` 接上。 */
+/** 机器这一层要用的东西。最后一项是对话那边的 `runs.settled`，由 `app.ts` 交进来。 */
 export type MachinesServiceDeps = {
   db: Db;
   /** 机器是否在线、上面执行中的任务、断开机器。 */

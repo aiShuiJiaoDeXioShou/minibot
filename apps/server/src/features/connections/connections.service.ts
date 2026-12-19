@@ -94,7 +94,7 @@ export type UsableConnection = {
   tools: string[];
 };
 
-/** 连接这一层要用的东西。`settled` 来自 `runs.ts`，由 `app.ts` 接上。 */
+/** 连接这一层要用的东西。`settled` 是对话那边的 `runs.settled`（`features/chats/runs.service.ts`），由 `app.ts` 交进来。 */
 export type ConnectionsServiceDeps = {
   db: Db;
   /** 往执行中的回复里加、改凭证卡片，查这次任务的工具清单。 */

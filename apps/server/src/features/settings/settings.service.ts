@@ -28,7 +28,7 @@ import { parseTimezone } from "./timezone.ts";
 
 /**
  * 读设置；还没有那一行时先插入。多个进程同时第一次启动也只会插入一行，读到的是同一把加入密钥。
- * 不在 `createSettingsService` 里：`main.ts` 要在装配之前读出存着的加入密钥，还没迁进 `features/` 的旧模块也直接调用它。
+ * 不在 `createSettingsService` 里：`main.ts` 要在装配之前读出存着的加入密钥。
  * @returns 数据库里现在的值
  */
 export async function loadSettings(db: Executor): Promise<SettingsRow> {
@@ -53,7 +53,7 @@ export async function readSettings(db: Executor): Promise<SettingsRow> {
 /** 按名字取这次请求的请求头，如 `(name) => c.req.header(name)`。没设 `MINIBOT_URL` 时用它推断 server 的地址。 */
 export type RequestHeader = (name: string) => string | undefined;
 
-/** 设置这一层要用的东西。最后一项来自还没迁进 `features/` 的模块，由 `app.ts` 接上。 */
+/** 设置这一层要用的东西。最后一项是例行任务的 `routines.timezoneChanged`，由 `app.ts` 交进来。 */
 export type SettingsServiceDeps = {
   db: Db;
   /** 判断一个 `provider/id` 现在能不能选。 */

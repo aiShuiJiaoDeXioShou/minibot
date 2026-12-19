@@ -1,6 +1,6 @@
 /**
  * 团队记忆的契约测试：只经 HTTP 接口（`GET /memory`）、`/ws` 的事件和假 runner 的 `call`/`result` 断言现在的行为。
- * `team-memory.test.ts` 已经覆盖了三个动作的主要流程；这里补的是交给模型的结果和报错的原文（逐字），以及失败时不发事件。
+ * `team-memory.service.test.ts` 已经覆盖了三个动作的主要流程；这里补的是交给模型的结果和报错的原文（逐字），以及失败时不发事件。
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
