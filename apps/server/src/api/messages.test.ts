@@ -12,7 +12,7 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { EndedRun } from "../runs.ts";
-import { bots, messages, runs, settings } from "../schema.ts";
+import { bots, messages, runs, settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

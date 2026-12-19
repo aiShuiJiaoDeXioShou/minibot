@@ -5,7 +5,7 @@ import { ATTACHMENT_PATH, ATTACHMENTS_MAX, FILE_MAX_BYTES, type Job } from "@min
 import type { Bot, Chat, FileRef, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { eq, sql } from "drizzle-orm";
 import { UPLOAD_TTL_MS } from "../attachments.ts";
-import { files, messageAttachments, settings } from "../schema.ts";
+import { files, messageAttachments, settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

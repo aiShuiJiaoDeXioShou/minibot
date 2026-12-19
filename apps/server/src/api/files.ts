@@ -13,7 +13,9 @@ import { Readable } from "node:stream";
 import type { FileUsage } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { fileRef, isTextMime } from "../files.ts";
-import { type ApiDeps, type ApiEnv, HttpError } from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
 
 /** 文件响应都带的 CSP：什么都不许加载和执行，图片预览时只许显示它自己。 */
 const FILE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";

@@ -33,10 +33,9 @@ import {
 } from "@minibot/protocol";
 import type { Connection, ConnectionStatus, Message, Owner, Part } from "@minibot/protocol/api";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { pgErrorCode } from "./api/http.ts";
-import { byBytes, type Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import type { CallReply, CallSource, Hub } from "./hub.ts";
+import { byBytes, type Db, pgErrorCode } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import type { CallReply, CallSource, Hub } from "#core/hub/hub.ts";
 import {
   connectHttp,
   connectStdio,
@@ -46,7 +45,7 @@ import {
   McpSettingsError,
   type McpToolInfo,
 } from "./mcp-client.ts";
-import { bots, connectionSecrets, connections, machines, messages } from "./schema.ts";
+import { bots, connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
 
 type Row = typeof connections.$inferSelect;
 type SecretPart = Extract<Part, { kind: "secret" }>;
@@ -169,7 +168,7 @@ const SERVER_ENV = /^(?:DATABASE_URL|PG[A-Z]+|MINIBOT_[A-Z0-9_]*)$/;
 /**
  * 把值里的 `${secret:NAME}`、`${env:NAME}` 换成真正的值。
  * @param hidden 换进去的值都加进这里，之后用来抹掉报错里的凭证
- * @param reserved 另外不许 `${env:…}` 取的变量名：server 读模型凭证用的那些（`llm.ts` 的 `credentialEnvNames`）
+ * @param reserved 另外不许 `${env:…}` 取的变量名：server 读模型凭证用的那些（`core/llm/llm.ts` 的 `credentialEnvNames`）
  * @throws 凭证没填、环境变量不存在、引用的是 server 自己用的变量时抛错（调用方先确认凭证都填了）
  */
 export function expand(

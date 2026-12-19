@@ -12,14 +12,11 @@ import type { ApiError, Ok, Routine, TriggerResult } from "@minibot/protocol/api
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { WEBHOOK_BODY_MAX } from "../routines.ts";
-import {
-  type ApiContext,
-  type ApiDeps,
-  type ApiEnv,
-  HttpError,
-  jsonBody,
-  resolveServerUrl,
-} from "./http.ts";
+import type { ApiContext, ApiEnv } from "#core/http/env.ts";
+import type { ApiDeps } from "./http.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
+import { resolveServerUrl } from "#core/http/server-url.ts";
 
 /** 例行任务的四个接口，挂在 `/api` 下。 */
 export function routinesApi({ routines, serverUrl }: ApiDeps) {

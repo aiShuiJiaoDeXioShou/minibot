@@ -1,9 +1,9 @@
 /**
  * server 进程：检查数据库并执行迁移（PRD D-3），提供 HTTP 接口和网页，在 `/ws/runner` 上接受 runner 的 WebSocket 连接、
- * 在 `/ws` 上接受网页的连接（`sockets.ts`），在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
+ * 在 `/ws` 上接受网页的连接（`core/ws/sockets.ts`），在 `/api/stream` 上转发 runner 的模型请求；开始监听后在本机拉起主机 runner（PRD D-8）。
  *
  * 各模块之间怎么接在这里定：hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库，任务的回复和结果由 `runs.ts` 写库
- * （它自己往 hub 上登记），写完由 `events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
+ * （它自己往 hub 上登记），写完由 `core/ws/events.ts` 通知网页；接口要用的东西装进一个 `ApiDeps` 传给 `createApi`。
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
  * Bot 调由 server 执行的工具（`routine` 等）时，hub 按 `calls.ts` 的表转给各自的模块；hub 要先建好（`runs`、`routines` 都用到它），所以表里经一个函数取模块。
  *
@@ -18,15 +18,21 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
-import { DatabaseSetupError, openDatabase } from "./db.ts";
+import { findSession } from "./auth.ts";
+import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { callHandlers } from "./calls.ts";
 import { createConnections } from "./connections.ts";
-import { createEvents } from "./events.ts";
+import { createEvents } from "#core/ws/events.ts";
 import { createFileStore, startSweeping } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
-import { createHub } from "./hub.ts";
+import { createHub } from "#core/hub/hub.ts";
 import { createJoinKey, newJoinKey } from "./join-key.ts";
-import { createModels, credentialEnvNames, settleCredentials, streamHandler } from "./llm.ts";
+import {
+  createModels,
+  credentialEnvNames,
+  settleCredentials,
+  streamHandler,
+} from "#core/llm/llm.ts";
 import { createMachineAuth } from "./machine-auth.ts";
 import { createPersist } from "./persist.ts";
 import { createTeamMemory } from "./team-memory.ts";
@@ -34,7 +40,7 @@ import { createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
 import { createSkills } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
-import { mountSockets } from "./sockets.ts";
+import { mountSockets } from "#core/ws/sockets.ts";
 
 // 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
 function configError(message: string): never {
@@ -149,7 +155,15 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   throw error;
 });
 
-mountSockets(server, { db, hub, events });
+mountSockets(server, {
+  hub,
+  events,
+  // `/ws` 的握手按 cookie 认成员，和 HTTP 接口认的是同一个登录会话。
+  authenticate: async (cookie) => {
+    const session = await findSession(db, cookie);
+    return session && { sessionId: session.id, member: session.member };
+  },
+});
 
 let stopping = false;
 let hostRunner: ReturnType<typeof spawn> | undefined;

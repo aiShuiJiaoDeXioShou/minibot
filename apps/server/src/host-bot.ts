@@ -6,8 +6,8 @@
  * 所以两处各调用一次 `ensureHostBot`：建第一个账号之后（`api/session.ts`），主机的 `hello` 落库之后（`persist.ts`）。
  */
 import { eq, sql } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import { bots, channels, machines, settings, users } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import { bots, channels, machines, settings, users } from "#core/db/schema/index.ts";
 
 const HOST_BOT_NAME = "主机";
 

@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { REJECT_CODE } from "@minibot/protocol";
 import type { ServerEvent, Settings } from "@minibot/protocol/api";
 import { createJoinKey } from "../join-key.ts";
-import { settings } from "../schema.ts";
+import { settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

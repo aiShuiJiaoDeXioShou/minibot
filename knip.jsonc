@@ -10,8 +10,6 @@
   },
   // 0.2 的 D1 ～ D7 预先建好、还没有人引用的入口（PRD 6.1 节的分工表）。哪条功能接上了，就把它的那几行删掉。
   "ignoreIssues": {
-    // D2、D4、D7 的任务令牌接口认任务用
-    "apps/server/src/api/http.ts": ["exports"],
     // 重构时先在 package.json 的 imports 里定义好、还没有人用的 # 别名（docs/architecture.md 第 2 节），目录由后面的任务建。
     // 一个包的别名全都用上以后，删掉它那一行：这几行多余时 knip 不会提示。
     "apps/server/package.json": ["subpaths"],

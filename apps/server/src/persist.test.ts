@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { ApiDeps } from "./api/http.ts";
-import { bots, channels, machines, runs, settings } from "./schema.ts";
+import { bots, channels, machines, runs, settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

@@ -3,14 +3,13 @@
  * `/ws` 是网页，握手时用登录的 cookie 鉴权，通过后交给 `events.ts`。别的地址一律断开。
  *
  * 网页没登录时握手直接回 401，不建立连接：浏览器里表现为没有 `open`、只有 `error` 和 `close`。
+ * 按 cookie 认成员要查账号的数据，这里不认识账号，由 `app.ts` 把认证函数（`authenticate`）传进来。
  */
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
-import { findSession } from "./auth.ts";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import type { Hub } from "./hub.ts";
+import type { Hub } from "#core/hub/hub.ts";
+import type { Events, WebClient } from "./events.ts";
 
 // 网页发来的消息只有接入模型时的回答，最长的是粘贴回来的授权地址，64 KB 足够；超过的 ws 会直接断开连接。
 const WEB_MAX_PAYLOAD = 64 * 1024;
@@ -25,13 +24,21 @@ const ignore = () => {};
 type UpgradeListener = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
 /**
+ * 按握手请求带来的 cookie 认出网页连接是谁的。
+ * @param cookieHeader 请求头 `Cookie` 的原文
+ * @returns 登录会话有效时是这条连接属于谁；没带 cookie、会话不存在或已过期时是 `undefined`（握手回 401）
+ */
+export type Authenticate = (cookieHeader: string | undefined) => Promise<WebClient | undefined>;
+
+/**
  * 在一个 HTTP server 上接管 WebSocket 的握手。只调用一次。
  * @param server Node 的 HTTP server（`serve()` 的返回值或 `createServer()`）
+ * @param deps `authenticate` 认网页的连接；它出错时只打印并断开这次握手
  * @returns `close` 停掉定时的 ping 并断开全部连接，关 server 之前调用
  */
 export function mountSockets(
   server: { on(event: "upgrade", listener: UpgradeListener): unknown },
-  { db, hub, events }: { db: Db; hub: Hub; events: Events },
+  { hub, events, authenticate }: { hub: Hub; events: Events; authenticate: Authenticate },
 ): { close: () => void } {
   const runners = new WebSocketServer({ noServer: true, maxPayload: RUNNER_MAX_PAYLOAD });
   const web = new WebSocketServer({ noServer: true, maxPayload: WEB_MAX_PAYLOAD });
@@ -43,14 +50,13 @@ export function mountSockets(
     if (path !== "/ws") return socket.destroy();
     // 查登录会话要等数据库，这期间连接上的错误（对方已经断开）没有别人接，不接住会让进程退出。
     socket.on("error", ignore);
-    findSession(db, req.headers.cookie)
-      .then((session) => {
+    authenticate(req.headers.cookie)
+      .then((client) => {
         socket.off("error", ignore);
-        if (!session)
+        if (!client)
           return socket.end(
             "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
           );
-        const client = { sessionId: session.id, member: session.member };
         web.handleUpgrade(req, socket, head, (ws) => events.attach(ws, client));
       })
       .catch((error: unknown) => {

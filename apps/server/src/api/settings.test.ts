@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { bots, channels, messages, settings, users } from "../schema.ts";
+import { bots, channels, messages, settings, users } from "#core/db/schema/index.ts";
 import { createJoinKey } from "../join-key.ts";
 import { parseTimezone } from "../settings.ts";
 import {
@@ -14,7 +14,8 @@ import {
   testDeps,
   useTestDatabase,
 } from "../testing.ts";
-import { type ApiDeps, resolveServerUrl } from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import { resolveServerUrl } from "#core/http/server-url.ts";
 import { createApi } from "./index.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };

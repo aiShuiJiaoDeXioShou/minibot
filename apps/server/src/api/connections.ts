@@ -6,7 +6,10 @@
 import type { Connection, Ok } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { SECRET_VALUE_MAX } from "../connections.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
+import { type ApiDeps, text } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
 /** 连接的接口，挂在 `/api` 下。 */
 export function connectionsApi({ connections }: ApiDeps) {

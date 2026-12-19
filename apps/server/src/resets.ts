@@ -8,8 +8,8 @@
 import type { Member, PasswordReset, ResetStatus } from "@minibot/protocol/api";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { endSessions, hashPassword, hashToken, newToken } from "./auth.ts";
-import type { Db } from "./db.ts";
-import { passwordResets, users } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import { passwordResets, users } from "#core/db/schema/index.ts";
 
 /** 重置链接的有效期，毫秒。 */
 export const RESET_TTL = 24 * 3600_000;

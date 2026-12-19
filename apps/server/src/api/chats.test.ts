@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Bot, Chat, ChatImpact, Message, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { Clock } from "../routines.ts";
-import { channels, messages, routines, runs } from "../schema.ts";
+import { channels, messages, routines, runs } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

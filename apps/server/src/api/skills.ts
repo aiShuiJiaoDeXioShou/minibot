@@ -17,7 +17,10 @@ import {
   skillDetail,
   skillFileContent,
 } from "../skills.ts";
-import { type ApiDeps, type ApiEnv, HttpError, runnerJob } from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { runnerJob } from "#core/http/runner-job.ts";
 
 // base64 让内容变成 4/3 倍，再给文件名和 JSON 的符号留出余量。
 const UPLOAD_BODY_MAX = Math.ceil((SKILL_MAX_BYTES * 4) / 3) + 1024 * 1024;

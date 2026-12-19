@@ -11,10 +11,10 @@
  */
 import type { TeamMemoryArgs } from "@minibot/protocol";
 import { eq } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import type { CallSource } from "./hub.ts";
-import { settings } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import type { CallSource } from "#core/hub/hub.ts";
+import { settings } from "#core/db/schema/index.ts";
 import { loadSettings } from "./settings.ts";
 
 /**

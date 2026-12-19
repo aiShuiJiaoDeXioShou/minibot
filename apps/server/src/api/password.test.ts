@@ -10,7 +10,7 @@ import type {
 import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
 import { RESET_TTL } from "../resets.ts";
-import { passwordResets, sessions } from "../schema.ts";
+import { passwordResets, sessions } from "#core/db/schema/index.ts";
 import {
   FakeSocket,
   skipWithoutDatabase,

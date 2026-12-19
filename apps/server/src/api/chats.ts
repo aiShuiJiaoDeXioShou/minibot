@@ -8,9 +8,17 @@
 import type { Chat, ChatImpact, CreateChatBody, Ok } from "@minibot/protocol/api";
 import { and, asc, count, eq, max } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
-import { channels, messages, routines as routinesTable, runs as runsTable } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
+import type { Db } from "#core/db/client.ts";
+import {
+  channels,
+  messages,
+  routines as routinesTable,
+  runs as runsTable,
+} from "#core/db/schema/index.ts";
+import { type ApiDeps, text } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 import { readStates } from "./reads.ts";
 
 const NAME_MAX = 40;

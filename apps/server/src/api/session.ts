@@ -15,19 +15,14 @@ import type {
 import { count, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { checkLogin, createSession, createUser, deleteSession } from "../auth.ts";
-import type { Db } from "../db.ts";
+import type { Db } from "#core/db/client.ts";
 import { ensureHostBot } from "../host-bot.ts";
-import { users } from "../schema.ts";
-import {
-  type ApiContext,
-  type ApiDeps,
-  type ApiEnv,
-  clearSessionCookie,
-  HttpError,
-  jsonBody,
-  setSessionCookie,
-  text,
-} from "./http.ts";
+import { users } from "#core/db/schema/index.ts";
+import type { ApiContext, ApiEnv } from "#core/http/env.ts";
+import { type ApiDeps, text } from "./http.ts";
+import { clearSessionCookie, setSessionCookie } from "#core/http/cookie.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
 // `pg_advisory_xact_lock` 的锁号，只用来让「创建第一个账号」一次只进行一个。数值本身没有含义。
 const SETUP_LOCK = 20261214;

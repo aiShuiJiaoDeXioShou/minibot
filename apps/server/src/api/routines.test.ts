@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Bot, Routine, ServerEvent, TriggerResult } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { Clock } from "../routines.ts";
-import { routines } from "../schema.ts";
+import { routines } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

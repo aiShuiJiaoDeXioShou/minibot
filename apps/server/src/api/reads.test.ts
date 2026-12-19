@@ -10,7 +10,7 @@ import type {
   SessionState,
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { chatReads, messages, users } from "../schema.ts";
+import { chatReads, messages, users } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

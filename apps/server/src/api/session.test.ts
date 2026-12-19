@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { SessionState } from "@minibot/protocol/api";
-import { SESSION_COOKIE } from "../auth.ts";
-import { sessions, users } from "../schema.ts";
+import { SESSION_COOKIE } from "#core/http/cookie.ts";
+import { sessions, users } from "#core/db/schema/index.ts";
 import { skipWithoutDatabase, testClient, testDeps, useTestDatabase } from "../testing.ts";
-import { createEvents } from "../events.ts";
+import { createEvents } from "#core/ws/events.ts";
 import { createApi } from "./index.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };

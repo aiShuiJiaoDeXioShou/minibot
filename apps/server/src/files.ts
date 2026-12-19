@@ -20,10 +20,10 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FilePreview, FileRef } from "@minibot/protocol/api";
 import { and, eq, isNull, lt, notExists, or, sql } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import { deliverables, files, messageAttachments } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import { deliverables, files, messageAttachments } from "#core/db/schema/index.ts";
 
-/** 文件内容默认存在这里：`<数据目录>/files`，数据目录是环境变量 `MINIBOT_HOME`，默认 `~/.minibot`（和 `llm.ts` 的 `piDir` 同一个数据目录）。 */
+/** 文件内容默认存在这里：`<数据目录>/files`，数据目录是环境变量 `MINIBOT_HOME`，默认 `~/.minibot`（和 `core/llm/llm.ts` 的 `piDir` 同一个数据目录）。 */
 const filesDir = resolve(process.env.MINIBOT_HOME ?? join(homedir(), ".minibot"), "files");
 
 /** 文本类文件预览的上限：超过它的只能下载。 */

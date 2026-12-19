@@ -5,7 +5,8 @@
 import type { TeamMemory } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { readSettings } from "../settings.ts";
-import type { ApiDeps, ApiEnv } from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
 
 /** 团队记忆的接口，挂在 `/api` 下。 */
 export function memoryApi({ db }: ApiDeps) {

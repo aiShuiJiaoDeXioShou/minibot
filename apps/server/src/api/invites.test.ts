@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Invite, InviteStatus, Member, SessionState } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
-import { invites, users } from "../schema.ts";
+import { invites, users } from "#core/db/schema/index.ts";
 import { skipWithoutDatabase, testClient, testDeps, useTestDatabase } from "../testing.ts";
 import { createApi } from "./index.ts";
 

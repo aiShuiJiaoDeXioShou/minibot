@@ -21,12 +21,12 @@ import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
 import type { Routine, RunStatus } from "@minibot/protocol/api";
 import { Cron } from "croner";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import type { CallSource, RoutineReply } from "./hub.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import type { CallSource, RoutineReply } from "#core/hub/hub.ts";
 import { replyText } from "./prompt.ts";
 import type { EndedRun, Runs } from "./runs.ts";
-import { bots, channels, messages, routines, runs as runsTable } from "./schema.ts";
+import { bots, channels, messages, routines, runs as runsTable } from "#core/db/schema/index.ts";
 import { parseTimezone, readSettings } from "./settings.ts";
 
 type Row = typeof routines.$inferSelect;

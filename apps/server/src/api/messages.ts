@@ -17,16 +17,12 @@ import type {
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { AttachmentError, checkAttachments } from "../attachments.ts";
-import { channels, messages } from "../schema.ts";
-import {
-  type ApiDeps,
-  type ApiEnv,
-  currentMember,
-  HttpError,
-  jsonBody,
-  pgErrorCode,
-  text,
-} from "./http.ts";
+import { channels, messages } from "#core/db/schema/index.ts";
+import { type ApiDeps, text } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
+import { pgErrorCode } from "#core/db/client.ts";
 import { markRead, publishRead } from "./reads.ts";
 
 const TEXT_MAX = 20_000;

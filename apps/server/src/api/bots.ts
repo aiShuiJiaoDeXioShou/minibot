@@ -30,20 +30,14 @@ import type {
 } from "@minibot/protocol/api";
 import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
-import type { Hub } from "../hub.ts";
-import type { Models } from "../llm.ts";
-import { bots, channels, machines, messages } from "../schema.ts";
-import {
-  type ApiDeps,
-  type ApiEnv,
-  currentMember,
-  HttpError,
-  jsonBody,
-  modelRef,
-  pgErrorCode,
-  text,
-} from "./http.ts";
+import { type Db, pgErrorCode } from "#core/db/client.ts";
+import type { Hub } from "#core/hub/hub.ts";
+import type { Models } from "#core/llm/llm.ts";
+import { bots, channels, machines, messages } from "#core/db/schema/index.ts";
+import { type ApiDeps, modelRef, text } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
 const NAME_MAX = 40;
 const PROMPT_MAX = 20_000;

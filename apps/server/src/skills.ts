@@ -27,11 +27,10 @@ import {
 import type { Owner, Skill, SkillDetail, SkillFile, SkillFileContent } from "@minibot/protocol/api";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { parseDocument } from "yaml";
-import { pgErrorCode } from "./api/http.ts";
-import { byBytes, type Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import type { CallReply, CallSource } from "./hub.ts";
-import { bots, skillFiles, skills } from "./schema.ts";
+import { byBytes, type Db, pgErrorCode } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import type { CallReply, CallSource } from "#core/hub/hub.ts";
+import { bots, skillFiles, skills } from "#core/db/schema/index.ts";
 
 /** 一个解码过的技能文件。`path` 已经过 `pathProblem` 的检查。 */
 export type UploadFile = { path: string; executable: boolean; content: Buffer };

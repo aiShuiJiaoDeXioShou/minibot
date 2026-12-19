@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import type { Bot, Chat, Machine } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { bots, channels, machines, routines, runs } from "../schema.ts";
+import { bots, channels, machines, routines, runs } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

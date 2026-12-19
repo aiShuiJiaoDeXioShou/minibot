@@ -34,7 +34,7 @@ export function hostRunnerExecArgv(execArgv: readonly string[]): string[] {
 /**
  * 主机 runner 的环境变量：server 的环境去掉 `DATABASE_URL` 和模型凭证。
  * @param env server 进程的环境变量
- * @param credentials 被 pi 当成模型凭证的变量名，来自 `llm.ts` 的 `credentialEnvNames`
+ * @param credentials 被 pi 当成模型凭证的变量名，来自 `core/llm/llm.ts` 的 `credentialEnvNames`
  * @returns 一份新的对象，不改 `env`
  */
 export function hostRunnerEnv(

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { describe, test } from "node:test";
 import { createFileStore, detectMime, FileTooLargeError, filePreview, fileRef } from "./files.ts";
-import { files } from "./schema.ts";
+import { files } from "#core/db/schema/index.ts";
 import { skipWithoutDatabase, useTestDatabase } from "./testing.ts";
 
 test("detectMime 按开头的字节和文件名判断，不看声明的类型", () => {

@@ -10,8 +10,8 @@ import {
   type PartChange,
   storable,
 } from "./hub.ts";
-import { joinKeyOnly } from "./machine-auth.ts";
-import { connectRunner, FakeSocket } from "./testing.ts";
+import { joinKeyOnly } from "../../machine-auth.ts";
+import { connectRunner, FakeSocket } from "../../testing.ts";
 
 const key = "k";
 

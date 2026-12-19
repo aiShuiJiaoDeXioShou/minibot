@@ -14,11 +14,14 @@ import { REJECT_REASON } from "@minibot/protocol";
 import type { Machine, Ok, RenameMachineBody } from "@minibot/protocol/api";
 import { asc, desc, eq, isNotNull } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
-import type { Hub } from "../hub.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Hub } from "#core/hub/hub.ts";
 import { shownStatus } from "../runs.ts";
-import { bots, machines, runs } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, HttpError, jsonBody, text } from "./http.ts";
+import { bots, machines, runs } from "#core/db/schema/index.ts";
+import { type ApiDeps, text } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
 const NAME_MAX = 40;
 

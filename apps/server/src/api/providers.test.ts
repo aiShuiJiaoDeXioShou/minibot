@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Provider, ServerEvent, Settings } from "@minibot/protocol/api";
-import { sessions } from "../schema.ts";
+import { sessions } from "#core/db/schema/index.ts";
 import {
   FakeSocket,
   loginableProvider,

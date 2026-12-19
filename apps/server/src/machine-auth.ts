@@ -15,10 +15,10 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Hello, REJECT_REASON } from "@minibot/protocol";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import { type Admission, storable } from "./hub.ts";
-import { bots, machines } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import { type Admission, storable } from "#core/hub/hub.ts";
+import { bots, machines } from "#core/db/schema/index.ts";
 
 const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
 

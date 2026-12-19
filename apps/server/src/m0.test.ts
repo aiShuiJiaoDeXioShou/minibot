@@ -19,9 +19,9 @@ import {
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
-import { type CallSource, createHub, type JobState } from "./hub.ts";
+import { type CallSource, createHub, type JobState } from "#core/hub/hub.ts";
 import { joinKeyOnly } from "./machine-auth.ts";
-import { createModels, findJobModel, streamHandler } from "./llm.ts";
+import { createModels, findJobModel, streamHandler } from "#core/llm/llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
 const file = join(home, "a.txt");

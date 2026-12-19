@@ -1,0 +1,62 @@
+/**
+ * 连接（MCP，D5）的表：连接的设置和成员填的凭证。`owner_bot_id` 为空是团队共享的，有值是那个 Bot 自己的，随 Bot 删除。
+ */
+import { sql } from "drizzle-orm";
+import { boolean, check, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { users } from "./account.ts";
+import { bots } from "./bots.ts";
+import { createdAt, id, time } from "./columns.ts";
+
+/**
+ * 连接（MCP，D5）。`owner_bot_id` 为空是团队共享的。`transport` 是 `http`（`url`、`headers`）或 `stdio`（`command`、`args`、`env`），
+ * 用不到的那几列为空。请求头和环境变量存 Bot 写的原文（可能含 `${secret:…}`、`${env:…}`），凭证的值不在这张表里，在 `connection_secrets`，
+ * 所以列出连接的接口整行读出来也不会带出凭证。是否连上、出错原因不落库（和机器是否在线一样），以 server 进程里的连接为准；
+ * `tools` 是最近一次连上时它提供的工具（`[{ name, description }]`），断开或停用后仍然显示。
+ * 同一归属下名称唯一，写法同 `skills`。
+ */
+export const connections = pgTable(
+  "connections",
+  {
+    id: id(),
+    ownerBotId: text("owner_bot_id").references(() => bots.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    transport: text("transport", { enum: ["http", "stdio"] }).notNull(),
+    url: text("url"),
+    headers: jsonb("headers").$type<Record<string, string>>().notNull().default({}),
+    command: text("command"),
+    args: jsonb("args").$type<string[]>().notNull().default([]),
+    env: jsonb("env").$type<Record<string, string>>().notNull().default({}),
+    enabled: boolean("enabled").notNull().default(true),
+    tools: jsonb("tools").$type<{ name: string; description?: string }[]>().notNull().default([]),
+    updatedBy: text("updated_by").references(() => bots.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("connections_transport_check", sql`${t.transport} in ('http', 'stdio')`),
+    check(
+      "connections_transport_fields_check",
+      sql`(${t.transport} = 'http') = (${t.url} is not null) and (${t.transport} = 'stdio') = (${t.command} is not null)`,
+    ),
+    uniqueIndex("connections_owner_name_unique").on(sql`coalesce(${t.ownerBotId}, '')`, t.name),
+  ],
+);
+
+/**
+ * 成员填的凭证（D5 的 `${secret:NAME}`）。和连接的其他设置分开存，列出连接时只读名称和谁填的，不读 `value`。
+ * `value` 是明文（PRD 第 5 节：不做安全隔离；数据库本身就只有 server 能连）。`filled_by` 是填的成员，被删后置空。
+ * 只有填过的才有一行；连接引用了、还没有行的就是「还缺的凭证」。
+ */
+export const connectionSecrets = pgTable(
+  "connection_secrets",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    value: text("value").notNull(),
+    filledBy: text("filled_by").references(() => users.id, { onDelete: "set null" }),
+    filledAt: time("filled_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.name] })],
+);

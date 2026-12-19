@@ -15,7 +15,7 @@
  *
  * 由 server 执行的工具（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）的 `call` 按 `tool` 转给 `HubOptions.calls` 里登记的处理函数，
  * 结果用 `result` 发回；没有登记处理函数的种类回失败。按 `callId` 去重：runner 重连后会把没等到 `result` 的 `call` 再发一遍，
- * 这时不再执行，回的是第一次的结果。各个工具的业务逻辑不在这里，处理函数的表在 `calls.ts`。
+ * 这时不再执行，回的是第一次的结果。各个工具的业务逻辑不在这里，处理函数的表在 `calls.ts`（由装配的地方交给 `createHub`）。
  *
  * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
  * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
@@ -25,7 +25,6 @@
  * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { Usage } from "@earendil-works/pi-ai";
 import {
   type CallArgs,
   type Call,
@@ -46,7 +45,7 @@ import {
 } from "@minibot/protocol";
 import type { BuiltinTool, Owner, Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
-import type { StreamGrant } from "./llm.ts";
+import type { StreamGrant } from "#core/llm/llm.ts";
 
 /**
  * 一次任务在 server 上的状态。`seq` 是已收到的最后一条事件。
@@ -803,7 +802,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
           .update(`${job.botId}\n${job.sessionId}`)
           .digest("hex")
           .slice(0, 32),
-        onUsage(u: Usage) {
+        onUsage(u) {
           job.usage.input += u.input;
           job.usage.output += u.output;
           job.usage.cacheRead += u.cacheRead;

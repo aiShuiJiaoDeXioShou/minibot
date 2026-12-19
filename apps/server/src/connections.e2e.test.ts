@@ -24,7 +24,7 @@ import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
-import { createModels, streamHandler } from "./llm.ts";
+import { createModels, streamHandler } from "#core/llm/llm.ts";
 import { FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
 import {
   skipWithoutDatabase,

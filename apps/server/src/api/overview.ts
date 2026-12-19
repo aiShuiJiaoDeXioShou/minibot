@@ -12,10 +12,19 @@
 import type { BotOverview, BotWork, Overview } from "@minibot/protocol/api";
 import { asc, count, eq, inArray, max, min, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
-import type { RunningJob } from "../hub.ts";
-import { bots, connections, deliverables, messages, routines, runs, skills } from "../schema.ts";
-import type { ApiDeps, ApiEnv } from "./http.ts";
+import type { Db } from "#core/db/client.ts";
+import type { RunningJob } from "#core/hub/hub.ts";
+import {
+  bots,
+  connections,
+  deliverables,
+  messages,
+  routines,
+  runs,
+  skills,
+} from "#core/db/schema/index.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
 
 // 执行中的任务各自的对话、回复和交给它的人或例行任务。
 async function works(db: Db, running: RunningJob[]): Promise<Map<string, BotWork[]>> {

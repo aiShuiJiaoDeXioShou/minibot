@@ -42,10 +42,10 @@ import {
   grantAttachments,
   jobAttachments,
 } from "./attachments.ts";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
-import { type Hub, type JobState, type PartChange, storable } from "./hub.ts";
-import { findJobModel, modelProblem, type Models } from "./llm.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
+import { type Hub, type JobState, type PartChange, storable } from "#core/hub/hub.ts";
+import { findJobModel, modelProblem, type Models } from "#core/llm/llm.ts";
 import { jobContext } from "./job-context.ts";
 import {
   buildPrompt,
@@ -58,7 +58,7 @@ import {
   steerText,
   unusableModelNotice,
 } from "./prompt.ts";
-import { bots, channels, machines, messages, runs, users } from "./schema.ts";
+import { bots, channels, machines, messages, runs, users } from "#core/db/schema/index.ts";
 import { readSettings } from "./settings.ts";
 
 // Bot 在一段新的上下文里第一次被唤醒时，带上对话里最近的这么多条消息作为背景（和 PRD R-5 给例行任务的交接一样多）。

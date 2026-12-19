@@ -23,8 +23,8 @@ import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import type { ApiDeps } from "./api/http.ts";
 import { createApi } from "./api/index.ts";
-import { createModels, streamHandler } from "./llm.ts";
-import { runs } from "./schema.ts";
+import { createModels, streamHandler } from "#core/llm/llm.ts";
+import { runs } from "#core/db/schema/index.ts";
 import {
   skipWithoutDatabase,
   TEST_HOST_KEY,

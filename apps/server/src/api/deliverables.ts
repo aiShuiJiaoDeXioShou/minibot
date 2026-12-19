@@ -14,10 +14,13 @@ import { FILE_MAX_BYTES } from "@minibot/protocol";
 import type { Deliverable, DeliverablesQuery, Ok, Part } from "@minibot/protocol/api";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
+import type { Db } from "#core/db/client.ts";
 import { type FileRow, FileTooLargeError, fileRef } from "../files.ts";
-import { bots, deliverables, files, messages } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, HttpError, runnerJob } from "./http.ts";
+import { bots, deliverables, files, messages } from "#core/db/schema/index.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { runnerJob } from "#core/http/runner-job.ts";
 
 const NAME_MAX = 255;
 const NOTE_MAX = 500;

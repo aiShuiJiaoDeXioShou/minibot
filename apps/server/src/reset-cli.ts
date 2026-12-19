@@ -6,10 +6,10 @@
  * 链接里的地址用 `MINIBOT_URL`；没设时用 `http://localhost:<PORT>`，并提示按实际访问的地址替换。
  */
 import { normalizeEmail } from "./auth.ts";
-import { DatabaseSetupError, openDatabase } from "./db.ts";
+import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { createReset } from "./resets.ts";
 import { asc, eq } from "drizzle-orm";
-import { users } from "./schema.ts";
+import { users } from "#core/db/schema/index.ts";
 
 const usage = `用法：
   minibot reset-password <邮箱>   给这个成员生成一条重置密码的链接，24 小时内有效，只能用一次

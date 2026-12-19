@@ -16,10 +16,10 @@ import type { JobAttachment } from "@minibot/protocol";
 import { ATTACHMENTS_MAX, FILE_MAX_BYTES } from "@minibot/protocol";
 import type { FileRef } from "@minibot/protocol/api";
 import { asc, eq, inArray } from "drizzle-orm";
-import type { Db } from "./db.ts";
+import type { Db } from "#core/db/client.ts";
 import { type FileStore, fileRef } from "./files.ts";
-import type { Hub } from "./hub.ts";
-import { deliverables, files, messageAttachments } from "./schema.ts";
+import type { Hub } from "#core/hub/hub.ts";
+import { deliverables, files, messageAttachments } from "#core/db/schema/index.ts";
 
 /** 文件名最多几个字符（和 `RawApi` 里 `X-File-Name` 的约定一致）。 */
 export const FILE_NAME_MAX = 255;

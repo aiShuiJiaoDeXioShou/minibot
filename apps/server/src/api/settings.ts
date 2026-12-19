@@ -3,24 +3,20 @@
  * 存在 `settings` 表的那一行里。
  *
  * `joinKey` 和 `serverUrl` 网页用来拼加机器的命令（PRD D-5）：`joinKey` 是实际生效的那一把
- * （`ApiDeps.joinKey`，来自环境变量时带 `joinKeyFromEnv`），`serverUrl` 的来源见 `http.ts` 的 `resolveServerUrl`。
+ * （`ApiDeps.joinKey`，来自环境变量时带 `joinKeyFromEnv`），`serverUrl` 的来源见 `core/http/server-url.ts` 的 `resolveServerUrl`。
  * 默认时区改了之后，没写时区的例行任务跟着重排定时（`routines.timezoneChanged`）。
  * 默认模型只能选已接入的 provider 的模型；一旦选了就只能换，不能清空（退出 provider 时的清空在 `providers.ts` 里做）。
  */
 import type { Settings, UpdateSettingsBody } from "@minibot/protocol/api";
 import { Hono } from "hono";
-import type { Models } from "../llm.ts";
-import { settings } from "../schema.ts";
+import type { Models } from "#core/llm/llm.ts";
+import { settings } from "#core/db/schema/index.ts";
 import { parseTimezone, readSettings } from "../settings.ts";
-import {
-  type ApiContext,
-  type ApiDeps,
-  type ApiEnv,
-  HttpError,
-  jsonBody,
-  modelRef,
-  resolveServerUrl,
-} from "./http.ts";
+import type { ApiContext, ApiEnv } from "#core/http/env.ts";
+import { type ApiDeps, modelRef } from "./http.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
+import { resolveServerUrl } from "#core/http/server-url.ts";
 
 async function parseUpdate(
   body: Record<string, unknown>,

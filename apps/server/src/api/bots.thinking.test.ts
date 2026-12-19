@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fauxProvider } from "@earendil-works/pi-ai";
 import type { Bot, Provider, ServerEvent } from "@minibot/protocol/api";
-import { createModels } from "../llm.ts";
+import { createModels } from "#core/llm/llm.ts";
 import {
   joinRunner,
   FakeSocket,

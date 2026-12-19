@@ -1,0 +1,129 @@
+/**
+ * 对话的表：对话、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
+ * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
+ */
+import type { Part } from "@minibot/protocol/api";
+import { sql } from "drizzle-orm";
+import { check, index, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { users } from "./account.ts";
+import { bots } from "./bots.ts";
+import { createdAt, id, time } from "./columns.ts";
+import { machines } from "./machines.ts";
+
+/**
+ * 对话。两种，用哪一列有值区分：`bot_id` 有值是这个 Bot 自己的对话（每个 Bot 恰好一个，随 Bot 删除）；
+ * `name` 有值是成员建的群聊。两列必须恰好有一列有值。
+ */
+export const channels = pgTable(
+  "channels",
+  {
+    id: id(),
+    botId: text("bot_id")
+      .unique()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    name: text("name"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`)],
+);
+
+/**
+ * 任务：Bot 的一次执行。`id` 就是下发给 runner 的任务 id；`session_id` 决定 runner 接着哪段上下文
+ * （成员触发的是对话 id，例行任务每次触发是一个新 id）；`fire_id` 是例行任务的触发标记，成员触发的为空。
+ * `machine_id` 是任务在哪台机器上执行的：Bot 会换机器（D1），机器列表里「最近一次任务」按它算；机器被移除时置空。
+ * 四个 `*_tokens` 是这次任务里所有模型请求的用量之和。
+ */
+export const runs = pgTable(
+  "runs",
+  {
+    id: id(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
+    status: text("status", { enum: ["running", "succeeded", "failed", "cancelled"] })
+      .notNull()
+      .default("running"),
+    error: text("error"),
+    fireId: text("fire_id"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    startedAt: time("started_at").notNull().defaultNow(),
+    endedAt: time("ended_at"),
+  },
+  (t) => [
+    check("runs_status_check", sql`${t.status} in ('running', 'succeeded', 'failed', 'cancelled')`),
+    index("runs_bot_time_idx").on(t.botId, t.startedAt),
+    index("runs_channel_idx").on(t.channelId),
+    index("runs_machine_time_idx").on(t.machineId, t.startedAt),
+    // 执行中的任务很少：查「这个 Bot 在这个对话里是不是正在执行」和启动时收拾上次没结束的任务都走它。
+    index("runs_running_idx")
+      .on(t.botId, t.channelId)
+      .where(sql`${t.status} = 'running'`),
+  ],
+);
+
+/**
+ * 消息。作者三种：`member`（`author_id` 是成员 id）、`bot`（是 Bot id）、`routine`（例行任务触发时发的指令，
+ * `author_id` 是这条例行任务所属的 Bot，另有 `routine_*` 三列）。`routine_name` 是触发时的名称：
+ * 一次性的例行任务触发后就删了，消息里要留着名字。`fire_id` 是例行任务的触发标记，同一次触发的指令和各个 Bot 的回复相同。
+ * `run_id` 只有 Bot 的回复才有；`parts` 是内容分段，格式就是接口里的 `Part[]`。
+ */
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    authorKind: text("author_kind", { enum: ["member", "bot", "routine"] }).notNull(),
+    authorId: text("author_id").notNull(),
+    routineId: text("routine_id"),
+    routineName: text("routine_name"),
+    routineVia: text("routine_via", { enum: ["schedule", "webhook", "manual"] }),
+    fireId: text("fire_id"),
+    parts: jsonb("parts").$type<Part[]>().notNull().default([]),
+    runId: text("run_id")
+      .unique()
+      .references(() => runs.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("messages_author_kind_check", sql`${t.authorKind} in ('member', 'bot', 'routine')`),
+    check(
+      "messages_routine_check",
+      sql`(${t.authorKind} = 'routine') = (${t.routineId} is not null and ${t.routineName} is not null and ${t.routineVia} in ('schedule', 'webhook', 'manual'))`,
+    ),
+    // 按对话分页取消息：同一毫秒里的多条消息用 id 定先后。
+    index("messages_channel_time_idx").on(t.channelId, t.createdAt, t.id),
+    index("messages_fire_idx")
+      .on(t.fireId)
+      .where(sql`${t.fireId} is not null`),
+  ],
+);
+
+/**
+ * 每个成员每条对话读到哪里（D3）。`message_id` 是读到的那条消息，`read_at` 是那条消息的 `created_at`（抄一份，比较未读时不用再连表）；
+ * 只往后推。成员或对话被删时一起删；那条消息被删时 `message_id` 置空，`read_at` 照旧有效。
+ */
+export const chatReads = pgTable(
+  "chat_reads",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    messageId: text("message_id").references(() => messages.id, { onDelete: "set null" }),
+    readAt: time("read_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);

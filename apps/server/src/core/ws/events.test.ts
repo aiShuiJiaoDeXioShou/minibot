@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerEvent } from "@minibot/protocol/api";
 import { createEvents, parseClientMessage, type WebClient } from "./events.ts";
-import { FakeSocket } from "./testing.ts";
+import { FakeSocket } from "../../testing.ts";
 
 const boss = { id: "u1", name: "老板", email: "boss@example.com" };
 const wang = { id: "u2", name: "小王", email: "wang@example.com" };

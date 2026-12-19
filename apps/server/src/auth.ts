@@ -1,5 +1,5 @@
 /**
- * 账号的密码和登录会话（PRD A-1），只管数据，不碰 HTTP：cookie 的读写在 `api/http.ts`。
+ * 账号的密码和登录会话（PRD A-1），只管数据，不碰 HTTP：cookie 的读写在 `core/http/cookie.ts`，cookie 的名字和会话的有效期也在那里。
  *
  * - 密码用 Node 自带的 scrypt，每个密码一份随机的盐，存成 `scrypt:<盐>:<哈希>`（十六进制）。
  * - 登录会话是一个随机串：原文只在 cookie 里，数据库存它的 SHA-256。有效期 30 天，剩下不到一半时用到它就续满，
@@ -9,14 +9,9 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { AccountBody, Member } from "@minibot/protocol/api";
 import { and, eq, lt, ne } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import { sessions, users } from "./schema.ts";
-
-/** 登录会话的 cookie 名。 */
-export const SESSION_COOKIE = "minibot_session";
-
-/** 登录会话的有效期，毫秒。 */
-export const SESSION_TTL = 30 * 24 * 3600_000;
+import type { Db } from "#core/db/client.ts";
+import { sessions, users } from "#core/db/schema/index.ts";
+import { SESSION_COOKIE, SESSION_TTL } from "#core/http/cookie.ts";
 
 const KEY_LENGTH = 64;
 

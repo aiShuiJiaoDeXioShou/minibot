@@ -16,8 +16,11 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { endSessions, hashPassword, verifyPassword } from "../auth.ts";
 import { createReset, redeemReset, resetStatus, revokeResets } from "../resets.ts";
-import { users } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody, text } from "./http.ts";
+import { users } from "#core/db/schema/index.ts";
+import { type ApiDeps, text } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 import { signIn } from "./session.ts";
 
 // 新密码的规则和注册时一样（`session.ts` 的 `parseAccount`）。

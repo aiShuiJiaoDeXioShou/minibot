@@ -1,28 +1,26 @@
 /**
- * 各个接口文件共用的写法：依赖怎么拿、出错怎么返回、请求体怎么校验、登录的成员从哪取、会话 cookie 怎么写。
- * 新加接口时照 `session.ts`、`bots.ts` 的样子写，用到的零件都从这里拿。
+ * 还没迁进 `features/` 的接口文件（`api/` 下）共用的东西：接口的全部依赖 `ApiDeps`，和两个逐个取字段的校验函数。
+ * 迁完的功能不用这里：routes 只拿到自己的 service，请求体用 `@minibot/protocol/api` 里的 zod schema 校验
+ * （`core/http/body.ts` 的 `parseBody`）。全部功能迁完后删掉这个文件。
  *
+ * 旧接口文件的写法：
  * - 接口要用的东西（数据库、hub、模型、往网页发事件……）都在 `ApiDeps` 这一个对象里：`main.ts` 建一次，传给 `createApi`，
  *   它再原样传给每个资源的函数，各自解构出要用的那几项。要加一项依赖：在 `ApiDeps` 里加一个字段并写清楚是什么，
  *   在 `main.ts` 和 `testing.ts` 的 `testDeps` 里各填一处。接口文件不自己建连接、不读环境变量。
- * - 出错一律 `throw new HttpError(状态码, "一句中文原因")`，由 `createApi` 里的 `onError` 统一转成
+ * - 出错时 `throw new HttpError(状态码, "一句中文原因")`（`core/http/errors.ts`），由 `createApi` 里的 `onError` 统一转成
  *   `{ "error": "原因" }`。处理函数里不自己拼错误响应。
- * - 请求体来自网络，不可信：处理函数的第一步用 `jsonBody` 读出来，再用 `text` 这样的函数逐个取字段，
+ * - 请求体来自网络，不可信：处理函数的第一步用 `jsonBody`（`core/http/body.ts`）读出来，再用 `text` 这样的函数逐个取字段，
  *   拼成 `@minibot/protocol/api` 里对应的请求体类型，之后只用这个校验过的值。
  * - 响应体用 `satisfies` 标上 `@minibot/protocol/api` 里的类型，字段和约定对不上时类型检查会报错。
  */
-import type { Member } from "@minibot/protocol/api";
-import type { Context } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { SESSION_COOKIE, SESSION_TTL } from "../auth.ts";
+import type { Db } from "#core/db/client.ts";
+import { HttpError } from "#core/http/errors.ts";
+import type { Hub } from "#core/hub/hub.ts";
+import { type Models, modelProblem } from "#core/llm/llm.ts";
+import type { Events } from "#core/ws/events.ts";
 import type { Connections } from "../connections.ts";
-import type { Db } from "../db.ts";
-import type { Events } from "../events.ts";
 import type { FileStore } from "../files.ts";
-import type { Hub, RunningJob } from "../hub.ts";
 import type { JoinKey } from "../join-key.ts";
-import { type Models, modelProblem } from "../llm.ts";
 import type { Persist } from "../persist.ts";
 import type { Routines } from "../routines.ts";
 import type { Runs } from "../runs.ts";
@@ -33,7 +31,7 @@ export type ApiDeps = {
   db: Db;
   /** runner 的连接和执行中的任务：机器是否在线、Bot 是否在执行、停任务、断开机器。 */
   hub: Hub;
-  /** pi 的模型运行时：列 provider、接入和退出、判断一个 `provider/id` 现在能不能选，都经 `llm.ts` 里的函数用它。 */
+  /** pi 的模型运行时：列 provider、接入和退出、判断一个 `provider/id` 现在能不能选，都经 `core/llm/llm.ts` 里的函数用它。 */
   models: Models;
   /** 往网页发事件（`/ws`）。数据改动成功之后调用 `events.publish`。 */
   events: Events;
@@ -52,58 +50,6 @@ export type ApiDeps = {
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
   serverUrl: string | undefined;
 };
-
-/**
- * 接口处理函数里能用 `c.get` 取到的值。`member` 是当前登录的成员，`sessionId` 是这次请求所属登录会话的标识
- * （`events.publishTo` 用它只发给这个登录会话的网页）；不用登录的接口里没登录时两个都是 `undefined`。
- */
-export type ApiEnv = { Variables: { member: Member | undefined; sessionId: string | undefined } };
-
-/** 接口处理函数的上下文。 */
-export type ApiContext = Context<ApiEnv>;
-
-/** 要返回给调用方的错误：`status` 是状态码，`message` 是可以直接显示给用户的中文原因。 */
-export class HttpError extends Error {
-  status: ContentfulStatusCode;
-  constructor(status: ContentfulStatusCode, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
-/**
- * 任务令牌的 HTTP 接口（`/api/runner/…`，runner 调用）认出是哪个任务：请求头 `Authorization: Bearer <任务令牌>`，
- * 和 `/api/stream` 同一套。这些路径在 `index.ts` 里不要求登录。
- * @returns 执行中的那个任务：哪台机器上、哪个 Bot 的
- * @throws 没带令牌、令牌无效或任务已结束时抛 401，原因是给模型看的
- */
-export function runnerJob(c: ApiContext, hub: Hub): RunningJob {
-  const token = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "";
-  const job = token ? hub.jobByToken(token) : undefined;
-  if (!job) throw new HttpError(401, "任务令牌无效或任务已结束");
-  return job;
-}
-
-/**
- * 当前登录的成员。要登录的接口里一定有；写成函数是为了不用在每个处理函数里判断 `undefined`。
- * @throws 没登录时抛 401（只会发生在不用登录的接口里）
- */
-export function currentMember(c: ApiContext): Member {
-  const member = c.get("member");
-  if (!member) throw new HttpError(401, "请先登录");
-  return member;
-}
-
-/**
- * 读 JSON 请求体。
- * @throws 不是 JSON，或者不是一个对象时抛 400
- */
-export async function jsonBody(c: ApiContext): Promise<Record<string, unknown>> {
-  const body: unknown = await c.req.json().catch(() => undefined);
-  if (typeof body !== "object" || body === null || Array.isArray(body))
-    throw new HttpError(400, "请求体必须是一个 JSON 对象");
-  return body as Record<string, unknown>;
-}
 
 /**
  * 从请求体里取一个必填的文字字段。
@@ -141,56 +87,4 @@ export async function modelRef(models: Models, raw: unknown): Promise<string> {
   const problem = await modelProblem(models, raw);
   if (problem) throw new HttpError(400, problem);
   return raw;
-}
-
-/**
- * 数据库拒绝了这次写入时，PostgreSQL 给的错误码（如 `23505` 是违反唯一约束，`23503` 是外键指向的行不存在）。
- * Drizzle 会把驱动的错误包一层放在 `cause` 里，所以顺着 `cause` 找。
- * @returns 不是数据库报的错时返回 `undefined`
- */
-export function pgErrorCode(error: unknown): string | undefined {
-  for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
-    const code = (e as { code?: unknown }).code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-  }
-  return undefined;
-}
-
-/**
- * server 对外的地址，不带结尾的 `/`：加机器的命令、webhook 链接都用它拼。
- * 设了 `MINIBOT_URL`（`configured`）就用它；没设时按这次请求推断：有反向代理带来的 `X-Forwarded-Proto`、
- * `X-Forwarded-Host` 时用它们（经过多层代理时取第一个值），否则是 `http` 加请求的 `Host`。
- * 推断出来的是「发这次请求的浏览器访问 server 用的地址」：浏览器和 server 在同一台机器上时会是 `localhost`，
- * 别的机器用不了，这种情况要设 `MINIBOT_URL`。
- * @param configured `ApiDeps.serverUrl`
- * @param header 按名字取这次请求的请求头，如 `(name) => c.req.header(name)`
- */
-export function resolveServerUrl(
-  configured: string | undefined,
-  header: (name: string) => string | undefined,
-): string {
-  if (configured) return configured;
-  const first = (name: string) => header(name)?.split(",")[0]?.trim() || undefined;
-  const proto = first("x-forwarded-proto") === "https" ? "https" : "http";
-  const host = first("x-forwarded-host") ?? first("host") ?? "localhost";
-  return `${proto}://${host}`;
-}
-
-/**
- * 把登录会话的随机串写进 cookie：HttpOnly（页面脚本读不到）、SameSite=Lax（别的网站发起的 POST 不带它）。
- * 经 HTTPS 访问时加 Secure；server 自己只提供 HTTP，是不是 HTTPS 看反向代理带来的 `X-Forwarded-Proto`。
- */
-export function setSessionCookie(c: ApiContext, token: string): void {
-  setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "Lax",
-    path: "/",
-    maxAge: SESSION_TTL / 1000,
-    secure: c.req.header("x-forwarded-proto") === "https",
-  });
-}
-
-/** 让浏览器删掉会话 cookie。 */
-export function clearSessionCookie(c: ApiContext): void {
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }

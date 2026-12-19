@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Bot, Chat, Machine } from "@minibot/protocol/api";
 import { createApi } from "./api/index.ts";
 import { ensureHostBot } from "./host-bot.ts";
-import { bots, channels, machines, settings } from "./schema.ts";
+import { bots, channels, machines, settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   skipWithoutDatabase,

@@ -17,7 +17,7 @@ import {
   toolReply,
 } from "./connections.ts";
 import { FAKE_PNG, FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "./mcp-fake.ts";
-import { connectionSecrets, connections, machines, messages } from "./schema.ts";
+import { connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

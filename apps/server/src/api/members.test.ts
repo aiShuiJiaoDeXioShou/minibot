@@ -13,7 +13,7 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { hashToken } from "../auth.ts";
-import { sessions } from "../schema.ts";
+import { sessions } from "#core/db/schema/index.ts";
 import {
   FakeSocket,
   skipWithoutDatabase,

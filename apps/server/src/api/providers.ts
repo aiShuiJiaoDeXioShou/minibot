@@ -1,7 +1,7 @@
 /**
  * 模型接入的接口（PRD M-5、M-6）：`GET /providers` 列出 pi 支持的 provider 和各自是否已接入，
  * `POST /providers/:id/login` 开始接入，`POST /providers/:id/logout` 退出。任何成员都可以操作。
- * 这里只做 HTTP 这一层和发事件；和 pi 打交道的部分全在 `llm.ts`。
+ * 这里只做 HTTP 这一层和发事件；和 pi 打交道的部分全在 `core/llm/llm.ts`。
  *
  * - 接入的过程不在 HTTP 响应里：`login` 立即返回，之后的每一步用 `login` 事件只发给发起它的那个登录会话，
  *   网页的回答（`login.answer`）和取消（`login.cancel`）从 `/ws` 来，只认发起者发来的。
@@ -16,11 +16,14 @@ import type { Ok, Provider, StartLoginBody } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
-import { createLogins, listProviders } from "../llm.ts";
-import { settings } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, HttpError, jsonBody } from "./http.ts";
+import { createLogins, listProviders } from "#core/llm/llm.ts";
+import { settings } from "#core/db/schema/index.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
-// 和 `events.ts` 里 `/ws` 消息的 `loginId` 一样的上限。
+// 和 `core/ws/events.ts` 里 `/ws` 消息的 `loginId` 一样的上限。
 const LOGIN_ID_MAX = 100;
 
 function parseStart(body: Record<string, unknown>): StartLoginBody {

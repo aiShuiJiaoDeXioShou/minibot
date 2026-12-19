@@ -10,8 +10,10 @@ import type { Member, Ok } from "@minibot/protocol/api";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { endSessions } from "../auth.ts";
-import { invites, passwordResets, users } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError } from "./http.ts";
+import { invites, passwordResets, users } from "#core/db/schema/index.ts";
+import type { ApiDeps } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
 
 /** 成员的接口，挂在 `/api` 下。 */
 export function membersApi({ db, events }: ApiDeps) {

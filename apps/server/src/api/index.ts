@@ -8,7 +8,6 @@
  * 然后在 `createApi` 里的 `resources` 加一项。新接口默认要登录，不用另外声明；`/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，
  * 处理函数第一步用 `runnerJob` 认任务。
  */
-import type { ApiError } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { findSession } from "../auth.ts";
 import { botsApi } from "./bots.ts";
@@ -16,13 +15,12 @@ import { chatsApi } from "./chats.ts";
 import { connectionsApi } from "./connections.ts";
 import { deliverablesApi } from "./deliverables.ts";
 import { filesApi } from "./files.ts";
-import {
-  type ApiDeps,
-  type ApiEnv,
-  HttpError,
-  resolveServerUrl,
-  setSessionCookie,
-} from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import type { ApiEnv } from "#core/http/env.ts";
+import { AppError } from "#core/errors.ts";
+import { handleError } from "#core/http/errors.ts";
+import { resolveServerUrl } from "#core/http/server-url.ts";
+import { setSessionCookie } from "#core/http/cookie.ts";
 import { invitesApi } from "./invites.ts";
 import { machinesApi } from "./machines.ts";
 import { membersApi } from "./members.ts";
@@ -41,9 +39,9 @@ import { uploadsApi } from "./uploads.ts";
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
-  // 模型转发给 runner 用，它自己用任务令牌鉴权（llm.ts）。
+  // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
-  // runner 交付成果、上传和取用技能、下载附件，用任务令牌鉴权（`http.ts` 的 `runnerJob`）。
+  // runner 交付成果、上传和取用技能、下载附件，用任务令牌鉴权（`core/http/runner-job.ts` 的 `runnerJob`）。
   ["GET", /^\/api\/runner\//],
   ["POST", /^\/api\/runner\//],
   ["GET", /^\/api\/session$/],
@@ -59,19 +57,14 @@ const PUBLIC: [method: string, path: RegExp][] = [
  * 也可以用 `app.route("/", createApi(deps))` 挂到 server 的应用上。
  * @param deps 接口用到的全部依赖，原样传给每类资源
  *
- * 出错的响应都是 `{ "error": "原因" }`：处理函数抛的 `HttpError` 按它的状态码返回；其他异常是程序的问题，
- * 打印出来并返回 500，不把内部信息给调用方。没有匹配的 `/api/*` 返回 404。
+ * 出错的响应都是 `{ "error": "原因" }`，由 `core/http/errors.ts` 的 `handleError` 统一转换：处理函数抛的 `AppError`、`HttpError`
+ * 按种类或状态码返回；其他异常是程序的问题，打印出来并返回 500，不把内部信息给调用方。没有匹配的 `/api/*` 返回 404。
  */
 export function createApi(deps: ApiDeps) {
   const { db, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
-  api.onError((error, c) => {
-    if (error instanceof HttpError)
-      return c.json({ error: error.message } satisfies ApiError, error.status);
-    console.error(error);
-    return c.json({ error: "server 出错了，请看 server 的日志" } satisfies ApiError, 500);
-  });
+  api.onError(handleError);
 
   api.use("/api/*", async (c, next) => {
     const session = await findSession(db, c.req.header("cookie"));
@@ -81,7 +74,7 @@ export function createApi(deps: ApiDeps) {
     if (session && !serverUrl)
       routines.noteServerUrl(resolveServerUrl(undefined, (name) => c.req.header(name)));
     const open = PUBLIC.some(([method, path]) => c.req.method === method && path.test(c.req.path));
-    if (!session && !open) throw new HttpError(401, "请先登录");
+    if (!session && !open) throw new AppError("unauthenticated", "请先登录");
     await next();
   });
 
@@ -112,7 +105,7 @@ export function createApi(deps: ApiDeps) {
   api.route("/", hooksApi(deps));
 
   api.all("/api/*", () => {
-    throw new HttpError(404, "没有这个接口");
+    throw new AppError("not-found", "没有这个接口");
   });
 
   return api;

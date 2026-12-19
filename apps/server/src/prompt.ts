@@ -135,7 +135,7 @@ export function noModelNotice(
 
 /**
  * 模型还在 pi 的目录里、但现在用不了时替 Bot 说的话（它的 provider 没有接入或已经退出）。
- * @param reason `llm.ts` 的 `modelProblem` 给出的原因，一句可以直接显示的话，结尾不带句号
+ * @param reason `core/llm/llm.ts` 的 `modelProblem` 给出的原因，一句可以直接显示的话，结尾不带句号
  */
 export function unusableModelNotice(reason: string): string {
   return `模型用不了，未执行：${reason}。`;

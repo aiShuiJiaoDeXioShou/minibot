@@ -1,9 +1,11 @@
 /**
  * 数据库连接（PRD D-3）：用 `postgres` 驱动加 Drizzle 连 PostgreSQL，启动时检查能否连上、版本是否够，然后执行迁移。
- * 只有 server 连数据库，别的文件从这里拿 `Db`，不自己建连接。
+ * 只有 server 连数据库，别的文件从这里拿 `Db`，不自己建连接。还有两个和 PostgreSQL 打交道的小工具：
+ * 按字节排序（`byBytes`），从数据库报的错里取错误码（`pgErrorCode`）。
  *
- * 迁移 SQL 由 drizzle-kit 按 `schema.ts` 生成，放在 `apps/server/drizzle/`；发布后被拷到 bundle 旁边的 `drizzle/`。
- * 所以按本文件的位置找两处：旁边的 `./drizzle`（发布后），上一级的 `../drizzle`（从源码运行）。
+ * 迁移 SQL 由 drizzle-kit 按 `schema/` 里的表生成，放在 `apps/server/drizzle/`；发布后被拷到 bundle 旁边的 `drizzle/`。
+ * 所以按本文件的位置找两处：旁边的 `./drizzle`（发布后，这个文件已经打进 bundle），`../../../drizzle`（从源码运行，
+ * 就是 `apps/server/drizzle/`）。
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,7 +14,7 @@ import type { AnyPgColumn, PgDatabase } from "drizzle-orm/pg-core";
 import { drizzle, type PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
-import * as schema from "./schema.ts";
+import * as schema from "#core/db/schema/index.ts";
 
 /** 查询用的句柄。事务回调里的 `tx` 也是这个类型，所以收 `Db` 的函数既能直接用，也能放进事务里。 */
 export type Db = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
@@ -26,6 +28,19 @@ export type Database = { db: Db; close: () => Promise<void> };
  */
 export function byBytes(column: AnyPgColumn): SQL {
   return fragment`${column} collate "C"`;
+}
+
+/**
+ * 数据库拒绝了这次写入时，PostgreSQL 给的错误码（如 `23505` 是违反唯一约束，`23503` 是外键指向的行不存在）。
+ * Drizzle 会把驱动的错误包一层放在 `cause` 里，所以顺着 `cause` 找。
+ * @returns 不是数据库报的错时返回 `undefined`
+ */
+export function pgErrorCode(error: unknown): string | undefined {
+  for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  }
+  return undefined;
 }
 
 /** 数据库没准备好：`message` 是给部署的人看的中文说明，写了原因和怎么办。启动时遇到它就打印并退出。 */
@@ -109,7 +124,7 @@ export async function openDatabase(url: string | undefined): Promise<Database> {
     }
     assertVersion(versionNum);
     const db = drizzle(sql, { schema });
-    const migrationsFolder = ["./drizzle", "../drizzle"]
+    const migrationsFolder = ["./drizzle", "../../../drizzle"]
       .map((path) => fileURLToPath(new URL(path, import.meta.url)))
       .find((dir) => existsSync(dir));
     if (!migrationsFolder)

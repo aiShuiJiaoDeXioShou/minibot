@@ -12,7 +12,10 @@ import type { FileRef } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { cleanFileName, FILE_NAME_MAX, mayDownload, saveUpload } from "../attachments.ts";
 import { FileTooLargeError } from "../files.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError, runnerJob } from "./http.ts";
+import type { ApiDeps } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { runnerJob } from "#core/http/runner-job.ts";
 
 const TOO_LARGE = `文件超过 ${FILE_MAX_BYTES / 1024 / 1024} MB 的上限`;
 

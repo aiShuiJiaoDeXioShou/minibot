@@ -11,7 +11,7 @@ import type {
   ServerEvent,
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { bots, deliverables, files, settings } from "../schema.ts";
+import { bots, deliverables, files, settings } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

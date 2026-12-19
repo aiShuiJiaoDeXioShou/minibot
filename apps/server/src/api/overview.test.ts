@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Bot, Member, Overview, Routine } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { connections, deliverables, files, routines, skills } from "../schema.ts";
+import { connections, deliverables, files, routines, skills } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   type FakeSocket,

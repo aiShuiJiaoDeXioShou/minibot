@@ -9,10 +9,10 @@
  */
 import type { Hello } from "@minibot/protocol";
 import { and, eq } from "drizzle-orm";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
+import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
 import { ensureHostBot } from "./host-bot.ts";
-import { bots, machines, runs } from "./schema.ts";
+import { bots, machines, runs } from "#core/db/schema/index.ts";
 
 /** runner 上报内容的落库，见 `createPersist`。 */
 export type Persist = ReturnType<typeof createPersist>;

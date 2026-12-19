@@ -6,7 +6,7 @@
  * 不在建表时取。还没有处理函数的种类不写进表，hub 回失败「server 还不支持 xx 工具」。
  */
 import type { Connections } from "./connections.ts";
-import type { CallHandlers } from "./hub.ts";
+import type { CallHandlers } from "#core/hub/hub.ts";
 import type { Routines } from "./routines.ts";
 import type { Skills } from "./skills.ts";
 import type { TeamMemory } from "./team-memory.ts";

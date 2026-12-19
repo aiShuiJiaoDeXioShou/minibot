@@ -6,8 +6,8 @@
  * 握手鉴权每次有新机器加入时读一次 `current()`；已经加入的机器（连着的和没连着的）都不受影响。主机 runner 不用它。
  */
 import { randomBytes } from "node:crypto";
-import type { Db } from "./db.ts";
-import { settings } from "./schema.ts";
+import type { Db } from "#core/db/client.ts";
+import { settings } from "#core/db/schema/index.ts";
 
 /** 现在生效的加入密钥。 */
 export type JoinKey = {

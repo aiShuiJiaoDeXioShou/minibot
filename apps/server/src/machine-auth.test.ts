@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import { eq } from "drizzle-orm";
 import { hashCredential, sameSecret } from "./machine-auth.ts";
-import { bots, machines } from "./schema.ts";
+import { bots, machines } from "#core/db/schema/index.ts";
 import {
   connectRunner,
   credentialOf,

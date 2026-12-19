@@ -15,9 +15,12 @@
 import type { ReadState } from "@minibot/protocol/api";
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import type { Db } from "../db.ts";
-import { channels, chatReads, messages, runs } from "../schema.ts";
-import { type ApiDeps, type ApiEnv, currentMember, HttpError, jsonBody } from "./http.ts";
+import type { Db } from "#core/db/client.ts";
+import { channels, chatReads, messages, runs } from "#core/db/schema/index.ts";
+import type { ApiDeps } from "./http.ts";
+import { type ApiEnv, currentMember } from "#core/http/env.ts";
+import { HttpError } from "#core/http/errors.ts";
+import { jsonBody } from "#core/http/body.ts";
 
 type Row = { chat_id: string; read_at: Date | string | null; unread: boolean };
 

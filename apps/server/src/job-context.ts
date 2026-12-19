@@ -6,7 +6,7 @@
 import type { Job } from "@minibot/protocol";
 import { jobAttachments } from "./attachments.ts";
 import { jobMcpTools } from "./connections.ts";
-import type { Db } from "./db.ts";
+import type { Db } from "#core/db/client.ts";
 import { jobSkills } from "./skills.ts";
 
 /** `jobContext` 给出的字段。 */

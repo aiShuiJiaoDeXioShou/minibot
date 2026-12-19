@@ -15,7 +15,7 @@ import {
   webhookText,
   WEBHOOK_BODY_MAX,
 } from "./routines.ts";
-import { routines } from "./schema.ts";
+import { routines } from "#core/db/schema/index.ts";
 import {
   joinRunner,
   FakeSocket,

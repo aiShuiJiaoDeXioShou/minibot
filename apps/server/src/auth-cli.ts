@@ -2,12 +2,12 @@
  * 终端命令 `minibot auth …`（PRD M-7）：转给 pi 自己的 `auth` 命令，作为网页登录的备用。
  *
  * 调用的是 pi-coding-agent 导出的 `main`，也就是 `pi` 命令本身，不起子进程；pi 不打进 bundle，运行时从发布包的依赖里加载。
- * 凭证目录用环境变量 `PI_CODING_AGENT_DIR` 指到 `llm.ts` 的 `piDir`，也就是 server 读的那个目录，
+ * 凭证目录用环境变量 `PI_CODING_AGENT_DIR` 指到 `core/llm/llm.ts` 的 `piDir`，也就是 server 读的那个目录，
  * 不碰这台机器上 pi 自己的 `~/.pi`。登录过程中的提示是 pi 输出的英文原文。
  */
 import { join } from "node:path";
 import { main } from "@earendil-works/pi-coding-agent";
-import { piDir } from "./llm.ts";
+import { piDir } from "#core/llm/llm.ts";
 
 const usage = `用法：
   minibot auth login <provider> [--api-key] [--no-browser]   用账号登录，或保存 API key
