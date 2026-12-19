@@ -2,7 +2,7 @@
  * 侧栏（PRD P-1，DESIGN.md「侧栏的行」一条）：最上面是 Bot 列表，其下是群聊，底部是机器、看板、设置和当前成员。
  * D3 的未读标记加在 Bot 和群聊的行上（数据是 `Chat` 的 `unread`）：Bot 那一行在第一行时间的右边，群聊那一行在最右边。
  * 只负责显示和跳转，数据由外层给。当前页面对应的那一行由 react-router 的 NavLink 标成 aria-current。
- * 宽屏时可以收起（`useSidebarMode`）：只留 Bot 的头像和底部的入口图标，名称放在悬停提示和 `aria-label` 里，群聊和分组标题不显示。
+ * 宽屏时可以收起（`useSidebarMode`）：只留 logo、Bot 的头像和底部的入口图标，名称放在悬停提示和 `aria-label` 里，群聊和分组标题不显示。
  */
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
@@ -120,6 +120,7 @@ export function Sidebar({
     >
       {collapsed ? (
         <div className="flex flex-col items-center gap-1 pt-1.5 pb-1">
+          <Logo className="mb-1 size-8" />
           <Button
             variant="ghost"
             size="icon"
