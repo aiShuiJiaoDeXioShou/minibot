@@ -186,11 +186,17 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     });
   });
 
-  test("POST /chats/:id/read：先看对话在不在，再看 messageId；原文逐字", async () => {
+  test("POST /chats/:id/read：先校验请求体，再看对话在不在、messageId 是不是这个对话里的；原文逐字", async () => {
     expect(await web.post(`/api/chats/${group.id}/read`, "x"), 400, {
       error: "请求体必须是一个 JSON 对象",
     });
-    expect(await web.post("/api/chats/nope/read", {}), 404, { error: "没有这个对话" });
+    // 请求体的写法先于对话在不在：对话不存在、请求体又缺 messageId 时，报的是请求体。
+    expect(await web.post("/api/chats/nope/read", {}), 400, {
+      error: "messageId 要是这个对话里一条消息的 id",
+    });
+    expect(await web.post("/api/chats/nope/read", { messageId: "m" }), 404, {
+      error: "没有这个对话",
+    });
     expect(await web.post(`/api/chats/${group.id}/read`, { messageId: "" }), 400, {
       error: "messageId 要是这个对话里一条消息的 id",
     });
