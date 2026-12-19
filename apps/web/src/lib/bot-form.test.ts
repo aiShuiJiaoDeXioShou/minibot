@@ -29,15 +29,17 @@ test("botPatch 只带改了的字段，模型改回默认时发 null", () => {
     machineId: "fs",
     prompt: "负责备份",
     model: "deepseek/deepseek-v4-flash",
+    thinking: "off",
     chatId: "c1",
     memory: "",
     running: false,
   };
-  const same = { name: bot.name, prompt: bot.prompt, model: bot.model };
+  const same = { name: bot.name, prompt: bot.prompt, model: bot.model, thinking: bot.thinking };
   assert.deepEqual(botPatch(bot, same), {});
   assert.deepEqual(botPatch(bot, { ...same, name: "备份" }), { name: "备份" });
   assert.deepEqual(botPatch(bot, { ...same, prompt: "" }), { prompt: "" });
   assert.deepEqual(botPatch(bot, { ...same, model: undefined }), { model: null });
+  assert.deepEqual(botPatch(bot, { ...same, thinking: "high" }), { thinking: "high" });
   assert.deepEqual(botPatch({ ...bot, model: undefined }, { ...same, model: "openai/gpt-5" }), {
     model: "openai/gpt-5",
   });

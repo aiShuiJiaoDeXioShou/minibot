@@ -62,6 +62,7 @@ const bot = (id: string, running: boolean): Bot => ({
   name: id,
   machineId: "host",
   prompt: "",
+  thinking: "off",
   chatId: `c-${id}`,
   memory: "",
   running,

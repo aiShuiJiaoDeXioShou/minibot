@@ -439,6 +439,7 @@ export function Gallery() {
               connected: false,
               auth: ["oauth", "apiKey"],
               models: [],
+              thinkingModels: [],
             }}
             step={login}
             onAnswer={() => {}}

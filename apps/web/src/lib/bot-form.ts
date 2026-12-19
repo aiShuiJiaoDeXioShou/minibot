@@ -1,4 +1,5 @@
 /** Bot 表单（新建、设置）里不涉及界面的部分：名称有没有被占用、保存时该发哪些字段。 */
+import type { Thinking } from "@minibot/protocol";
 import type { Bot, UpdateBotBody } from "@minibot/protocol/api";
 
 /** 名称最多几个字符，和 server 一样按 JavaScript 字符串的长度算（PRD N-3）。 */
@@ -35,11 +36,12 @@ export function nameTaken(taken: Iterable<string>, name: string): boolean {
  */
 export function botPatch(
   bot: Bot,
-  draft: { name: string; prompt: string; model: string | undefined },
+  draft: { name: string; prompt: string; model: string | undefined; thinking: Thinking },
 ): UpdateBotBody {
   const patch: UpdateBotBody = {};
   if (draft.name !== bot.name) patch.name = draft.name;
   if (draft.prompt !== bot.prompt) patch.prompt = draft.prompt;
   if (draft.model !== bot.model) patch.model = draft.model ?? null;
+  if (draft.thinking !== bot.thinking) patch.thinking = draft.thinking;
   return patch;
 }

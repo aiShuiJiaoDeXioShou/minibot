@@ -31,6 +31,21 @@ export function modelAvailable(providers: readonly Provider[], model: string): b
 }
 
 /**
+ * 某个模型是不是确定不支持思考：server 列出了它（某个已接入的 provider 的 `models` 里有），但它不在 `thinkingModels` 里。
+ * 不知道的情况（没有模型、模型没有接入）不算不支持，思考强度照常可以改。
+ * @param model `provider/id`；Bot 跟随默认模型、而团队还没选默认模型时是 `undefined`
+ */
+export function thinkingUnsupported(
+  providers: readonly Provider[],
+  model: string | undefined,
+): boolean {
+  if (model === undefined) return false;
+  return providers.some(
+    (p) => p.connected && p.models.includes(model) && !p.thinkingModels.includes(model),
+  );
+}
+
+/**
  * 退出 `provider` 会影响到什么（PRD M-5）：默认模型是它的模型时 server 会把默认模型清空；
  * 单独选了它的模型的 Bot 不会被改掉，之后调用不了模型。模型按 `provider/id` 的前缀判断，
  * 不看 `provider.models`：server 上已经没有的模型也算它的。

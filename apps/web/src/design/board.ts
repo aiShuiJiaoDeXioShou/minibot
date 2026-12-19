@@ -13,6 +13,7 @@ const SPARE: Bot = {
   id: "bot-spare-12",
   name: "备用",
   prompt: "",
+  thinking: "off",
   chatId: "c-bot-spare-12",
   memory: "",
   running: false,

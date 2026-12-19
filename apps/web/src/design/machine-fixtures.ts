@@ -23,6 +23,7 @@ export function withMachineFixtures(s: DesignState): DesignState {
         id: "bot-log-7",
         name: "日志助手",
         prompt: "",
+        thinking: "off",
         chatId: "c-bot-log-7",
         memory: "",
         running: false,

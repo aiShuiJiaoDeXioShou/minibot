@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Provider } from "@minibot/protocol/api";
-import { disconnectImpact, filterProviders, modelAvailable, sortProviders } from "./providers.ts";
+import {
+  disconnectImpact,
+  filterProviders,
+  modelAvailable,
+  sortProviders,
+  thinkingUnsupported,
+} from "./providers.ts";
 
 const provider = (
   id: string,
   name: string,
   connected = false,
   models: string[] = [],
+  thinkingModels: string[] = models,
 ): Provider => ({
   id,
   name,
   connected,
   auth: ["apiKey"],
   models,
+  thinkingModels,
 });
 
 const list = [
@@ -52,6 +60,27 @@ test("modelAvailable 只认已接入的 provider 列出的模型", () => {
   assert.equal(modelAvailable(list, "opencode-go/nope"), false);
   const loggedOut = list.map((p) => (p.id === "deepseek" ? { ...p, connected: false } : p));
   assert.equal(modelAvailable(loggedOut, "deepseek/deepseek-flash"), false);
+});
+
+test("thinkingUnsupported 只在已接入的 provider 列出了这个模型、又不在 thinkingModels 里时为真", () => {
+  const withPlain = [
+    ...list,
+    provider(
+      "mistral",
+      "Mistral",
+      true,
+      ["mistral/codestral", "mistral/magistral"],
+      ["mistral/magistral"],
+    ),
+  ];
+  assert.equal(thinkingUnsupported(withPlain, "mistral/codestral"), true);
+  assert.equal(thinkingUnsupported(withPlain, "mistral/magistral"), false);
+  assert.equal(thinkingUnsupported(withPlain, "opencode-go/glm-5.4"), false);
+  // 不知道的情况不算不支持：没有模型、模型不在列表里、provider 退出了。
+  assert.equal(thinkingUnsupported(withPlain, undefined), false);
+  assert.equal(thinkingUnsupported(withPlain, "openai/gpt-4o"), false);
+  const loggedOut = withPlain.map((p) => (p.id === "mistral" ? { ...p, connected: false } : p));
+  assert.equal(thinkingUnsupported(loggedOut, "mistral/codestral"), false);
 });
 
 test("disconnectImpact：默认模型和单独选了它的模型的 Bot，按 provider 前缀判断", () => {

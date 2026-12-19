@@ -6,6 +6,7 @@
  * 这里在每次改动后按消息重新算一遍（`derive`）。
  * 正式页面不用它：那边的数据来自 server。
  */
+import type { Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "@/design/fixtures.ts";
 import { withMachineFixtures } from "@/design/machine-fixtures.ts";
@@ -376,13 +377,24 @@ export const actions = {
     set((s) => ({
       bots: [
         ...s.bots,
-        { id, chatId, memory: "", running: false, ...rest, ...(machineId && { machineId }) },
+        {
+          id,
+          chatId,
+          thinking: "off",
+          memory: "",
+          running: false,
+          ...rest,
+          ...(machineId && { machineId }),
+        },
       ],
       chats: [...s.chats, { id: chatId, kind: "bot", botId: id, unread: false }],
     }));
     return id;
   },
-  updateBot(botId: string, draft: { name: string; prompt: string; model: string | undefined }) {
+  updateBot(
+    botId: string,
+    draft: { name: string; prompt: string; model: string | undefined; thinking: Thinking },
+  ) {
     set((s) => ({ bots: s.bots.map((b) => (b.id === botId ? { ...b, ...draft } : b)) }));
   },
   // 换机器（D1）：在它的对话里加一行事件，和 server 一样。

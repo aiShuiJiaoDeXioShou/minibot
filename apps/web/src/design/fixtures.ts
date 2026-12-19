@@ -75,6 +75,7 @@ const bot = (id: string, name: string, machineId: string, prompt: string, model?
   machineId,
   prompt,
   model,
+  thinking: "off",
   chatId: `c-${id}`,
   memory: "",
   running: false,
@@ -255,6 +256,7 @@ export function seed(): DesignState {
         "负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。",
         "deepseek/deepseek-v4-flash",
       ),
+      thinking: "medium",
       memory: BOT_MEMORY,
       memoryUpdatedAt: today(7, 31),
     },
@@ -562,7 +564,9 @@ export function seed(): DesignState {
       name: "DeepSeek",
       connected: true,
       auth: ["apiKey"],
-      models: ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"],
+      // deepseek-chat 不支持思考：在设计稿里选它可以看到思考强度的禁用态。
+      models: ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash", "deepseek/deepseek-chat"],
+      thinkingModels: ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"],
     },
     {
       id: "anthropic",
@@ -570,6 +574,7 @@ export function seed(): DesignState {
       connected: false,
       auth: ["oauth", "apiKey"],
       models: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"],
+      thinkingModels: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"],
     },
     {
       id: "openai",
@@ -577,6 +582,7 @@ export function seed(): DesignState {
       connected: false,
       auth: ["oauth", "apiKey"],
       models: ["openai/gpt-5", "openai/gpt-5-mini"],
+      thinkingModels: ["openai/gpt-5", "openai/gpt-5-mini"],
     },
     {
       id: "github-copilot",
@@ -584,6 +590,7 @@ export function seed(): DesignState {
       connected: false,
       auth: ["oauth"],
       models: ["github-copilot/gpt-5-mini", "github-copilot/claude-sonnet-4-5"],
+      thinkingModels: ["github-copilot/gpt-5-mini", "github-copilot/claude-sonnet-4-5"],
     },
     {
       id: "google",
@@ -591,6 +598,7 @@ export function seed(): DesignState {
       connected: false,
       auth: ["apiKey"],
       models: ["google/gemini-2.5-pro", "google/gemini-2.5-flash"],
+      thinkingModels: ["google/gemini-2.5-pro", "google/gemini-2.5-flash"],
     },
     {
       id: "openrouter",
@@ -598,6 +606,7 @@ export function seed(): DesignState {
       connected: false,
       auth: ["apiKey"],
       models: ["openrouter/auto"],
+      thinkingModels: ["openrouter/auto"],
     },
   ];
 

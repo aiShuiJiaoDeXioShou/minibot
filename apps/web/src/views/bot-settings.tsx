@@ -1,7 +1,8 @@
 /**
- * Bot 页的「设置」标签（PRD P-2、N-3、N-4、N-6、K-3）：名称、职责说明、选用的模型；所在的机器（换机器、取消安排，执行中不能换）；
+ * Bot 页的「设置」标签（PRD P-2、N-3、N-4、N-6、K-3）：名称、职责说明、选用的模型和思考强度；所在的机器（换机器、取消安排，执行中不能换）；
  * Bot 记忆只读；它自己的技能（D4）和连接（D5）只读，各在自己的文件里。表单的草稿是本地状态，点「保存」才交出去；
- * 保存、换机器和删除的结果在按钮旁原地显示。
+ * 保存、换机器和删除的结果在按钮旁原地显示。思考强度跟着表单里选的模型判断能不能改：模型确定不支持思考时禁用，
+ * 草稿里的值不清掉，换回支持的模型照旧生效。
  */
 import { type SubmitEvent, useState } from "react";
 import { BotAvatar } from "@/components/bot-avatar.tsx";
@@ -19,18 +20,38 @@ import {
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "@/components/ui/input.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.tsx";
 import { MachineSelect } from "@/components/machine-select.tsx";
 import { botLook, NO_MACHINE } from "@/lib/bot-machine.ts";
 import { formatTime } from "@/lib/format.ts";
 import { nameProblem } from "@/lib/bot-form.ts";
-import { modelAvailable } from "@/lib/providers.ts";
+import { modelAvailable, thinkingUnsupported } from "@/lib/providers.ts";
 import { useAction } from "@/lib/use-action.ts";
+import { THINKING_LEVELS, type Thinking } from "@minibot/protocol";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";
 import { BotConnectionsSection } from "@/views/bot-connections.tsx";
 import { BotSkillsSection } from "@/views/bot-skills.tsx";
 
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
-export type BotDraft = { name: string; prompt: string; model: string | undefined };
+export type BotDraft = {
+  name: string;
+  prompt: string;
+  model: string | undefined;
+  thinking: Thinking;
+};
+
+const THINKING_LABELS: Record<Thinking, string> = {
+  off: "关",
+  low: "低",
+  medium: "中",
+  high: "高",
+};
 
 // 「所在的机器」：选一台（或先不安排）再点「换过去」。执行中不能换（server 也会拒绝，409）。
 function MachineCard({
@@ -138,13 +159,19 @@ export function BotSettingsView({
     name: bot.name,
     prompt: bot.prompt,
     model: bot.model,
+    thinking: bot.thinking,
   });
   const [confirming, setConfirming] = useState(false);
   const save = useAction(onSave);
   const remove = useAction(onDelete);
   const name = draft.name.trim();
   const nameError = nameProblem(takenNames, name);
-  const dirty = name !== bot.name || draft.prompt !== bot.prompt || draft.model !== bot.model;
+  const dirty =
+    name !== bot.name ||
+    draft.prompt !== bot.prompt ||
+    draft.model !== bot.model ||
+    draft.thinking !== bot.thinking;
+  const noThinking = thinkingUnsupported(providers, draft.model ?? defaultModel);
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -202,6 +229,26 @@ export function BotSettingsView({
                   没有接入，它现在调用不了模型。重新接入后照旧能用，也可以换一个。
                 </FieldHint>
               )}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-thinking">思考强度</Label>
+              <Select
+                value={draft.thinking}
+                disabled={noThinking}
+                onValueChange={(thinking) => edit({ thinking: thinking as Thinking })}
+              >
+                <SelectTrigger id="bot-thinking">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {THINKING_LEVELS.map((level) => (
+                    <SelectItem key={level} value={level}>
+                      {THINKING_LABELS[level]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {noThinking && <FieldHint>所选的模型不支持思考</FieldHint>}
             </div>
             <div className="flex items-center justify-end gap-3">
               {save.error && <FieldHint error>没有保存：{save.error}</FieldHint>}
