@@ -4,7 +4,8 @@
  * 弹窗关上后表单清空：内容放在只在打开时才挂载的子组件里。
  */
 import { type SubmitEvent, useState } from "react";
-import { BotAvatar } from "@/components/bot-avatar.tsx";
+import { AvatarPicker } from "@/components/avatar-picker.tsx";
+import { botLook } from "@/components/bot-avatar.tsx";
 import { ModelSelect } from "@/components/model-select.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -20,14 +21,18 @@ import { MachineSelect } from "@/components/machine-select.tsx";
 import { initialMachine, NO_MACHINE } from "@/lib/bot-machine.ts";
 import { nameProblem } from "@/lib/bot-form.ts";
 import { useAction } from "@/lib/use-action.ts";
-import type { Machine, Provider } from "@minibot/protocol/api";
+import type { BotAvatarLook, Machine, Provider } from "@minibot/protocol/api";
 
-/** 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型；`machineId` 为 `undefined` 表示先不安排。 */
+/**
+ * 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型；`machineId` 为 `undefined` 表示先不安排。
+ * `avatar` 总是有：没选时是按名称算的那个，和弹窗里预览的一样。
+ */
 type NewBotDraft = {
   name: string;
   prompt: string;
   model: string | undefined;
   machineId: string | undefined;
+  avatar: BotAvatarLook;
 };
 
 function NewBotForm({
@@ -53,8 +58,12 @@ function NewBotForm({
     prompt: "",
     model: undefined as string | undefined,
     machine: initialMachine(machines, machineId),
+    // 没选过时跟着名称变，选过之后固定。
+    avatar: undefined as BotAvatarLook | undefined,
   });
   const name = draft.name.trim();
+  const previewId = name || "新 Bot";
+  const avatar = draft.avatar ?? botLook(previewId);
   // 还没填名称时不报「不能为空」，只是不能提交。
   const nameError = name ? nameProblem(takenNames, name) : undefined;
   const submit = async (e: SubmitEvent) => {
@@ -65,6 +74,7 @@ function NewBotForm({
       ...rest,
       name,
       machineId: machine === NO_MACHINE ? undefined : machine,
+      avatar,
     });
     if (created) onClose();
   };
@@ -77,7 +87,11 @@ function NewBotForm({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="new-bot-name">名称</Label>
         <div className="flex items-center gap-3">
-          <BotAvatar id={name || "新 Bot"} size={40} />
+          <AvatarPicker
+            id={previewId}
+            value={avatar}
+            onChange={(picked) => setDraft({ ...draft, avatar: picked })}
+          />
           <Input
             id="new-bot-name"
             placeholder="例如：备份助手"
@@ -133,7 +147,7 @@ function NewBotForm({
 }
 
 /**
- * 新建 Bot 的弹窗。头像在填名字时实时预览；建好后头像由 Bot 的 id 决定，可能和预览不同。
+ * 新建 Bot 的弹窗。没选头像时按名称实时算一个预览，点头像左下角的按钮可以自己选；建好后就是预览的那个。
  * @param props.machineId 预先选中的机器（从机器页某一行点进来时）；不给时选主机
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.onCreate 创建。返回 Promise 时等它结束才关弹窗，被拒绝时显示它的原因

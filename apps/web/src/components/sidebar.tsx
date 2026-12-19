@@ -2,11 +2,13 @@
  * 侧栏（PRD P-1，DESIGN.md「侧栏的行」一条）：最上面是 Bot 列表，其下是群聊，底部是机器、看板、设置和当前成员。
  * D3 的未读标记加在 Bot 和群聊的行上（数据是 `Chat` 的 `unread`）：Bot 那一行在第一行时间的右边，群聊那一行在最右边。
  * 只负责显示和跳转，数据由外层给。当前页面对应的那一行由 react-router 的 NavLink 标成 aria-current。
+ * 宽屏时可以收起（`useSidebarMode`）：只留 Bot 的头像和底部的入口图标，名称放在悬停提示和 `aria-label` 里，群聊和分组标题不显示。
  */
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { BotAvatar, botTextColor, MemberAvatar } from "@/components/bot-avatar.tsx";
 import { Icon, type IconName } from "@/components/icon.tsx";
+import { useSidebarMode } from "@/components/layout.tsx";
 import { Logo } from "@/components/logo.tsx";
 import { WorkingDots } from "@/components/status.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -26,6 +28,10 @@ export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number; unread?
 
 const row =
   "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
+
+// 收起后每一行只有图标，居中，宽度跟着侧栏。
+const iconRow =
+  "flex items-center justify-center rounded-lg hover:bg-accent aria-[current=page]:bg-accent";
 
 function Round({ children }: { children: ReactNode }) {
   return (
@@ -101,6 +107,7 @@ export function Sidebar({
 }) {
   const paths = usePaths();
   const logout = useAction(onLogout);
+  const { collapsed, onToggle } = useSidebarMode();
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
     { to: paths.board(), label: "看板", icon: "board" },
@@ -111,23 +118,87 @@ export function Sidebar({
       aria-label="侧栏"
       className="flex h-full w-full flex-col gap-0.5 overflow-y-auto bg-sidebar p-2.5"
     >
-      <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-1">
-        <Logo className="size-8" />
-        <span className="text-title font-semibold">minibot</span>
-      </div>
-      <GroupTitle title="Bot" action="新建 Bot" onAction={onNewBot} />
+      {collapsed ? (
+        <div className="flex flex-col items-center gap-1 pt-1.5 pb-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="展开侧栏"
+            aria-expanded={false}
+            title="展开侧栏"
+            onClick={onToggle}
+          >
+            <Icon name="menu" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="新建 Bot"
+            title="新建 Bot"
+            onClick={onNewBot}
+          >
+            <Icon name="plus" />
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 pt-1.5 pr-1 pb-1 pl-2.5">
+            <Logo className="size-8" />
+            <span className="flex-1 text-title font-semibold">minibot</span>
+            {onToggle && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="收起侧栏"
+                aria-expanded
+                title="收起侧栏"
+                onClick={onToggle}
+              >
+                <Icon name="menu" />
+              </Button>
+            )}
+          </div>
+          <GroupTitle title="Bot" action="新建 Bot" onAction={onNewBot} />
+        </>
+      )}
       {error && (
-        <div className="flex items-center gap-2 px-2.5 pb-1 text-label-sm text-destructive">
-          <span className="min-w-0 flex-1">{error}</span>
+        <div
+          className={cn(
+            "flex items-center gap-2 pb-1 text-label-sm text-destructive",
+            collapsed ? "justify-center" : "px-2.5",
+          )}
+          title={collapsed ? error : undefined}
+        >
+          {!collapsed && <span className="min-w-0 flex-1">{error}</span>}
           <Button variant="outline" size="sm" onClick={onRetry}>
             重试
           </Button>
         </div>
       )}
-      {bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 新建一个。</Hint>}
+      {!collapsed && bots?.length === 0 && <Hint>还没有 Bot。点上面的 + 新建一个。</Hint>}
       {bots?.map(({ bot, machine, lastAt, unread }) => {
         const online = machine?.online ?? false;
         const look = botLook(machine, bot.running);
+        const status = machine
+          ? `${machine.name} · ${!online ? "离线" : bot.running ? "执行中" : "在线"}`
+          : "没有机器";
+        if (collapsed)
+          return (
+            <NavLink
+              key={bot.id}
+              to={paths.bot(bot.id)}
+              aria-label={bot.name}
+              title={`${bot.name}\n${status}`}
+              className={`${iconRow} relative h-15`}
+            >
+              <BotAvatar id={bot.id} mood={look.mood} presence={look.presence} />
+              {unread && (
+                <span className="absolute top-2 right-1.5">
+                  <UnreadDot />
+                </span>
+              )}
+            </NavLink>
+          );
         return (
           <NavLink key={bot.id} to={paths.bot(bot.id)} className={`${row} h-15`}>
             <BotAvatar id={bot.id} mood={look.mood} presence={look.presence} />
@@ -147,50 +218,60 @@ export function Sidebar({
                 {unread && <UnreadDot />}
               </span>
               <span className="flex items-center gap-1.5 text-label-md text-muted-foreground">
-                {online && bot.running && <WorkingDots className={botTextColor(bot.id)} />}
-                <span className="truncate">
-                  {machine
-                    ? `${machine.name} · ${!online ? "离线" : bot.running ? "执行中" : "在线"}`
-                    : "没有机器"}
-                </span>
+                {online && bot.running && <WorkingDots className={botTextColor(bot)} />}
+                <span className="truncate">{status}</span>
               </span>
             </span>
           </NavLink>
         );
       })}
-      <GroupTitle title="群聊" action="新建群聊" onAction={onNewChat} />
-      {chats?.length === 0 && (
+      {!collapsed && <GroupTitle title="群聊" action="新建群聊" onAction={onNewChat} />}
+      {!collapsed && chats?.length === 0 && (
         <Hint>还没有群聊。点上面的 + 新建一个，在里面 @ 几个 Bot 一起做事。</Hint>
       )}
-      {chats?.map((chat) => (
-        <NavLink key={chat.id} to={paths.chat(chat.id)} className={`${row} h-10 text-body-sm`}>
-          <Round>#</Round>
-          <span className="min-w-0 flex-1 truncate">{chat.name}</span>
-          {chat.unread && <UnreadDot />}
-        </NavLink>
-      ))}
+      {!collapsed &&
+        chats?.map((chat) => (
+          <NavLink key={chat.id} to={paths.chat(chat.id)} className={`${row} h-10 text-body-sm`}>
+            <Round>#</Round>
+            <span className="min-w-0 flex-1 truncate">{chat.name}</span>
+            {chat.unread && <UnreadDot />}
+          </NavLink>
+        ))}
       <div className="mt-auto flex flex-col gap-0.5 pt-4">
         {footer.map((link) => (
-          <NavLink key={link.to} to={link.to} className={`${row} h-10 text-body-sm`}>
+          <NavLink
+            key={link.to}
+            to={link.to}
+            aria-label={collapsed ? link.label : undefined}
+            title={collapsed ? link.label : undefined}
+            className={collapsed ? `${iconRow} h-10` : `${row} h-10 text-body-sm`}
+          >
             <Round>
               <Icon name={link.icon} />
             </Round>
-            {link.label}
+            {!collapsed && link.label}
           </NavLink>
         ))}
-        <div className="flex h-10 items-center gap-3 pr-1 pl-2.5 text-body-sm">
-          <MemberAvatar name={me.name} size={30} />
-          <span className="min-w-0 flex-1 truncate">{me.name}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={logout.pending}
-            onClick={() => void logout.run()}
-          >
-            退出登录
-          </Button>
-        </div>
-        {logout.error && (
+        {collapsed ? (
+          <div className="flex h-10 items-center justify-center" title={me.name}>
+            <MemberAvatar name={me.name} size={30} />
+            <span className="sr-only">{me.name}</span>
+          </div>
+        ) : (
+          <div className="flex h-10 items-center gap-3 pr-1 pl-2.5 text-body-sm">
+            <MemberAvatar name={me.name} size={30} />
+            <span className="min-w-0 flex-1 truncate">{me.name}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={logout.pending}
+              onClick={() => void logout.run()}
+            >
+              退出登录
+            </Button>
+          </div>
+        )}
+        {logout.error && !collapsed && (
           <FieldHint error className="px-2.5">
             没有退出：{logout.error}
           </FieldHint>

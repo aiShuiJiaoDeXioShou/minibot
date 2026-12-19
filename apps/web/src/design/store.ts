@@ -14,6 +14,7 @@ import { parseInline } from "@/lib/markdown.ts";
 import type {
   AuthMethod,
   Author,
+  BotAvatarLook,
   ChatImpact,
   LoginStep,
   Message,
@@ -367,6 +368,7 @@ export const actions = {
     name: string;
     prompt: string;
     model: string | undefined;
+    avatar: BotAvatarLook;
   }) {
     const id = newId("bot");
     const chatId = `c-${id}`;

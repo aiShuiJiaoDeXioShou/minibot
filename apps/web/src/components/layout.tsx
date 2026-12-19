@@ -1,8 +1,9 @@
 /**
  * 页面的外框：左侧栏加主区域（窄屏时侧栏收进抽屉），普通页面的标题区，以及空状态、加载中、没取到、找不到这几种占位。
  * 对话类页面（Bot 页、群聊）自己管理滚动，因为输入框要固定在底部；其余页面用 `Page`，整页滚动。
+ * 宽屏的侧栏可以收起成一列头像，收没收起存在这个浏览器的 localStorage 里，读写失败时当作展开；侧栏通过 `useSidebarMode` 知道。
  */
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useLocation } from "react-router";
 import { BotAvatar, type BotMood } from "@/components/bot-avatar.tsx";
 import { Icon } from "@/components/icon.tsx";
@@ -14,6 +15,27 @@ import { cn } from "@/lib/utils.ts";
 
 /** 没有具体的 Bot 可以画时用的头像 id：登录前的几页，以及没取到、找不到的占位。 */
 export const PLACEHOLDER_BOT_ID = "minibot";
+
+const COLLAPSED_KEY = "minibot.sidebar-collapsed";
+
+/** 侧栏现在的样子：`collapsed` 是收起成一列头像；`onToggle` 只在宽屏的侧栏里有，窄屏的抽屉总是展开、不能收起。 */
+export type SidebarMode = { collapsed: boolean; onToggle?: () => void };
+
+const SidebarModeContext = createContext<SidebarMode>({ collapsed: false });
+
+/** 侧栏里用：现在是不是收起了，以及收起、展开的开关。不在 `Shell` 里时总是展开、没有开关。 */
+export function useSidebarMode(): SidebarMode {
+  return useContext(SidebarModeContext);
+}
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    // 隐私模式或禁用了站点数据时读不了，按展开处理。
+    return false;
+  }
+}
 
 /**
  * 侧栏加主区域。宽屏时侧栏固定在左边；窄于 768px 时收起，顶部出现菜单按钮，点了从左边滑出。
@@ -32,9 +54,25 @@ export function Shell({
   const { pathname } = useLocation();
   // 记下打开抽屉时的地址：地址一变就算关上，不需要另外监听跳转。
   const [openAt, setOpenAt] = useState<string>();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = () => {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1");
+    } catch {
+      // 存不下只影响下次打开时的样子，这次照样收起或展开。
+    }
+  };
   return (
     <div className="flex h-dvh bg-background">
-      <aside className="hidden w-sidebar shrink-0 border-r md:flex">{sidebar}</aside>
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r md:flex",
+          collapsed ? "w-sidebar-collapsed" : "w-sidebar",
+        )}
+      >
+        <SidebarModeContext value={{ collapsed, onToggle: toggle }}>{sidebar}</SidebarModeContext>
+      </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
           <Button

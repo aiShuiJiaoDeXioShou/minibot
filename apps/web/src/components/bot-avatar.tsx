@@ -2,18 +2,34 @@
  * 头像。Bot 是一个彩色的小身体加两只白眼睛，眼睛和身体的动作表示它此刻在做什么（DESIGN.md「头像」一条）；
  * 成员是灰色圆形加名字的第一个字。形状不同，所以不靠颜色也分得出是人还是 Bot。
  *
- * Bot 的形状和颜色由 id 算出来，改名后头像不变。动作的关键帧在 index.css（`.bot-avatar`），这里只设 `data-mood`。
+ * Bot 的形状和颜色是新建时选的（`Bot.avatar`）；之前建的没有，由 id 算出来，改名后头像不变。
+ * 只给了 id 时，到 Bot 列表的缓存里找它选的头像，所以调用的地方不用都传 `avatar`。动作的关键帧在 index.css（`.bot-avatar`），这里只设 `data-mood`。
+ * 两种跟鼠标有关的动作：鼠标悬停在头像或它所在的链接、按钮上时跳两下（纯 CSS）；28px 以上的头像眼睛朝鼠标看，
+ * 由这里一个全局的 `pointermove` 监听算出方向，写成 `<svg>` 上的 `--gaze-x`、`--gaze-y`，哪些神态跟着看由 CSS 决定。
  * 这是插画不是图标，不走 `<Icon>`；.oxlintrc.json 对这个文件关掉了 no-raw-svg。
  */
-import type { CSSProperties, ReactNode } from "react";
+import type { BotAvatarLook } from "@minibot/protocol/api";
+import { useQuery } from "@tanstack/react-query";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import { botsQuery } from "@/lib/queries/bots.ts";
 import { cn } from "@/lib/utils.ts";
 
-/** 全部身体形状，设计稿的组件页用它逐个展示。 */
-export const BOT_SHAPES = ["round", "squircle", "pill", "cloud", "gear", "pebble"] as const;
+/** 身体的形状。 */
+export type BotShape = BotAvatarLook["shape"];
+
+/** 全部身体形状，按这个顺序在设计稿和选头像的面板里展示。 */
+export const BOT_SHAPES: readonly BotShape[] = [
+  "round",
+  "squircle",
+  "pill",
+  "cloud",
+  "gear",
+  "pebble",
+];
 const SHAPES = BOT_SHAPES;
 
-/** 身体的形状。 */
-export type BotShape = (typeof SHAPES)[number];
+/** 全部颜色的编号，对应 `bot-1` 到 `bot-6`。 */
+export const BOT_COLORS: readonly BotAvatarLook["color"][] = [1, 2, 3, 4, 5, 6];
 
 /**
  * 头像的神态：`idle` 偶尔眨眼；`working` 身体上下晃、眼睛左右看；`offline` 闭眼、变灰、冒出 z；
@@ -32,19 +48,29 @@ const fnv1a = (text: string) => {
 };
 
 /**
- * 由 Bot 的 id 算出形状和颜色（1 到 6）。同一个 id 永远得到同一个结果。
+ * 由 Bot 的 id 算出形状和颜色。同一个 id 永远得到同一个结果。没选过头像的 Bot 用它，新建弹窗里没选时的预览也用它。
  */
-export function botLook(id: string): { shape: BotShape; color: number } {
+export function botLook(id: string): BotAvatarLook {
   const h = fnv1a(id);
   return {
     shape: SHAPES[h % SHAPES.length]!,
-    color: (Math.floor(h / SHAPES.length) % FILLS.length) + 1,
+    color: ((Math.floor(h / SHAPES.length) % FILLS.length) + 1) as BotAvatarLook["color"],
   };
 }
 
+// 只订阅缓存，不发请求：缓存里没有（登录前、设计稿）就按 id 算。
+function useLook(id: string, avatar: BotAvatarLook | undefined): BotAvatarLook {
+  const cached = useQuery({
+    ...botsQuery,
+    enabled: false,
+    select: (bots) => bots.find((b) => b.id === id)?.avatar,
+  }).data;
+  return avatar ?? cached ?? botLook(id);
+}
+
 /** 这个 Bot 的头像色作为文字颜色的类名。只给「执行中」的三个圆点用（DESIGN.md 的 Colors 一节）。 */
-export function botTextColor(id: string) {
-  return TEXTS[botLook(id).color - 1];
+export function botTextColor(bot: { id: string; avatar?: BotAvatarLook }) {
+  return TEXTS[(bot.avatar ?? botLook(bot.id)).color - 1];
 }
 
 // 画布 40×40。每种身体给出眼睛的中心高度：眼睛略低于正中，看起来更像小孩子。
@@ -143,13 +169,85 @@ function Eyes({ mood, y }: { mood: BotMood; y: number }) {
   ));
 }
 
+// 眼睛跟着鼠标：所有登记了的头像共用一个监听，每帧最多算一次。离得超过 GAZE_RANGE 或鼠标离开窗口时回正。
+const GAZE_RANGE = 360;
+const gazers = new Set<SVGSVGElement>();
+let pointer: { x: number; y: number } | undefined;
+let frame = 0;
+
+function setGaze(el: SVGSVGElement, x: number, y: number) {
+  const gx = `${x.toFixed(2)}px`;
+  const gy = `${y.toFixed(2)}px`;
+  // 只在变了的时候写，屏幕外的头像每帧都是 0，不触发样式重算。
+  if (el.style.getPropertyValue("--gaze-x") === gx && el.style.getPropertyValue("--gaze-y") === gy)
+    return;
+  el.style.setProperty("--gaze-x", gx);
+  el.style.setProperty("--gaze-y", gy);
+}
+
+function updateGaze() {
+  frame = 0;
+  for (const el of gazers) {
+    const r = el.getBoundingClientRect();
+    const dx = pointer ? pointer.x - (r.left + r.width / 2) : 0;
+    const dy = pointer ? pointer.y - (r.top + r.height / 2) : 0;
+    const dist = Math.hypot(dx, dy);
+    if (!pointer || r.width === 0 || dist < 1 || dist > GAZE_RANGE) {
+      setGaze(el, 0, 0);
+      continue;
+    }
+    // 幅度按 viewBox 的单位算（边长 40），水平最多 1.8、竖直最多 1.4，都不超过边长的 5%；鼠标在头像上时按距离减小。
+    const k = Math.min(1, dist / r.width) / dist;
+    setGaze(el, dx * 1.8 * k, dy * 1.4 * k);
+  }
+}
+
+function scheduleGaze() {
+  if (!frame) frame = requestAnimationFrame(updateGaze);
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (e.pointerType !== "mouse") return;
+  pointer = { x: e.clientX, y: e.clientY };
+  scheduleGaze();
+}
+
+function onPointerLeave() {
+  pointer = undefined;
+  scheduleGaze();
+}
+
+// 挂载时登记，卸载时注销；最后一个头像卸载时摘掉监听。
+function useGaze(enabled: boolean) {
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el) return;
+    if (gazers.size === 0) {
+      document.addEventListener("pointermove", onPointerMove, { passive: true });
+      document.documentElement.addEventListener("pointerleave", onPointerLeave);
+    }
+    gazers.add(el);
+    if (pointer) scheduleGaze();
+    return () => {
+      gazers.delete(el);
+      if (gazers.size > 0) return;
+      document.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
+    };
+  }, [enabled]);
+  return ref;
+}
+
 /**
  * Bot 头像。名字总是写在头像旁边，所以头像本身对读屏软件隐藏。
  * @param props.size 边长（px），常用 20、24、28、40、72
+ * @param props.avatar 指定画哪个头像；不给时用这个 id 的 Bot 选的，没选过就按 id 算
  * @param props.presence 给了就在右下角画在线圆点；`ringClassName` 是圆点描边的颜色，要和头像所在的底色相同
  */
 export function BotAvatar({
   id,
+  avatar,
   size = 40,
   mood = "idle",
   presence,
@@ -157,14 +255,16 @@ export function BotAvatar({
   className,
 }: {
   id: string;
+  avatar?: BotAvatarLook;
   size?: number;
   mood?: BotMood;
   presence?: "online" | "offline";
   ringClassName?: string;
   className?: string;
 }) {
-  const look = botLook(id);
+  const look = useLook(id, avatar);
   const { eyeY, body } = BODIES[look.shape];
+  const gaze = useGaze(size >= 28);
   // 负的延迟让每个头像从各自的进度开始眨眼，一排头像不会同时眨。
   const style = {
     width: size,
@@ -172,8 +272,9 @@ export function BotAvatar({
     "--bot-delay": `-${(fnv1a(id) % 50) / 10}s`,
   } as CSSProperties;
   return (
-    <span className={cn("relative inline-flex shrink-0", className)} style={style}>
+    <span className={cn("bot-avatar-host relative inline-flex shrink-0", className)} style={style}>
       <svg
+        ref={gaze}
         viewBox="0 0 40 40"
         width={size}
         height={size}
@@ -184,8 +285,10 @@ export function BotAvatar({
         <g className={cn("bot-body", FILLS[look.color - 1])}>
           {body}
           <g className="bot-look">
-            <g className="bot-eyes">
-              <Eyes mood={mood} y={eyeY} />
+            <g className="bot-gaze">
+              <g className="bot-eyes">
+                <Eyes mood={mood} y={eyeY} />
+              </g>
             </g>
           </g>
         </g>

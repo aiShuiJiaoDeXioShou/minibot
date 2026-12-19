@@ -183,8 +183,9 @@
   /* 只给浮在页面上的东西用：弹窗、下拉菜单。 */
   --shadow-popover: var(--popover-shadow);
 
-  /* w-sidebar、max-w-content、max-w-page */
+  /* w-sidebar、w-sidebar-collapsed、max-w-content、max-w-page */
   --spacing-sidebar: 280px;
+  --spacing-sidebar-collapsed: 72px;
   --container-content: 860px;
   --container-page: 1120px;
 
@@ -217,14 +218,14 @@
 }
 
 /*
- * Bot 头像的动作（components/bot-avatar.tsx）。结构是 bot-body > bot-look > bot-eyes：
- * 身体上下晃、眼睛左右看、眨眼分别动三层，互不覆盖 transform。
+ * Bot 头像的动作（components/bot-avatar.tsx）。结构是 bot-body > bot-look > bot-gaze > bot-eyes：
+ * 身体上下晃或跳、眼睛左右看、眼睛朝鼠标看、眨眼分别动四层，互不覆盖 transform。
  * SVG 里的 px 按 viewBox 的单位算，头像放大缩小时动作幅度跟着变。
  */
 .bot-avatar {
   overflow: visible;
 }
-.bot-avatar :is(.bot-body, .bot-look, .bot-eyes) {
+.bot-avatar :is(.bot-body, .bot-look, .bot-gaze, .bot-eyes) {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -239,6 +240,17 @@
 }
 .bot-avatar[data-mood="happy"] .bot-body {
   animation: bot-hop 0.35s ease-out 2 alternate;
+}
+/* 眼睛朝鼠标看：方向由 bot-avatar.tsx 写进 --gaze-x、--gaze-y。执行中（在忙）和离线（闭着眼）不跟。 */
+.bot-avatar:is([data-mood="idle"], [data-mood="happy"], [data-mood="sad"]) .bot-gaze {
+  transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px));
+  transition: transform 160ms ease-out;
+}
+/* 鼠标移到头像或它所在的链接、按钮上时跳两下。 */
+:is(a, button, .bot-avatar-host):hover
+  .bot-avatar:is([data-mood="idle"], [data-mood="happy"])
+  .bot-body {
+  animation: bot-hop 0.2s ease-out 4 alternate;
 }
 .bot-avatar[data-mood="offline"] .bot-body {
   opacity: 0.4;
@@ -284,7 +296,7 @@
 }
 @keyframes bot-hop {
   to {
-    transform: translateY(-2.5px);
+    transform: translateY(-2px);
   }
 }
 @keyframes bot-z {
@@ -326,5 +338,8 @@
   .working-dots > i,
   [data-slot] {
     animation: none !important;
+  }
+  .bot-avatar .bot-gaze {
+    transform: none !important;
   }
 }

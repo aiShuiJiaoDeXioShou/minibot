@@ -73,6 +73,7 @@ export const GLYPHS = {
     ],
   ],
   menu: [["path", { d: "M3 4.5h10M3 8h10M3 11.5h10" }]],
+  edit: [["path", { d: "M3 13l.5-2.5L11 3a1.5 1.5 0 0 1 2 2l-7.5 7.5L3 13ZM9.5 4.5l2 2" }]],
   link: [["path", { d: "M6.5 4.5h-1a3.5 3.5 0 0 0 0 7h1M9.5 4.5h1a3.5 3.5 0 0 1 0 7h-1M5.5 8h5" }]],
   pause: [
     ["circle", { cx: 8, cy: 8, r: 5.5 }],
