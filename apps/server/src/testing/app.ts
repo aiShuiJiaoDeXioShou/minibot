@@ -11,7 +11,7 @@ import type { Models } from "#core/llm/llm.ts";
 import { createJoinKeyService, type JoinKeyService } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
 import { type App, assemble } from "../app.ts";
-import type { Clock } from "../routines.ts";
+import type { Clock } from "#features/routines/scheduler.service.ts";
 import { testModels } from "./models.ts";
 import { shareCredentials, TEST_HOST_KEY, TEST_JOIN_KEY } from "./runner.ts";
 

@@ -145,9 +145,6 @@ export type SkillChange = {
   owner: Owner;
 };
 
-/** `routine` 处理函数的结果，和别的工具一样是 `CallReply`。 */
-export type RoutineReply = CallReply;
-
 /**
  * 执行 Bot 的一次某种工具调用，返回给模型看的内容。失败时抛 `Error`，`message` 会原样交给模型，所以要写成模型看得懂的原因。
  * `args` 只校验过字段和类型（`@minibot/protocol` 的 `parseRunnerMessage`），内容对不对（cron 是否合法、名称是否存在、

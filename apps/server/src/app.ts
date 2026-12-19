@@ -8,7 +8,8 @@
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
  *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、台账、Bot 记忆交给
  *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs.ts` 写库，它自己往 hub 上登记回调。
- * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。
+ * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。技能清单和连接工具来自
+ *   `skills`、`connections` 的 service，它们在 `runs` 之后建，交给 `runs` 的函数在下发任务时才取它们。
  * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
  *   所以 `features/` 里不 import 旧模块。
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
@@ -36,6 +37,12 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
 import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createConnectionsRoutes } from "#features/connections/connections.routes.ts";
+import {
+  type ConnectionsService,
+  createConnectionsService,
+} from "#features/connections/connections.service.ts";
+import { createPool } from "#features/connections/pool.service.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
@@ -43,6 +50,12 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
+import {
+  createRoutinesService,
+  type RoutinesService,
+} from "#features/routines/routines.service.ts";
+import { type Clock, createScheduler } from "#features/routines/scheduler.service.ts";
 import type { JoinKeyService } from "#features/settings/join-key.service.ts";
 import { createProvidersRoutes } from "#features/settings/providers.routes.ts";
 import {
@@ -52,26 +65,26 @@ import {
 import { createSettingsRoutes } from "#features/settings/settings.routes.ts";
 import {
   createSettingsService,
+  readSettings,
   type SettingsService,
 } from "#features/settings/settings.service.ts";
+import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
+import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
+import {
+  createTeamMemoryService,
+  type TeamMemoryService,
+} from "#features/team-memory/team-memory.service.ts";
 import { chatsApi } from "./api/chats.ts";
-import { connectionsApi } from "./api/connections.ts";
 import { deliverablesApi } from "./api/deliverables.ts";
 import { filesApi } from "./api/files.ts";
 import type { ApiDeps } from "./api/http.ts";
-import { memoryApi } from "./api/memory.ts";
 import { messagesApi } from "./api/messages.ts";
 import { readsApi } from "./api/reads.ts";
-import { hooksApi, routinesApi } from "./api/routines.ts";
-import { skillsApi } from "./api/skills.ts";
 import { uploadsApi } from "./api/uploads.ts";
-import { createConnections } from "./connections.ts";
 import { createFileStore } from "./files.ts";
 import { jobContext } from "./job-context.ts";
-import { type Clock, createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
-import { createSkills, type Skills } from "./skills.ts";
-import { createTeamMemory, type TeamMemory } from "./team-memory.ts";
 import { callHandlers } from "./tools.ts";
 
 /** `assemble` 的输入：`main.ts` 从环境变量和数据库里读出来，测试换成固定的值。 */
@@ -118,6 +131,14 @@ type Services = {
   machines: MachinesService;
   /** runner 上报内容的落库队列（machines）：测试里用 `persist.settled()` 等落库完成。 */
   persist: PersistService;
+  /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
+  routines: RoutinesService;
+  /** 技能（skills，D4）。 */
+  skills: SkillsService;
+  /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
+  connections: ConnectionsService;
+  /** 团队记忆（team-memory，D6）。 */
+  teamMemory: TeamMemoryService;
 };
 
 /**
@@ -128,10 +149,6 @@ export type App = ApiDeps &
   Services & {
     /** pi 的模型运行时。 */
     models: Models;
-    /** 团队记忆（D6）：`team_memory` 工具的处理函数。 */
-    teamMemory: TeamMemory;
-    /** 技能（D4）：`skill` 工具的处理函数。 */
-    skills: Skills;
     /** 按 cookie 认出网页的 `/ws` 连接是哪个登录会话的，和 HTTP 接口认的是同一个。 */
     authenticate: Authenticate;
     /**
@@ -151,7 +168,7 @@ export function assemble(config: AppConfig): App {
   const messages = createMessagesService({ db, events });
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
-  const teamMemory = createTeamMemory({ db, events });
+  const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
     events,
@@ -172,24 +189,38 @@ export function assemble(config: AppConfig): App {
     models,
     events,
     messages,
-    jobContext: (input) => jobContext(db, input),
+    jobContext: (input) => jobContext({ db, skills, connections }, input),
   });
-  const skills = createSkills({ db, events });
-  const connections = createConnections({
+  const skills = createSkillsService({ db, events });
+  const pool = createPool({
+    db,
+    events,
+    ...(config.reservedEnv && { reservedEnv: config.reservedEnv }),
+  });
+  const connections = createConnectionsService({
     db,
     hub,
     events,
     messages,
-    ...(config.reservedEnv && { reservedEnv: config.reservedEnv }),
+    pool,
     settled: runs.settled,
   });
-  const routines = createRoutines({
+  const defaultTimezone = async () => (await readSettings(db)).defaultTimezone;
+  const scheduler = createScheduler({
     db,
-    runs,
     events,
+    dispatch: runs.dispatch,
+    onEnded: runs.onEnded,
+    defaultTimezone,
+    clock: config.clock,
+  });
+  const routines = createRoutinesService({
+    db,
+    events,
+    scheduler,
+    defaultTimezone,
     serverUrl,
     fallbackUrl: config.fallbackUrl,
-    ...(config.clock && { clock: config.clock }),
   });
   const files = createFileStore(db, config.filesDir);
   const bots = createBotsService({
@@ -233,6 +264,8 @@ export function assemble(config: AppConfig): App {
     providers,
     machines,
     persist,
+    skills,
+    teamMemory,
   };
 
   const http = new Hono();
@@ -245,8 +278,6 @@ export function assemble(config: AppConfig): App {
   return {
     ...deps,
     models,
-    teamMemory,
-    skills,
     authenticate: async (cookie) => {
       const session = await account.findSession(cookie);
       return session && { sessionId: session.id, member: session.member };
@@ -311,22 +342,22 @@ function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     chatsApi(deps),
     messagesApi(deps),
-    memoryApi(deps),
+    createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings),
     createProvidersRoutes(deps.providers),
-    routinesApi(deps),
+    createRoutinesRoutes(deps.routines, deps.serverUrl),
     // 0.2 的七条功能，各一个文件（PRD 6.1 节的分工表）。
     deliverablesApi(deps),
     filesApi(deps),
     readsApi(deps),
-    skillsApi(deps),
-    connectionsApi(deps),
+    createSkillsRoutes(deps.skills, deps.hub),
+    createConnectionsRoutes(deps.connections),
     createOverviewRoutes(deps.overview),
     uploadsApi(deps),
   ];
   for (const route of routes) api.route("/api", route);
 
-  api.route("/", hooksApi(deps));
+  api.route("/", createHookRoutes(deps.routines));
 
   api.all("/api/*", () => {
     throw new AppError("not-found", "没有这个接口");
