@@ -66,7 +66,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 
   | 包 | 别名 |
   |---|---|
-  | server | `#core/*`、`#features/*`、`#testing/*` |
+  | server | `#core/*`、`#features/*`、`#testing/*`，以及精确别名 `#app.ts` |
   | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#machine/*`、`#cli/*` |
   | web | `#pages/*`、`#views/*`、`#components/*`、`#lib/*`、`#design/*` |
   | protocol | `#common/*`、`#runner/*` |
@@ -74,7 +74,8 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   写法示例：`import { presentBot } from "#features/bots/bots.presenter.ts"`，扩展名照常写 `.ts`。
 
   server 的 `cli/` 只放终端子命令的入口，由 `package.json` 的 `exports` 指向，没有别处引用，所以不设别名。
-  `src` 根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts` 是进程入口和装配，也不设目录别名：`core/`、`features/` 不引用它们。
+  `src` 根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts` 是进程入口和装配，不设目录别名：`core/`、`features/` 不引用它们，它们之间用 `./`。
+  `#app.ts` 是只对应根目录 `app.ts` 一个文件的精确别名，给 `testing/app.ts` 引用 `app.ts`（调用 `assemble`）用，这样 `testing/` 也不写 `../`。
 - 跨包用包名，并在本包的 `package.json` 里声明依赖。
 
 ### 校验外部数据（zod）
@@ -146,7 +147,8 @@ apps/server/src/
 ├── job-context.ts       下发任务时由各功能提供的字段，一种一行。由 app.ts 交给 runs，功能不 import 它
 ├── core/                不认识任何具体功能；需要业务能力时（比如用 cookie 认成员），由 app.ts 把函数传进来
 │   ├── db/
-│   │   ├── client.ts    连接、检查版本、执行迁移；Db、Executor（Db 或事务对象）类型；byBytes、pgErrorCode
+│   │   ├── client.ts    连接、检查版本、执行迁移；Db、Executor（Db 或事务对象）类型；byBytes（按字节排序）、
+│   │   │                pgErrorCode（按错误码认数据库错误）、pgConstraint（按约束名认数据库错误，一张表有几个外键时分清是哪一个）
 │   │   └── schema/      表定义，一组相关的表一个文件：account、machines、bots、chats、routines、settings、files、skills、connections；
 │   │                    columns.ts 是这些文件共用的列写法；index.ts 汇总，给 Drizzle 和 drizzle-kit 用
 │   ├── http/            env.ts（ApiEnv、当前成员）、cookie.ts（登录会话的 cookie）、server-url.ts（server 地址的推断）、
@@ -154,10 +156,12 @@ apps/server/src/
 │   │                    runner-job.ts（任务令牌鉴权）
 │   ├── ws/              sockets.ts（/ws 和 /ws/runner 两个入口）、events.ts（推给网页的事件）
 │   ├── hub/             hub.ts：runner 的连接、任务下发与事件汇总、任务令牌、按 tools.ts 的表分发 call
-│   ├── llm/             llm.ts：和 pi 打交道的代码只在这里：凭证和模型目录、模型转发、网页登录
+│   ├── llm/             llm.ts：和 pi 打交道的代码只在这里：凭证和模型目录、模型转发、网页登录，
+│   │                    以及 runPiAuth（minibot auth 经它调 pi 自己的 auth 命令）
 │   └── errors.ts        AppError
 ├── features/            一个功能一个目录（见下面两张表）
-├── cli/                 终端子命令：auth.ts（minibot auth）、reset-password.ts（minibot reset-password）、service.ts（--install-service）
+├── cli/                 终端子命令：auth.ts（minibot auth：用法和参数检查，调 pi 的一步在 core/llm 的 runPiAuth）、
+│                        reset-password.ts（minibot reset-password）、service.ts（--install-service）
 └── testing/             只给测试用：database.ts（临时数据库）、client.ts（测试客户端）、runner.ts（假 runner、假的 WebSocket）、
                          models.ts（假模型）、app.ts（testDeps）、mcp-fake.ts（假 MCP 服务），和跨多个功能的端到端测试 m0.test.ts
 ```
@@ -365,9 +369,9 @@ apps/web/src/
 
 - `pages/` 取数据，`views/` 只显示。设计稿给 views 喂假数据就能跑起来，所以 views 和 components 不能直接取数据。这一条是我们自己的业务要求：bulletproof-react 让功能组件自己取数据，这一点我们不照搬。
 - 很多处都要、又不便一层层传的数据，由页面经 Provider 放进来，组件只读 Provider：每个 Bot 选的头像（`BotLooksProvider`）、预览文件时怎么取文字内容（`FileTextProvider`）。登录后的外框（`pages/shell.tsx`）放真的，设计稿的外框放假的。
-- 每个领域的查询写成一个 query factory：只有查询键的条目用来分层和作废缓存，叶子条目用 `queryOptions` 生成（TanStack Query 官方文档、TkDodo 的「The Query Options API」）。查询键不再集中放在一个文件里。
+- 每个领域的查询写成一个 query factory：只有查询键的条目用来分层和作废缓存，叶子条目用 `queryOptions` 生成（TanStack Query 官方文档、TkDodo 的「The Query Options API」）。没有集中放查询键的文件。
   - 写法：`lib/<领域>/queries.ts` 导出 `<领域>Queries`，如 `botQueries.list()`、`chatQueries.messages(chatId)`；只有键的条目叫 `all` 或 `allXxx`，如 `skillQueries.all()`、`chatQueries.allMessages()`。修改（`useXxx()`）写在同一个文件里。
-  - 键的值沿用拆分前的，没有按领域加前缀：`changed` 事件作废的范围因此不变。`changed` 的每种资源对应哪个键，写在 `lib/live/events.ts` 的一张表里。
+  - 键的值不按领域加前缀，用资源本身的名字，如设置这个领域的两个键是 `["settings"]` 和 `["providers"]`。`changed` 的每种资源作废哪个键，写在 `lib/live/events.ts` 的一张表里。
 - 会发请求、读写缓存的 hook 也只给 `pages/` 用（`chats/use-read-tracking.ts`、`notify/use-notifications.ts`、`settings/use-model-login.ts`），lint 按文件名列出它们。
 - `/ws` 推来的事件由纯函数合进缓存，形式是 `(旧数据, 事件) => 新数据`，并写测试（t3code 的 `shellReducer`、outline 的 WebsocketProvider）。
 - 只给一个组件用的纯逻辑，放在这个组件旁边的 `<组件名>.logic.ts`，测试写在它旁边（t3code 的做法）。
@@ -471,11 +475,11 @@ packages/protocol/src/
 | 全部 | 跨包引用用包名，不用相对路径指到别的包的 `src/` | 原有约定 |
 | 全部 | 注释只用中文；`src/` 里每个文件开头有模块注释、每个导出前有 JSDoc（测试文件不查后两条） | DeepSeek Harness 的注释规范（AGENTS.md「注释」） |
 | server、runner、web | 不写 `../` 相对导入，跨目录用 `#` 别名 | twenty 禁止 `../` |
-| server | `drizzle-orm` 和表定义只能在 `*.repository.ts`、`core/db/`、`testing/`、测试文件里 import；只引类型的不算 | n8n 的 `typeorm-persistence-boundary` |
-| server | `hono` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/`、`core/ws/`、`testing/` 里 import | nodebestpractices：web 框架只出现在入口层 |
-| server | `*.routes.ts`、`*.tool.ts` 不能 import repository | n8n 的 `no-repository-in-public-api-handler` |
-| server | `core/` 不能 import `features/` | woodpecker 的 depguard |
-| server | pi 的包只能在 `core/llm/` 里 import | 原有约定 |
+| server | 正式代码里，`drizzle-orm` 和表定义只能在 `features/**/*.repository.ts`、`core/db/**` 里 import；只引类型的不算 | n8n 的 `typeorm-persistence-boundary` |
+| server | 正式代码里，`hono`、`hono/**`、`@hono/**` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/**`、`core/ws/**` 里 import | nodebestpractices：web 框架只出现在入口层 |
+| server | 正式代码里，`*.routes.ts`、`*.tool.ts` 不能 import repository | n8n 的 `no-repository-in-public-api-handler` |
+| server | 正式代码里，`core/` 不能 import `features/` | woodpecker 的 depguard |
+| server | 正式代码里，pi 的包只能在 `core/llm/**` 里 import；只引类型的也算 | 原有约定 |
 | runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
 | runner | `features/` 里的功能之间不互相 import | 原有约定 |
 | runner | 只有名单里的文件能 import `node:child_process`：`tools/bash.ts`、`machine/ledger.ts` | coder 的 `noExecInAgent` |
@@ -493,6 +497,18 @@ packages/protocol/src/
 - web 分四段：`apps/web/src/**` 全部文件；`pages/` 多一条不引用 `design/`；`lib/` 再多一条不引用界面；`views/`、`components/` 多一条不取数据。
   会发请求、读写缓存的 hook 在最后这段里按文件名列出，新写这类 hook 时加进去。
 
-server 的规则管 `apps/server/src/**` 的全部文件，包括根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts`，以及 `cli/`、`testing/`：
-- drizzle 和表定义的那条，只引类型的不算（`allowTypeImports`）。pi 的那条不放过类型。
-- 测试文件（`*.test.ts`）要直接查表、起 HTTP 服务、建假模型来断言，只守 `../` 和跨包引用。
+server 的规则管 `apps/server/src/**` 的全部代码，包括根目录的 `main.ts`、`app.ts`、`tools.ts`、`job-context.ts`，以及 `cli/`、`testing/`：
+- 全部文件：跨包用包名；不写 `../`。
+- 正式代码，也就是 `testing/**` 和 `*.test.ts` 以外的文件，另外守表里 server 的五条：
+  - `drizzle-orm` 和表定义只能在 `features/**/*.repository.ts`、`core/db/**` 里 import，只引类型的不算（`allowTypeImports`）；
+  - `hono`、`hono/**`、`@hono/**` 只能在 `*.routes.ts`、`app.ts`、`main.ts`、`core/http/**`、`core/ws/**` 里 import；
+  - pi 的包只能在 `core/llm/**` 里 import，只引类型的也算；
+  - `core/` 不 import `features/`；
+  - routes、tool 不 import repository。
+- `testing/` 和测试文件只守「全部文件」那两条：它们要直接查表、用 pi 建假模型。
+- `overrides` 一共 10 段，后写的盖过先写的：
+  - 第一段是 `apps/server/src/**`：「全部文件」那两条，加上正式代码的默认限制，drizzle、表定义、hono、pi 都不许；
+  - 中间八段按文件放开它能用的那一项，或者多加一条，其余照抄：`app.ts` 和 `main.ts` 放开 hono；repository 放开 drizzle 和表定义；
+    routes 放开 hono，多一条不 import repository；tool 多一条不 import repository；`core/**` 多一条不 import `features/`；
+    在这条之上，`core/db/**` 放开 drizzle 和表定义，`core/http/**` 和 `core/ws/**` 放开 hono，`core/llm/**` 放开 pi；
+  - 最后一段是 `testing/**` 和 `*.test.ts`，只留「全部文件」那两条。
