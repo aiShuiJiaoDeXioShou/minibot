@@ -546,7 +546,7 @@ minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
 
 ## 5. 注册成系统服务（Linux systemd）
 
-> **没有实测。** 这一节对照 `packages/service/src/index.ts`、`apps/server/src/service.ts`、`apps/runner/src/service.ts` 写成，生成的 unit 文件内容是用这几段代码实际生成的；但在真实的 Linux 和 systemd 上，写 `/etc`、调用 `systemctl` 的部分一次都没有执行过。第一次用时请留意输出，出了问题按下面的「手动检查」排查。
+> **没有实测。** 这一节对照 `packages/service/src/index.ts`、`apps/server/src/service.ts`、`apps/runner/src/cli/service.ts` 写成，生成的 unit 文件内容是用这几段代码实际生成的；但在真实的 Linux 和 systemd 上，写 `/etc`、调用 `systemctl` 的部分一次都没有执行过。第一次用时请留意输出，出了问题按下面的「手动检查」排查。
 
 `--install-service` 只支持运行 systemd 的 Linux。在 macOS 或容器里执行会提示 `--install-service 只支持 Linux（systemd）…` 或 `这台机器没有运行 systemd …` 并退出。
 

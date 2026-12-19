@@ -20,7 +20,7 @@
 | TypeScript 严格选项、`#` 别名 | 已完成 |
 | `packages/protocol` 改用 zod | 已完成 |
 | web | 已完成 |
-| runner | 未开始 |
+| runner | 已完成 |
 | server | 未开始 |
 | lint 规则 | 未开始 |
 
@@ -230,21 +230,34 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 
 ```text
 apps/runner/src/
-├── main.ts          进程入口：解析参数、读机器凭证、启动连接
+├── main.ts          进程入口：解析参数、读机器凭证、建好连接和任务、开始连接；收到终止信号时先停掉执行中的任务
 ├── bin.ts           可执行文件 minibot-runner 的入口
-├── connection/      和 server 的连接：握手、断线重连、发件箱补发、call/result
-├── jobs/            一次任务：并发任务的状态、pi.ts（和 pi 打交道的代码只在这里）、sessions.ts、prompt.ts
-├── tools/           四个基本工具，一个工具一个文件：bash.ts、read.ts、write.ts、edit.ts；tools.ts 是登记处
-├── features/        每条功能的工具、系统提示词段落、开始前的准备；features.ts 是登记处
-├── machine/         本机的数据：home.ts、ledger.ts、oplog.ts
-└── cli/             launch.ts、reject.ts、service.ts
+├── connection/      和 server 的连接
+│   ├── connection.ts  握手、断线重连、收到 welcome 后补发发件箱、按种类分派 server 发来的消息
+│   └── calls.ts       由 server 执行的工具调用：call/result，重连后重发
+├── jobs/            一次任务
+│   ├── job-state.ts   并发任务的状态和各自的发件箱，状态怎么变写在文件开头
+│   ├── jobs.ts        处理 job、steer、abort、ack：准备、交给 pi 执行、报回 done
+│   ├── pi.ts          和 pi 打交道的代码只在这里
+│   ├── sessions.ts    会话文件和上下文压缩
+│   └── prompt.ts      系统提示词
+├── tools/           四个基本工具，一个工具一个文件
+│   ├── bash.ts  read.ts  write.ts  edit.ts
+│   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
+│   └── tools.ts       登记处
+├── features/        每条功能的工具、系统提示词段落、开始前的准备，一条功能一个文件；features.ts 是登记处
+│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts
+├── machine/         本机的数据：home.ts（数据目录、机器凭证）、ledger.ts（台账）、oplog.ts（操作日志）、
+│                    memory.ts（Bot 记忆在机器上的那份，和 server 上主本的同步）
+└── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
 ```
 
-- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。
-- 并发任务的状态集中写在 `jobs/` 里的一个文件（n8n 的 `task-state.ts`）。
-- 一个工具一个文件，导出参数 schema、说明文字和执行函数，再在一处登记（pi 的 `core/tools/`）。
-- `features/` 里的功能之间不互相引用。
-- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）。
+- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
+- 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
+- 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
+- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有工具和提示词段落，由 `jobs/jobs.ts` 在任务开始和结束时直接调用，和台账一样放在 `machine/`。
+- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：`tools/bash.ts` 和 `machine/ledger.ts`。
+- 版本号由 `main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
 
 ## 5. web
 
@@ -368,3 +381,8 @@ packages/protocol/src/
 | 全部 | 不写 `../` 相对导入，跨目录用 `#` 别名 | twenty 禁止 `../` |
 
 能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`。
+
+- `overrides` 里的同名规则会整个替换前面的配置，后面的段落盖过前面的。所以一个文件落在几段里时，最后那一段要把它该有的限制全部写上，包括全局那条「跨包引用请用包名」。
+- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`、`machine/ledger.ts`）去掉 `node:child_process` 那条。
+- 「功能之间不互相引用」写成 `["./**", "!./features.ts", "#features/**", "!#features/features.ts"]`：`!` 开头的是例外。测试不在这一段里：功能的测试要引用被测的那个文件（如 `mcp.test.ts` 引用 `./mcp.ts`），这个写法分不出引用的是自己还是别的功能。
+- 包名的写法用 `**`，例如 `@earendil-works/**`：`@earendil-works/*` 拦不住 `@earendil-works/pi-ai/oauth` 这样的深层导入。
