@@ -14,11 +14,17 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Hello, REJECT_REASON } from "@minibot/protocol";
-import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "#core/db/client.ts";
-import type { Events } from "#core/ws/events.ts";
 import { type Admission, storable } from "#core/hub/hub.ts";
-import { bots, machines } from "#core/db/schema/index.ts";
+import type { Events } from "#core/ws/events.ts";
+import {
+  deleteMachines,
+  findCredential,
+  hasNamesake,
+  insertMachine,
+  moveBots,
+  otherHosts,
+} from "./machines.repository.ts";
 
 const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
 
@@ -37,29 +43,20 @@ export function sameSecret(a: string, b: string): boolean {
 }
 
 /**
- * 创建握手鉴权，结果交给 `createHub`。
- * @param joinKey 现在生效的团队加入密钥，每次有新机器加入时调用一次，所以更换后立刻按新的核对
- * @param hostKey 主机加入密钥，只交给 server 自己拉起的主机 runner
- * @param events 新机器登记好、主机接替之后往网页发 `changed`
- * @returns `admit`：接受时 `hello.host` 已换成表里记的值，新机器还带着发给它的凭证；拒绝时带着 `REJECT_REASON` 里的原因。
- *   查库或写库出错时 Promise 失败，这时不该把 runner 当成被拒绝（它下次重连还能成功）
+ * 创建握手鉴权这一层，它的 `admit` 交给 `createHub`。一个 server 进程只建一个（`app.ts`）。
+ * @param deps `joinKey` 取现在生效的团队加入密钥，每次有新机器加入时调用一次，所以更换后立刻按新的核对；
+ *   `hostKey` 是主机加入密钥，只交给 server 自己拉起的主机 runner；`events` 用来在新机器登记好、主机接替之后往网页发 `changed`
  */
-export function createMachineAuth({
-  db,
-  events,
-  joinKey,
-  hostKey,
-}: {
+export function createMachineAuthService(deps: {
   db: Db;
   events: Events;
   joinKey: () => string;
   hostKey: string;
-}): (hello: Hello) => Promise<Admission> {
+}) {
+  const { db, events, joinKey, hostKey } = deps;
+
   async function reconnect(hello: Hello, credential: string): Promise<Admission> {
-    const [row] = await db
-      .select({ hash: machines.credentialHash, isHost: machines.isHost })
-      .from(machines)
-      .where(eq(machines.id, hello.machineId));
+    const row = await findCredential(db, hello.machineId);
     if (!row) return { ok: false, reason: REJECT_REASON.unknown };
     // 存的是十六进制的哈希，长度固定，直接比两段哈希的字节。
     const ok = timingSafeEqual(
@@ -78,48 +75,29 @@ export function createMachineAuth({
     const id = hello.machineId;
     const at = new Date();
     const result = await db.transaction(async (tx) => {
-      const replaced = host
-        ? await tx
-            .select({ id: machines.id, name: machines.name })
-            .from(machines)
-            .where(and(eq(machines.isHost, true), ne(machines.id, id)))
-        : [];
-      const inserted = await tx
-        .insert(machines)
-        .values({
-          id,
-          // 文字来自 runner，存不进数据库的字符（0 字节等）去掉，不然这台机器一直加入不了。
-          name: replaced[0]?.name ?? storable(hello.name),
-          os: storable(hello.os),
-          arch: storable(hello.arch),
-          runnerVersion: storable(hello.version),
-          isHost: host,
-          credentialHash: hashCredential(credential),
-          ledger: storable(hello.ledger),
-          ledgerSyncedAt: at,
-          lastSeenAt: at,
-        })
-        .onConflictDoNothing()
-        .returning({ id: machines.id });
-      if (inserted.length === 0) return undefined;
+      const replaced = host ? await otherHosts(tx, id) : [];
+      const inserted = await insertMachine(tx, {
+        id,
+        // 文字来自 runner，存不进数据库的字符（0 字节等）去掉，不然这台机器一直加入不了。
+        name: replaced[0]?.name ?? storable(hello.name),
+        os: storable(hello.os),
+        arch: storable(hello.arch),
+        runnerVersion: storable(hello.version),
+        isHost: host,
+        credentialHash: hashCredential(credential),
+        ledger: storable(hello.ledger),
+        ledgerSyncedAt: at,
+        lastSeenAt: at,
+      });
+      if (!inserted) return undefined;
       let movedBots = 0;
       if (replaced.length > 0) {
         const old = replaced.map((machine) => machine.id);
-        const moved = await tx
-          .update(bots)
-          .set({ machineId: id })
-          .where(inArray(bots.machineId, old))
-          .returning({ id: bots.id });
-        movedBots = moved.length;
-        await tx.delete(machines).where(inArray(machines.id, old));
+        movedBots = await moveBots(tx, old, id);
+        await deleteMachines(tx, old);
       }
-      const namesake = host
-        ? []
-        : await tx
-            .select({ id: machines.id })
-            .from(machines)
-            .where(and(eq(machines.name, hello.name), ne(machines.id, id)));
-      return { movedBots, namesake: namesake.length > 0 };
+      const namesake = host ? false : await hasNamesake(tx, hello.name, id);
+      return { movedBots, namesake };
     });
     if (!result) return { ok: false, reason: REJECT_REASON.taken };
     console.log(`新机器加入：${hello.name}（${id}）${host ? "，是主机" : ""}`);
@@ -132,8 +110,15 @@ export function createMachineAuth({
     return { ok: true, hello: { ...hello, host }, credential };
   }
 
-  return (hello) => {
-    if (hello.credential !== undefined) return reconnect(hello, hello.credential);
-    return join(hello, hello.joinKey ?? "");
+  return {
+    /**
+     * 认一条 `hello`：带机器凭证的按凭证认，不带的按加入密钥（或主机加入密钥）当成新机器登记。
+     * @returns 接受时 `hello.host` 已换成表里记的值，新机器还带着发给它的凭证；拒绝时带着 `REJECT_REASON` 里的原因。
+     *   查库或写库出错时 Promise 失败，这时不该把 runner 当成被拒绝（它下次重连还能成功）
+     */
+    admit(hello: Hello): Promise<Admission> {
+      if (hello.credential !== undefined) return reconnect(hello, hello.credential);
+      return join(hello, hello.joinKey ?? "");
+    },
   };
 }

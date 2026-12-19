@@ -3,7 +3,8 @@
  * 建过之后它就是普通 Bot，可以改名、删除，删了不会再建：是否建过记在 `settings.host_bot_created`。
  *
  * 要同时满足两个条件才建：已经有第一个账号，主机 runner 已经连上过（`machines` 表里有主机）。哪个先发生不一定，
- * 所以两处各调用一次 `ensure`：建第一个账号之后（`features/account/account.service.ts`），主机的 `hello` 落库之后（`persist.ts`）。
+ * 所以两处各调用一次 `ensure`：建第一个账号之后（`features/account/account.service.ts`），主机的 `hello` 落库之后
+ * （`features/machines/persist.service.ts`）。
  */
 import type { Db } from "#core/db/client.ts";
 import type { Events } from "#core/ws/events.ts";

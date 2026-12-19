@@ -1,5 +1,5 @@
 /**
- * runner 连接与执行中的任务：校验 `hello` 并交给握手鉴权（`createHub` 的第一个参数，见 `machine-auth.ts`）、每台机器只保留最新的一条连接、下发任务、
+ * runner 连接与执行中的任务：校验 `hello` 并交给握手鉴权（`createHub` 的第一个参数，见 `features/machines/machine-auth.service.ts`）、每台机器只保留最新的一条连接、下发任务、
  * 收 `event`/`done` 并拼出 Bot 的回复、发放和回收 `/api/stream` 用的任务令牌。
  *
  * 这里只有执行中的任务：任务一结束就从内存里删掉，结束时的内容经 `onJobEnd` 交出去，由 `runs.ts` 写进 `runs` 和 `messages` 表。
@@ -20,7 +20,7 @@
  * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
  * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
  *
- * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `persist.ts` 和 `runs.ts` 写库。
+ * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `features/machines/persist.service.ts` 和 `runs.ts` 写库。
  * 回调有两个来源：`createHub` 的 `HubOptions`，和之后用 `listen` 登记的；同一件事每一处都会收到，先登记的先收到。
  * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
  */

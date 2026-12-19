@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import { eq } from "drizzle-orm";
-import { hashCredential, sameSecret } from "./machine-auth.ts";
+import { hashCredential, sameSecret } from "./machine-auth.service.ts";
 import { bots, machines } from "#core/db/schema/index.ts";
 import {
   connectRunner,

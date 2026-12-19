@@ -6,7 +6,8 @@
  * 依赖的先后：
  * - `events` 最先建，几乎每个模块都往网页发事件；替 Bot 发消息（`messages`）、建主机 Bot（`hostBot`）接着建，旧模块里也用到它们。
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
- *   hub 报上来的机器、台账、Bot 记忆交给 `persist.ts` 写库；任务的回复和结果由 `runs.ts` 写库，它自己往 hub 上登记回调。
+ *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、台账、Bot 记忆交给
+ *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs.ts` 写库，它自己往 hub 上登记回调。
  * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。
  * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
  *   所以 `features/` 里不 import 旧模块。
@@ -35,6 +36,13 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
 import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
+import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
+import {
+  createMachinesService,
+  type MachinesService,
+} from "#features/machines/machines.service.ts";
+import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
 import type { JoinKeyService } from "#features/settings/join-key.service.ts";
 import { createProvidersRoutes } from "#features/settings/providers.routes.ts";
 import {
@@ -51,7 +59,6 @@ import { connectionsApi } from "./api/connections.ts";
 import { deliverablesApi } from "./api/deliverables.ts";
 import { filesApi } from "./api/files.ts";
 import type { ApiDeps } from "./api/http.ts";
-import { machinesApi } from "./api/machines.ts";
 import { memoryApi } from "./api/memory.ts";
 import { messagesApi } from "./api/messages.ts";
 import { readsApi } from "./api/reads.ts";
@@ -61,8 +68,6 @@ import { uploadsApi } from "./api/uploads.ts";
 import { createConnections } from "./connections.ts";
 import { createFileStore } from "./files.ts";
 import { jobContext } from "./job-context.ts";
-import { createMachineAuth } from "./machine-auth.ts";
-import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
 import { createRuns } from "./runs.ts";
 import { createSkills, type Skills } from "./skills.ts";
@@ -109,6 +114,10 @@ type Services = {
   joinKey: JoinKeyService;
   /** 模型接入（settings）。 */
   providers: ProvidersService;
+  /** 机器的列表、改名、移除（machines）。 */
+  machines: MachinesService;
+  /** runner 上报内容的落库队列（machines）：测试里用 `persist.settled()` 等落库完成。 */
+  persist: PersistService;
 };
 
 /**
@@ -141,15 +150,15 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const messages = createMessagesService({ db, events });
   const hostBot = createHostBotService({ db, events });
-  const persist = createPersist(db, events, hostBot);
+  const persist = createPersistService({ db, events, hostBot });
   const teamMemory = createTeamMemory({ db, events });
-  const admit = createMachineAuth({
+  const machineAuth = createMachineAuthService({
     db,
     events,
     joinKey: joinKey.current,
     hostKey: config.hostKey,
   });
-  const hub = createHub(admit, {
+  const hub = createHub(machineAuth.admit, {
     onConnect: persist.connected,
     onDisconnect: persist.disconnected,
     onLedger: persist.ledger,
@@ -204,11 +213,11 @@ export function assemble(config: AppConfig): App {
     timezoneChanged: () => routines.timezoneChanged(),
   });
   const providers = createProvidersService({ db, models, events });
+  const machines = createMachinesService({ db, hub, events, persist, settled: runs.settled });
   const deps: ApiDeps & Services = {
     db,
     hub,
     events,
-    persist,
     runs,
     routines,
     connections,
@@ -222,6 +231,8 @@ export function assemble(config: AppConfig): App {
     settings,
     joinKey,
     providers,
+    machines,
+    persist,
   };
 
   const http = new Hono();
@@ -296,7 +307,7 @@ function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),
-    machinesApi(deps),
+    createMachinesRoutes(deps.machines),
     createBotsRoutes(deps.bots),
     chatsApi(deps),
     messagesApi(deps),

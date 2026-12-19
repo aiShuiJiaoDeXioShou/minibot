@@ -19,7 +19,6 @@ import type { Hub } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { Connections } from "../connections.ts";
 import type { FileStore } from "../files.ts";
-import type { Persist } from "../persist.ts";
 import type { Routines } from "../routines.ts";
 import type { Runs } from "../runs.ts";
 
@@ -31,8 +30,6 @@ export type ApiDeps = {
   hub: Hub;
   /** 往网页发事件（`/ws`）。数据改动成功之后调用 `events.publish`。 */
   events: Events;
-  /** runner 上报内容的落库队列。移除机器前要等它排空（`persist.settled()`）。 */
-  persist: Persist;
   /** 消息和任务：发消息并唤醒 Bot、取消息、停止任务。删 Bot、移除机器前等它把被停掉的任务存完（`runs.settled()`）。 */
   runs: Runs;
   /** 例行任务：给接口用的列出、启用停用、删除、触发，webhook 的入口，团队默认时区改了之后重排定时。 */

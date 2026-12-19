@@ -15,11 +15,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/llm.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
+import { hostRunnerEnv, hostRunnerExecArgv } from "#features/machines/host-runner.ts";
 import { createJoinKeyService, newJoinKey } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
 import { assemble } from "./app.ts";
 import { startSweeping } from "./files.ts";
-import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
 
 // 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
 function configError(message: string): never {
@@ -106,7 +106,7 @@ let stopping = false;
 let hostRunner: ReturnType<typeof spawn> | undefined;
 
 // 用同一个 Node 和同一个入口文件启动 runner：开发时是 cli.ts，发布后是 dist 里的 cli.js。
-// 参数和环境变量里 server 自己的密钥都去掉，见 host-runner.ts。
+// 参数和环境变量里 server 自己的密钥都去掉，见 `features/machines/host-runner.ts`。
 function spawnHostRunner() {
   const args = [
     ...hostRunnerExecArgv(process.execArgv),

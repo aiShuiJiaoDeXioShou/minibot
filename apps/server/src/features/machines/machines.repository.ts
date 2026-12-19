@@ -1,0 +1,199 @@
+/**
+ * 机器的数据库查询：`machines` 表，加上 runner 报上来的 Bot 记忆写回 `bots` 表、机器列表里每台机器最近的一次任务（`runs` 表）。
+ * 本功能的 `machines.service.ts`（列表、改名、移除）、`machine-auth.service.ts`（握手鉴权、新机器登记）、
+ * `persist.service.ts`（runner 上报的内容落库）共用。
+ */
+import type { RunStatus } from "@minibot/protocol/api";
+import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import type { Executor } from "#core/db/client.ts";
+import { bots, machines, runs } from "#core/db/schema/index.ts";
+
+/** `machines` 表的一行。 */
+export type MachineRow = typeof machines.$inferSelect;
+
+/** 新机器加入时写的列；没写的用表的默认值。 */
+export type NewMachine = Omit<typeof machines.$inferInsert, "createdAt">;
+
+/** 一台机器上最近开始的一次任务：数据库里的状态（不会是 `lost`）和开始的时间。 */
+export type LastRun = { machineId: string; status: Exclude<RunStatus, "lost">; startedAt: Date };
+
+/** 全部机器：主机排第一，其余按加入的先后（同一时刻按 id）。 */
+export async function listMachines(db: Executor): Promise<MachineRow[]> {
+  return db
+    .select()
+    .from(machines)
+    .orderBy(desc(machines.isHost), asc(machines.createdAt), asc(machines.id));
+}
+
+/** 每台机器上最近开始的一次任务，一台一行。还没有过任务的机器没有。 */
+export async function lastRuns(db: Executor): Promise<LastRun[]> {
+  const rows = await db
+    .selectDistinctOn([runs.machineId], {
+      machineId: runs.machineId,
+      status: runs.status,
+      startedAt: runs.startedAt,
+    })
+    .from(runs)
+    .where(isNotNull(runs.machineId))
+    .orderBy(runs.machineId, desc(runs.startedAt));
+  // `where` 已经去掉了没有机器的任务，Drizzle 推不出来。
+  return rows as LastRun[];
+}
+
+/** 一台机器；没有时是 `undefined`。 */
+export async function findMachine(db: Executor, id: string): Promise<MachineRow | undefined> {
+  const [row] = await db.select().from(machines).where(eq(machines.id, id));
+  return row;
+}
+
+/**
+ * 改一台机器的名称。
+ * @returns 有没有这台机器
+ */
+export async function renameMachine(db: Executor, id: string, name: string): Promise<boolean> {
+  const updated = await db
+    .update(machines)
+    .set({ name })
+    .where(eq(machines.id, id))
+    .returning({ id: machines.id });
+  return updated.length > 0;
+}
+
+/** 一台机器上有没有 Bot。 */
+export async function hasBots(db: Executor, machineId: string): Promise<boolean> {
+  const [row] = await db.select({ id: bots.id }).from(bots).where(eq(bots.machineId, machineId));
+  return row !== undefined;
+}
+
+/** 删掉一台机器。上面的 Bot 由外键把 `machine_id` 置空，变成「没有机器」；任务记下的 `machine_id` 也置空。 */
+export async function deleteMachine(db: Executor, id: string): Promise<void> {
+  await db.delete(machines).where(eq(machines.id, id));
+}
+
+/** 一台机器的凭证哈希和它是不是主机；没有这台机器时是 `undefined`。 */
+export async function findCredential(
+  db: Executor,
+  id: string,
+): Promise<{ hash: string; isHost: boolean } | undefined> {
+  const [row] = await db
+    .select({ hash: machines.credentialHash, isHost: machines.isHost })
+    .from(machines)
+    .where(eq(machines.id, id));
+  return row;
+}
+
+/** 除了 `id` 这台以外记成主机的机器：主机换了机器 id 时，新的这台要接替它们。 */
+export async function otherHosts(
+  db: Executor,
+  id: string,
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: machines.id, name: machines.name })
+    .from(machines)
+    .where(and(eq(machines.isHost, true), ne(machines.id, id)));
+}
+
+/**
+ * 插一台新机器。
+ * @returns 插进去了没有；这个 id 已经有一台机器时什么都不改，返回 `false`
+ */
+export async function insertMachine(db: Executor, values: NewMachine): Promise<boolean> {
+  const inserted = await db
+    .insert(machines)
+    .values(values)
+    .onConflictDoNothing()
+    .returning({ id: machines.id });
+  return inserted.length > 0;
+}
+
+/**
+ * 把这几台机器上的 Bot 改挂到 `to` 上。
+ * @returns 改了几个 Bot
+ */
+export async function moveBots(db: Executor, from: string[], to: string): Promise<number> {
+  const moved = await db
+    .update(bots)
+    .set({ machineId: to })
+    .where(inArray(bots.machineId, from))
+    .returning({ id: bots.id });
+  return moved.length;
+}
+
+/** 删掉这几台机器。 */
+export async function deleteMachines(db: Executor, ids: string[]): Promise<void> {
+  await db.delete(machines).where(inArray(machines.id, ids));
+}
+
+/** 除了 `id` 这台以外，有没有别的机器叫 `name`。 */
+export async function hasNamesake(db: Executor, name: string, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: machines.id })
+    .from(machines)
+    .where(and(eq(machines.name, name), ne(machines.id, id)));
+  return row !== undefined;
+}
+
+/** runner 连上时报的、要写回机器表的几项。 */
+export type MachineFacts = Pick<
+  MachineRow,
+  "os" | "arch" | "runnerVersion" | "ledger" | "ledgerSyncedAt" | "lastSeenAt"
+>;
+
+/** 改一台机器的几列。 */
+export async function updateMachine(
+  db: Executor,
+  id: string,
+  changes: Partial<MachineFacts>,
+): Promise<boolean> {
+  const rows = await db
+    .update(machines)
+    .set(changes)
+    .where(eq(machines.id, id))
+    .returning({ id: machines.id });
+  return rows.length > 0;
+}
+
+/**
+ * 保存一个 Bot 的记忆全文和改动时间。
+ * @returns 有没有这个 Bot
+ */
+export async function saveBotMemory(
+  db: Executor,
+  botId: string,
+  memory: string,
+  at: Date,
+): Promise<boolean> {
+  const rows = await db
+    .update(bots)
+    .set({ memory, memoryUpdatedAt: at })
+    .where(eq(bots.id, botId))
+    .returning({ id: bots.id });
+  return rows.length > 0;
+}
+
+/**
+ * 按任务找到它的 Bot，保存记忆全文和改动时间。任务不是在 `machineId` 这台机器上执行的时候不算。
+ * @returns 找到并保存了没有：任务或 Bot 已经被删除、机器对不上时是 `false`
+ */
+export async function saveJobBotMemory(
+  db: Executor,
+  jobId: string,
+  machineId: string,
+  memory: string,
+  at: Date,
+): Promise<boolean> {
+  const rows = await db
+    .update(bots)
+    .set({ memory, memoryUpdatedAt: at })
+    .where(
+      eq(
+        bots.id,
+        db
+          .select({ id: runs.botId })
+          .from(runs)
+          .where(and(eq(runs.id, jobId), eq(runs.machineId, machineId))),
+      ),
+    )
+    .returning({ id: bots.id });
+  return rows.length > 0;
+}
