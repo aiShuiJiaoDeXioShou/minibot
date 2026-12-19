@@ -62,6 +62,12 @@ export type Machine = {
   lastRun?: { status: RunStatus; at: number };
 };
 
+/** Bot 头像：身体形状和颜色（`bot-1` 到 `bot-6` 中的第几个），网页按它画（DESIGN.md「头像」）。 */
+export type BotAvatarLook = {
+  shape: "round" | "squircle" | "pill" | "cloud" | "gear" | "pebble";
+  color: 1 | 2 | 3 | 4 | 5 | 6;
+};
+
 /**
  * 团队里的一个 Bot（D1：Bot 先是团队的成员，机器是它的工作环境）。`model` 是 `provider/id`，没有时用团队的默认模型。
  * `machineId` 是它现在在哪台机器上干活，没有这个字段就是「没有机器」：新建时选了「先不安排」，或者它所在的机器被移除了。
@@ -71,6 +77,8 @@ export type Machine = {
 export type Bot = {
   id: string;
   name: string;
+  /** 新建时选的头像。没有时（选这个功能之前建的 Bot）网页按 id 算一个，同一个 id 总是同一个头像。 */
+  avatar?: BotAvatarLook;
   machineId?: string;
   prompt: string;
   model?: string;
@@ -564,7 +572,14 @@ export type RenameMachineBody = { name: string };
  * `POST /api/bots` 的请求体（D1）。`prompt` 可以是空字符串（先空着，之后在对话里告诉它）。`model` 不写就用默认模型。
  * `machineId` 是让它在哪台机器上干活，不写就是「先不安排」（网页上默认选主机，由网页填上主机的 id）。
  */
-export type CreateBotBody = { name: string; prompt: string; model?: string; machineId?: string };
+export type CreateBotBody = {
+  name: string;
+  prompt: string;
+  model?: string;
+  machineId?: string;
+  /** 选的头像；不写时网页按 id 算一个。 */
+  avatar?: BotAvatarLook;
+};
 
 /**
  * `PATCH /api/bots/:id` 的请求体，只写要改的字段。`model` 写 `null` 表示改回用默认模型。
