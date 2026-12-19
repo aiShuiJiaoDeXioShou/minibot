@@ -3,7 +3,7 @@
  * 大小的写法、把文件名拆成「主体 + 扩展名」（超长时在中间省略、保留扩展名）、按「今天 / 本周 / 更早」分组。
  * 不依赖 React，只引用同目录的文件，`node --test` 可以直接跑。
  */
-import type { RawApi } from "@minibot/protocol/api";
+import type { FileRef, RawApi } from "@minibot/protocol/api";
 
 type FileQuery = RawApi["GET /api/files/:id"]["query"];
 
@@ -15,6 +15,19 @@ export function fileUrl(id: string, inline = false): string {
   const query: FileQuery = inline ? { inline: "1" } : {};
   const search = new URLSearchParams(query).toString();
   return `/api/files/${encodeURIComponent(id)}${search ? `?${search}` : ""}`;
+}
+
+/** 点一个文件后做什么：`preview` 打开占满聊天框的预览，`pdf` 在浏览器里用默认方式打开，`download` 下载后交给系统默认应用。 */
+export type FileAction = "preview" | "pdf" | "download";
+
+/**
+ * 按 `FileRef.preview` 决定点文件后的动作。server 没给 `preview` 的（Word、压缩包、超过 1 MB 的文字等）只能下载。
+ * @param file 只用到 `preview`
+ */
+export function fileAction(file: Pick<FileRef, "preview">): FileAction {
+  if (file.preview === "pdf") return "pdf";
+  if (file.preview !== undefined) return "preview";
+  return "download";
 }
 
 /** 文件大小：「512 B」「48 KB」「3.2 MB」「1.2 GB」。不足 10 的保留一位小数。 */

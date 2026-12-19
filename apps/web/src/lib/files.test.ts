@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileUrl, formatFileSize, groupByDay, splitName } from "./files.ts";
+import { fileAction, fileUrl, formatFileSize, groupByDay, splitName } from "./files.ts";
 
 test("文件的地址：下载和预览", () => {
   assert.equal(fileUrl("a b"), "/api/files/a%20b");
   assert.equal(fileUrl("f1", true), "/api/files/f1?inline=1");
+});
+
+test("点文件的动作：页面内预览、PDF 用浏览器默认方式打开、其余下载", () => {
+  assert.equal(fileAction({ preview: "markdown" }), "preview");
+  assert.equal(fileAction({ preview: "html" }), "preview");
+  assert.equal(fileAction({ preview: "image" }), "preview");
+  assert.equal(fileAction({ preview: "text" }), "preview");
+  assert.equal(fileAction({ preview: "pdf" }), "pdf");
+  assert.equal(fileAction({}), "download");
 });
 
 test("文件大小的写法", () => {

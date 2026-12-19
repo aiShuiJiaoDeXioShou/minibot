@@ -120,12 +120,12 @@ export type BuiltinTool =
  */
 export type ToolName = BuiltinTool | `mcp__${string}`;
 
-/** 成果和附件的预览方式：`text` 按纯文本显示，`markdown` 渲染成 Markdown，`image` 显示成图片；不能预览的没有这个字段。 */
-export type FilePreview = "text" | "markdown" | "image";
+/** 成果和附件的预览方式：`text` 按纯文本显示，`markdown` 渲染成 Markdown，`image` 显示成图片，`html` 在隔离的 iframe 里渲染，`pdf` 打开浏览器默认的 PDF 查看方式；不能预览的没有这个字段。 */
+export type FilePreview = "text" | "markdown" | "image" | "html" | "pdf";
 
 /**
  * server 上存着的一个文件（D2 的成果、D7 的附件共用）。`mime` 是存的时候定下的内容类型；`preview` 由 server 按 `mime` 和
- * 文件名定（文本类且不超过 1 MB 的才是 `text` / `markdown`），网页照它决定显示「预览」与否。
+ * 文件名定（1 MB 以内的文本类、HTML 和 Markdown 是 `text` / `html` / `markdown`，PDF 是 `pdf`，图片是 `image`），网页照它决定怎么打开。
  * 下载和预览的地址由网页按 `RawApi` 里 `GET /api/files/:id` 拼。
  */
 export type FileRef = {

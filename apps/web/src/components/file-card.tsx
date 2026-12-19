@@ -1,6 +1,6 @@
 /**
  * 文件卡片（DESIGN.md「文件卡片」）：成果和附件（D2、D7）共用，只认 `FileRef`，不知道它是成果还是附件。
- * 点卡片：能预览的打开预览弹窗（`file-preview.tsx`），不能预览的直接下载；已删除的点了没反应。
+ * 点卡片：能预览的打开占满页面的预览（`file-preview.tsx`），PDF 用浏览器默认方式打开，不能预览的直接下载；已删除的点了没反应。
  * 图片的缩略图用预览地址（server 只对 PNG、JPEG、GIF、WebP 给 `image`）。
  * 这里还导出文件列表也要用的两个零件：文件名（超长在中间省略、保留扩展名）和 32px 的方块。
  */
@@ -9,7 +9,7 @@ import { useState } from "react";
 import { FilePreviewDialog } from "@/components/file-preview.tsx";
 import { Icon } from "@/components/icon.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { fileUrl, formatFileSize, splitName } from "@/lib/files.ts";
+import { fileAction, fileUrl, formatFileSize, splitName } from "@/lib/files.ts";
 import { cn } from "@/lib/utils.ts";
 
 /** 文件名：超长时省略主体的末尾，扩展名总是看得见。 */
@@ -58,12 +58,12 @@ export function FileThumb({
   );
 }
 
-/** 打开一个文件：能预览的打开弹窗，不能预览的下载。列表和卡片都用它。 */
+/** 打开一个文件：在页面里预览，PDF 在新窗口打开，其余下载。列表和卡片都用它。 */
 export function useFileOpener(file: FileRef) {
   const [open, setOpen] = useState(false);
   return {
-    /** 能预览时是 `true`，这时点击调用 `show`；否则点击应该是下载链接。 */
-    previewable: file.preview !== undefined,
+    /** 点文件后做什么；`preview` 时点击要调 `show`。 */
+    action: fileAction(file),
     show: () => setOpen(true),
     dialog: <FilePreviewDialog file={file} open={open} onOpenChange={setOpen} />,
   };
@@ -136,10 +136,19 @@ export function FileCard({
       <div className={cn("flex h-14 items-center gap-1 pr-2", !removed && "hover:bg-accent")}>
         {removed ? (
           <div className={main}>{body}</div>
-        ) : opener.previewable ? (
+        ) : opener.action === "preview" ? (
           <button type="button" onClick={opener.show} className={cn(main, "cursor-pointer")}>
             {body}
           </button>
+        ) : opener.action === "pdf" ? (
+          <a
+            href={fileUrl(file.id, true)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={main}
+          >
+            {body}
+          </a>
         ) : (
           <a href={fileUrl(file.id)} download={file.name} className={main}>
             {body}
@@ -147,7 +156,7 @@ export function FileCard({
         )}
         {!removed && <DownloadButton file={file} />}
       </div>
-      {!removed && opener.previewable && opener.dialog}
+      {!removed && opener.action === "preview" && opener.dialog}
     </div>
   );
 }

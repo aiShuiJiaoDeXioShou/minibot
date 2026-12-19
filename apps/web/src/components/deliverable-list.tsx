@@ -87,10 +87,14 @@ function Row({
     "flex min-w-0 flex-1 basis-0 items-center gap-3 self-stretch py-2 text-left max-md:basis-full";
   return (
     <li className="flex min-h-14 flex-wrap items-center gap-x-3 border-b px-4 last:border-b-0 hover:bg-accent max-md:pb-2">
-      {opener.previewable ? (
+      {opener.action === "preview" ? (
         <button type="button" onClick={opener.show} className={`${main} cursor-pointer`}>
           {body}
         </button>
+      ) : opener.action === "pdf" ? (
+        <a href={fileUrl(file.id, true)} target="_blank" rel="noopener noreferrer" className={main}>
+          {body}
+        </a>
       ) : (
         <a href={fileUrl(file.id)} download={file.name} className={main}>
           {body}
@@ -131,7 +135,7 @@ function Row({
           )}
         </span>
       </div>
-      {opener.previewable && opener.dialog}
+      {opener.action === "preview" && opener.dialog}
       {onDelete && (
         <AlertDialog
           open={confirming}

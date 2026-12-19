@@ -5,7 +5,7 @@
  * 安全上的几个选择：文件内容来自 Bot 所在的机器或成员的上传，和网页同源，浏览器直接打开它就能读到登录的 cookie 能读的一切。所以
  * - 只有 `FileRef.preview` 有值的（server 存的时候自己按内容判断的，见 `files.ts` 的 `detectMime`、`filePreview`）才按 `inline` 返回；
  *   其余的即使带了 `inline=1` 也按下载返回。
- * - 预览文字（含 Markdown）一律是 `text/plain; charset=utf-8`，浏览器不会把它当页面；图片只有 PNG、JPEG、GIF、WebP。
+ * - 预览文字（含 Markdown、HTML）一律是 `text/plain; charset=utf-8`，浏览器不会把它当页面；图片只有 PNG、JPEG、GIF、WebP；PDF 按 `application/pdf` 内联返回，交给浏览器默认的 PDF 查看方式。
  * - 每个响应都带 `X-Content-Type-Options: nosniff`（不让浏览器自己猜类型）和不许执行任何东西的 `Content-Security-Policy`（`sandbox`）。
  * - 下载用 `Content-Disposition: attachment`，文件名同时给 ASCII 的 `filename` 和 UTF-8 的 `filename*`（RFC 6266），中文名也对。
  */
@@ -50,7 +50,9 @@ export function filesApi({ files }: ApiDeps) {
     const type = inline
       ? ref.preview === "image"
         ? row.mime
-        : "text/plain; charset=utf-8"
+        : ref.preview === "pdf"
+          ? "application/pdf"
+          : "text/plain; charset=utf-8"
       : isTextMime(row.mime)
         ? `${row.mime}; charset=utf-8`
         : row.mime;

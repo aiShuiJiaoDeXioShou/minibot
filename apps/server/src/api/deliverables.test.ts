@@ -168,7 +168,7 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     assert.match(preview.headers.get("content-disposition")!, /^inline;/);
   });
 
-  test("图片按开头的字节认；HTML、SVG、伪装成 PNG 的 HTML 都只能下载", async () => {
+  test("图片按开头的字节认；HTML 在沙箱里渲染，SVG、伪装成 PNG 的 HTML 不能按页面预览", async () => {
     const png = await deliver(PNG, name("chart.png"));
     const pngId = ((await reply()).parts.at(-1) as Extract<Part, { kind: "deliverable" }>).file;
     assert.equal(png.status, 200);
@@ -176,17 +176,28 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     const img = await download(pngId.id, "?inline=1");
     assert.equal(img.headers.get("content-type"), "image/png");
 
-    for (const [file, body] of [
-      ["page.html", "<script>alert(1)</script>"],
-      ["logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
-    ] as const) {
-      assert.equal((await deliver(body, name(file))).status, 200);
-      const ref = ((await reply()).parts.at(-1) as Extract<Part, { kind: "deliverable" }>).file;
-      assert.equal(ref.preview, undefined, file);
-      const res = await download(ref.id, "?inline=1");
-      assert.match(res.headers.get("content-disposition")!, /^attachment;/, file);
-      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
-    }
+    assert.equal((await deliver("<script>alert(1)</script>", name("page.html"))).status, 200);
+    const html = ((await reply()).parts.at(-1) as Extract<Part, { kind: "deliverable" }>).file;
+    assert.deepEqual([html.mime, html.preview], ["text/html", "html"]);
+    const htmlPreview = await download(html.id, "?inline=1");
+    assert.equal(htmlPreview.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.match(htmlPreview.headers.get("content-disposition")!, /^inline;/);
+    assert.match(htmlPreview.headers.get("content-security-policy")!, /sandbox/);
+
+    assert.equal(
+      (
+        await deliver(
+          '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+          name("logo.svg"),
+        )
+      ).status,
+      200,
+    );
+    const svg = ((await reply()).parts.at(-1) as Extract<Part, { kind: "deliverable" }>).file;
+    assert.equal(svg.preview, undefined);
+    const svgRes = await download(svg.id, "?inline=1");
+    assert.match(svgRes.headers.get("content-disposition")!, /^attachment;/);
+    assert.equal(svgRes.headers.get("x-content-type-options"), "nosniff");
     // 伪装成 PNG 的 HTML 不是图片，预览只会是纯文本
     assert.equal(
       (await deliver("<html><script>alert(1)</script></html>", name("fake.png"))).status,

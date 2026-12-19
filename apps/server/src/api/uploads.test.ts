@@ -136,8 +136,8 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     const image = await upload("截图.txt", png);
     assert.deepEqual([image.body.mime, image.body.preview], ["image/png", "image"]);
     const html = await upload("page.html", "<script>alert(1)</script>");
-    // HTML 这类能带脚本的记成原来的类型，但不能预览，只能下载（见 `files.ts` 的 `filePreview`）。
-    assert.deepEqual([html.body.mime, html.body.preview], ["text/html", undefined]);
+    // HTML 记成原来的类型，网页在沙箱 iframe 里渲染；server 预览时仍按纯文本返回。
+    assert.deepEqual([html.body.mime, html.body.preview], ["text/html", "html"]);
     const [row] = await t.db.select().from(files).where(eq(files.id, log.body.id));
     assert.ok(row!.uploadedBy);
   });

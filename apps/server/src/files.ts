@@ -77,7 +77,7 @@ const BINARY_SIGNATURES: [mime: string, magic: Buffer][] = [
 ];
 
 // 能读成文字的文件按扩展名给的类型；不在表里、但内容是 UTF-8 文字的是 `text/plain`。
-// HTML、SVG、XML 能在浏览器里执行脚本，类型照实写，但不预览（`filePreview`），只能下载。
+// HTML、SVG、XML 能在浏览器里执行脚本，类型照实写；HTML 预览时仍按纯文本返回，由网页放进沙箱 iframe，SVG、XML 只能下载。
 const TEXT_MIME_BY_EXT: Record<string, string> = {
   md: "text/markdown",
   markdown: "text/markdown",
@@ -155,12 +155,15 @@ export function isTextMime(mime: string): boolean {
 }
 
 /**
- * 按存下时判断的内容类型（`detectMime`）和大小决定网页上怎么预览（`FileRef.preview`）：PNG、JPEG、GIF、WebP 是图片；
- * Markdown 渲染；其余的文字类型按纯文本显示，超过 1 MB 的不预览。HTML、SVG、XML 不预览，只能下载。
+ * 按存下时判断的内容类型（`detectMime`）和大小决定网页上怎么打开（`FileRef.preview`）：PNG、JPEG、GIF、WebP 是图片；
+ * Markdown 渲染；HTML 在隔离的 iframe 里渲染（仍按纯文本返回内容，不让浏览器直接当页面执行）；其余的文字类型按纯文本显示，
+ * 超过 1 MB 的文字和 HTML 不预览。PDF 交给浏览器默认的 PDF 查看方式；SVG、XML 等能执行脚本的不预览，只能下载。
  * @returns 不能预览时返回 `undefined`
  */
 export function filePreview(mime: string, size: number): FilePreview | undefined {
   if (IMAGE_SIGNATURES.some(([image]) => image === mime)) return "image";
+  if (mime === "application/pdf") return "pdf";
+  if (mime === "text/html") return size <= PREVIEW_TEXT_MAX ? "html" : undefined;
   if (!isTextMime(mime) || ACTIVE_MIME.has(mime)) return undefined;
   if (size > PREVIEW_TEXT_MAX) return undefined;
   return mime === "text/markdown" ? "markdown" : "text";
