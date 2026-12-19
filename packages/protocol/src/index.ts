@@ -44,6 +44,20 @@ export const REJECT_REASON = {
   removed: "这台机器已经从 minibot 里移除，它的机器凭证已作废",
 } as const;
 
+/**
+ * Bot 的思考强度：关、低、中、高，对应 pi 的 `ThinkingLevel` 里同名的四档（pi 另有的 `minimal`、`xhigh` 不用）。
+ * 每个 Bot 一个值，默认 `off`。
+ */
+export const THINKING_LEVELS = ["off", "low", "medium", "high"] as const;
+
+/** `THINKING_LEVELS` 里的一档。 */
+export type Thinking = (typeof THINKING_LEVELS)[number];
+
+/** 是不是 `THINKING_LEVELS` 里的一档。别的字符串（包括 pi 的 `minimal`、`xhigh`）和非字符串都不算。 */
+export function isThinking(value: unknown): value is Thinking {
+  return (THINKING_LEVELS as readonly unknown[]).includes(value);
+}
+
 /** 任务结束时的状态。 */
 export type JobStatus = "succeeded" | "failed" | "cancelled";
 
@@ -276,6 +290,8 @@ export type JobAttachment = {
  *   `attachments`：触发这次任务的消息里的附件（D7，作为背景带上的旧消息里的附件不在这里）。都可以是空数组。
  * - `machineName`：这台机器在 server 上的名称（成员在网页上改过的名字，对话里的「换到了 …」用的也是它）。
  *   runner 写进系统提示词；没有这个字段时用 runner 自己的 `--name`。
+ * - `thinking`：这次任务的思考强度，runner 作为 pi 的 `thinkingLevel` 交给主任务（压缩上下文的那次请求不思考）。
+ *   Bot 设成「关」、或者这次用的模型不支持思考（pi 模型目录里 `reasoning` 为假）时没有这个字段，等于 `off`。
  */
 export type Job = {
   type: "job";
@@ -285,6 +301,7 @@ export type Job = {
   machineName?: string;
   bot: { id: string; name: string; prompt: string };
   model: JobModel;
+  thinking?: Thinking;
   teamMemory: string;
   botMemory: string;
   skills: JobSkill[];
@@ -596,6 +613,7 @@ const serverMessage = tagged("type", {
     token: str,
     bot: shape({ id: str, name: str, prompt: str }),
     model: shape({ provider: str, id: str, contextWindow: count, input: optional(strings) }),
+    thinking: optional(isThinking),
     teamMemory: str,
     botMemory: str,
     skills: (v) => Array.isArray(v) && v.every(shape({ name: str, description: str, owner })),

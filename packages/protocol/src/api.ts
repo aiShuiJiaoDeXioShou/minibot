@@ -13,7 +13,7 @@
  * - 登录态是 HttpOnly 的 cookie，网页不用自己带；除 `Api` 里注明「不用登录」的接口外，没登录一律 401。
  * - 列表接口返回全量，不分页；只有对话里的消息分页。
  */
-import type { JobStatus } from "./index.ts";
+import type { JobStatus, Thinking } from "./index.ts";
 
 /**
  * 几处上限的取值。这个文件只有类型，取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
@@ -73,6 +73,7 @@ export type BotAvatarLook = {
  * `machineId` 是它现在在哪台机器上干活，没有这个字段就是「没有机器」：新建时选了「先不安排」，或者它所在的机器被移除了。
  * `memory` 是 Bot 记忆全文（Markdown），主本在 server 上：任务下发时带给 runner，任务结束时有变化就报回来存下（PRD 6.4）。
  * 网页只读；`memoryUpdatedAt` 是最近一次被 Bot 改动的时间，从没改过时没有。
+ * `thinking` 是思考强度，新建的 Bot 是 `off`。它实际用的模型不支持思考时，值照旧保留，只是任务里不带。
  */
 export type Bot = {
   id: string;
@@ -82,6 +83,7 @@ export type Bot = {
   machineId?: string;
   prompt: string;
   model?: string;
+  thinking: Thinking;
   /** 这个 Bot 自己的对话。 */
   chatId: string;
   memory: string;
@@ -345,6 +347,8 @@ export type Provider = {
   auth: AuthMethod[];
   /** 接入后可选的模型，`provider/id` 的形式。 */
   models: string[];
+  /** `models` 里支持思考的那些（pi 模型目录里 `reasoning` 为真），同样是 `provider/id`。 */
+  thinkingModels: string[];
 };
 
 /**
@@ -584,11 +588,13 @@ export type CreateBotBody = {
 /**
  * `PATCH /api/bots/:id` 的请求体，只写要改的字段。`model` 写 `null` 表示改回用默认模型。
  * `machineId` 是换机器（D1），写 `null` 表示取消安排（变成「没有机器」）。它正在执行任务时不能换，409。
+ * `thinking` 只认 `off`、`low`、`medium`、`high`，别的值 400；从它的下一次任务开始生效，正在执行的任务不变。
  */
 export type UpdateBotBody = {
   name?: string;
   prompt?: string;
   model?: string | null;
+  thinking?: Thinking;
   machineId?: string | null;
 };
 

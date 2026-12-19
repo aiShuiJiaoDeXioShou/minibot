@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  isThinking,
   MCP_TOOL_NAME_MAX,
   mcpToolName,
   PROTOCOL_VERSION,
@@ -108,8 +109,12 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
     { ...job, attachments: [{ ...job.attachments[0], size: -1 }] },
     { ...job, attachments: undefined },
     { ...job, model: { ...job.model, input: "image" } },
+    { ...job, thinking: "xhigh" },
+    { ...job, thinking: true },
   ])
     assert.equal(parseServerMessage(JSON.stringify(bad)), undefined);
+  const thinking = { ...job, thinking: "high" };
+  assert.deepEqual(parseServerMessage(JSON.stringify(thinking)), thinking);
   assert.deepEqual(parseServerMessage('{"type":"welcome","acked":{"j1":3}}'), {
     type: "welcome",
     acked: { j1: 3 },
@@ -281,4 +286,10 @@ test("parseServerMessage 校验 result：成功带 content，失败带 error", (
   // call 只能由 runner 发，result 只能由 server 发
   assert.equal(parseRunnerMessage(JSON.stringify(ok)), undefined);
   assert.equal(parseServerMessage(call({ action: "list" })), undefined);
+});
+
+test("isThinking 只认关、低、中、高四档", () => {
+  for (const level of ["off", "low", "medium", "high"]) assert.equal(isThinking(level), true);
+  for (const bad of ["minimal", "xhigh", "max", "High", "", undefined, null, 1])
+    assert.equal(isThinking(bad), false);
 });
