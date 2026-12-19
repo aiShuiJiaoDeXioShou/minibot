@@ -1,0 +1,25 @@
+/**
+ * 网页请求体的 schema 共用的写法：文字字段。只在本包里用，包入口不导出。
+ *
+ * 报错是给人看的中文原文，和 server 原来逐个取字段校验时的一字不差（测试、`docs/deploy.md` 和 README 里引用的是这些原文）。
+ * 一个字段不合格时 zod 会给出几条原因，server 只报第一条（`core/http/body.ts`），所以检查按原来的先后排。
+ */
+import { z } from "zod";
+
+/**
+ * 请求体里一个必填的文字字段：不是字符串、去掉首尾空白后是空的时报「请填写<label>」，比 `min` 短时报「<label>至少 <min> 个字符」，
+ * 比 `max` 长时报「<label>不能超过 <max> 个字符」。
+ * 长度按 UTF-16 码元数算（`text.length`），和原来一样；zod 自带的 `.max()` 按 Unicode 码点数，所以不用它。
+ * @param label 报错里用的中文名，如「名称」
+ * @param limits `max` 是最多几个字符；`min` 是最少几个，默认 1，写 0 表示可以是空字符串（但字段本身还是要有）；
+ *   `trim` 为 `false` 时不去掉首尾空白（密码、Markdown 全文）
+ * @returns 解析出的值去掉了首尾空白（`trim: false` 时原样）
+ */
+export function textField(label: string, limits: { max: number; min?: number; trim?: boolean }) {
+  const min = limits.min ?? 1;
+  const text = z.string({ error: `请填写${label}` });
+  return (limits.trim === false ? text : text.trim())
+    .refine((value) => value.length > 0 || min === 0, `请填写${label}`)
+    .refine((value) => value.length === 0 || value.length >= min, `${label}至少 ${min} 个字符`)
+    .refine((value) => value.length <= limits.max, `${label}不能超过 ${limits.max} 个字符`);
+}
