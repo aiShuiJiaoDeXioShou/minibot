@@ -133,7 +133,7 @@ describe("文件的契约", { skip: skipWithoutDatabase }, () => {
       error: "缺少这次工具调用的 id（X-Tool-Call-Id）",
     });
     expect(await deliver({ ...named("a.txt"), "x-tool-call-id": "x".repeat(201) }), 400, {
-      error: "缺少这次工具调用的 id（X-Tool-Call-Id）",
+      error: "这次工具调用的 id（X-Tool-Call-Id）不能超过 200 个字符",
     });
     expect(await deliver({ ...named("a.txt"), "x-note": "%E5%" }), 400, {
       error: "说明没有按 encodeURIComponent 编码",

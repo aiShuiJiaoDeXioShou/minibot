@@ -34,6 +34,7 @@ import { FileTooLargeError, type FilesService } from "./files.service.ts";
 
 const NAME_MAX = 255;
 const NOTE_MAX = 500;
+const TOOL_CALL_ID_MAX = 200;
 /** 一次任务最多交付几个文件。 */
 const DELIVERABLES_PER_JOB_MAX = 50;
 // 文件名里要换成 `_` 的：斜杠、反斜杠和控制字符。
@@ -176,8 +177,12 @@ export function createDeliverablesService(deps: {
         );
       const name = deliveredName(input.fileName);
       const toolCallId = input.toolCallId?.trim() ?? "";
-      if (!toolCallId || toolCallId.length > 200)
-        throw new AppError("invalid", "缺少这次工具调用的 id（X-Tool-Call-Id）");
+      if (!toolCallId) throw new AppError("invalid", "缺少这次工具调用的 id（X-Tool-Call-Id）");
+      if (toolCallId.length > TOOL_CALL_ID_MAX)
+        throw new AppError(
+          "invalid",
+          `这次工具调用的 id（X-Tool-Call-Id）不能超过 ${TOOL_CALL_ID_MAX} 个字符`,
+        );
       const note = input.note === undefined ? "" : decodeHeader(input.note, "说明").trim();
       if (note.length > NOTE_MAX) throw new AppError("invalid", `说明不能超过 ${NOTE_MAX} 个字符`);
       if (input.size > FILE_MAX_BYTES) throw tooLarge();
