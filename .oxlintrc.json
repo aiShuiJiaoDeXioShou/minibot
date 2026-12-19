@@ -165,6 +165,136 @@
           }
         ]
       }
+    },
+    {
+      "files": ["apps/runner/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              },
+              {
+                "name": "child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #machine/home.ts，不写 ../。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 jobs/pi.ts 里 import：runner 和 pi 打交道的代码只放在那里。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/runner/src/features/*.ts"],
+      "excludeFiles": [
+        "apps/runner/src/features/features.ts",
+        "apps/runner/src/features/*.test.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              },
+              {
+                "name": "child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #machine/home.ts，不写 ../。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 jobs/pi.ts 里 import：runner 和 pi 打交道的代码只放在那里。"
+              },
+              {
+                "group": ["./**", "!./features.ts", "#features/**", "!#features/features.ts"],
+                "message": "features/ 里的功能之间不互相引用，只能引用登记处 features.ts。几条功能都要用的东西放进别的目录（如 tools/、machine/），或者经 FeatureContext 传进来。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/runner/src/jobs/pi.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              },
+              {
+                "name": "child_process",
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #machine/home.ts，不写 ../。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/runner/src/tools/bash.ts", "apps/runner/src/machine/ledger.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #machine/home.ts，不写 ../。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 jobs/pi.ts 里 import：runner 和 pi 打交道的代码只放在那里。"
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": ["dist", ".agents/skills", ".claude"]

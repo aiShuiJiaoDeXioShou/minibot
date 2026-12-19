@@ -27,7 +27,7 @@ import {
 } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
 import { skillDir, teamSkillDir } from "#machine/home.ts";
-import type { ToolDef } from "#tools/tools.ts";
+import type { ToolDef } from "#tools/shared.ts";
 
 const MB = 1024 * 1024;
 const ownerText = (owner: OwnerArg) => (owner === "team" ? "团队共享的" : "你自己的");

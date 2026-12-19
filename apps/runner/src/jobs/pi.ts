@@ -1,6 +1,6 @@
 /**
  * runner 端与 pi 的全部接触面：每个任务一个 pi-agent-core 的 `Agent`，模型请求经 `streamProxy` 发给 server 的
- * `/api/stream`，机器上没有模型凭证。这里把 `tools.ts` 的工具包装成 pi 的工具，把 `Agent` 的事件转成协议里的
+ * `/api/stream`，机器上没有模型凭证。这里把工具（`tools/shared.ts` 的 `ToolDef`）包装成 pi 的工具，把 `Agent` 的事件转成协议里的
  * `JobEvent`，每条消息结束时写进会话文件，上下文过长时请模型总结较早的部分（结果记进会话文件）。
  */
 import {
@@ -13,7 +13,7 @@ import {
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
 import { type Msg, planCompaction, type Session } from "./sessions.ts";
-import { type ToolDef, truncate } from "#tools/tools.ts";
+import { type ToolDef, truncate } from "#tools/shared.ts";
 
 /** 一个执行中的任务。 */
 export type AgentRun = {

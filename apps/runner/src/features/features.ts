@@ -13,7 +13,8 @@ import { mcpFeature } from "./mcp.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
-import { type ToolDef, tools } from "#tools/tools.ts";
+import type { ToolDef } from "#tools/shared.ts";
+import { tools } from "#tools/tools.ts";
 
 /** 一次任务里各功能能用到的东西。 */
 export type FeatureContext = {

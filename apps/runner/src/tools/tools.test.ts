@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { tools, truncate } from "./tools.ts";
+import { truncate } from "./shared.ts";
+import { tools } from "./tools.ts";
 
 const tool = (name: string) => tools.find((t) => t.name === name)!;
 const dir = mkdtempSync(join(tmpdir(), "minibot-tools-"));
