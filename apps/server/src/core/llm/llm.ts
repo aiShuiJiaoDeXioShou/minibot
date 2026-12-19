@@ -219,7 +219,7 @@ function explain(provider: PiProvider, error: unknown): string {
 }
 
 /**
- * 网页里进行中的接入，以及退出。每个 server 只建一份（在 `api/providers.ts` 里）。
+ * 网页里进行中的接入，以及退出。每个 server 只建一份（在 `features/settings/providers.service.ts` 里）。
  *
  * - 一次接入从 `start` 开始，中间的每一步经 `hooks.send` 发出，以恰好一步 `done` 或 `error` 结束，之后不再发任何东西。
  *   取消、超时、被取代也是以 `error` 结束。

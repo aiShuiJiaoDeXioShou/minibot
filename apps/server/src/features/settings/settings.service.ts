@@ -1,0 +1,129 @@
+/**
+ * 全团队的设置（`settings` 表里唯一的一行）：读、改默认模型和默认时区、更换加入密钥。请求体的写法已经由 routes 用
+ * `@minibot/protocol/api` 里的 schema 校验过；这里判断要看模型目录和时区数据才知道的事，写库，发事件。
+ *
+ * - 那一行在第一次启动时插入（`loadSettings`）：加入密钥随机生成，之后只在成员更换时变；默认时区取 server 这台机器的系统时区。
+ * - `joinKey` 和 `serverUrl` 网页用来拼加机器的命令（PRD D-5）：`joinKey` 是实际生效的那一把（来自环境变量时带 `joinKeyFromEnv`），
+ *   `serverUrl` 的来源见 `core/http/server-url.ts` 的 `resolveServerUrl`。
+ * - 默认模型只能选已接入的 provider 的模型；一旦选了就只能换，不能清空（退出 provider 时的清空在 `providers.service.ts` 里做）。
+ * - 时区要是 server 这台机器上 Node 认识的 IANA 时区名，存的是规范写法（`features/settings/timezone.ts`）。
+ *   默认时区改了之后，没写时区的例行任务跟着重排定时。
+ */
+import type { Settings, UpdateSettingsBody } from "@minibot/protocol/api";
+import type { Db, Executor } from "#core/db/client.ts";
+import { AppError } from "#core/errors.ts";
+import { resolveServerUrl } from "#core/http/server-url.ts";
+import { type Models, modelProblem } from "#core/llm/llm.ts";
+import type { Events } from "#core/ws/events.ts";
+import { type JoinKeyService, newJoinKey } from "./join-key.service.ts";
+import { presentSettings } from "./settings.presenter.ts";
+import {
+  findSettingsRow,
+  insertSettingsRow,
+  type SettingsChanges,
+  type SettingsRow,
+  updateSettingsRow,
+} from "./settings.repository.ts";
+import { parseTimezone } from "./timezone.ts";
+
+/**
+ * 读设置；还没有那一行时先插入。多个进程同时第一次启动也只会插入一行，读到的是同一把加入密钥。
+ * 不在 `createSettingsService` 里：`main.ts` 要在装配之前读出存着的加入密钥，还没迁进 `features/` 的旧模块也直接调用它。
+ * @returns 数据库里现在的值
+ */
+export async function loadSettings(db: Executor): Promise<SettingsRow> {
+  await insertSettingsRow(db, {
+    joinKey: newJoinKey(),
+    defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  const row = await findSettingsRow(db);
+  // 上面刚插入过（或者本来就有），没有就是数据库出了别的问题。
+  if (!row) throw new Error("settings 表里没有数据");
+  return row;
+}
+
+/**
+ * 读设置。和 `loadSettings` 的区别是那一行已经有了的时候不再尝试插入。
+ * @returns 数据库里现在的值
+ */
+export async function readSettings(db: Executor): Promise<SettingsRow> {
+  return (await findSettingsRow(db)) ?? loadSettings(db);
+}
+
+/** 按名字取这次请求的请求头，如 `(name) => c.req.header(name)`。没设 `MINIBOT_URL` 时用它推断 server 的地址。 */
+export type RequestHeader = (name: string) => string | undefined;
+
+/** 设置这一层要用的东西。最后一项来自还没迁进 `features/` 的模块，由 `app.ts` 接上。 */
+export type SettingsServiceDeps = {
+  db: Db;
+  /** 判断一个 `provider/id` 现在能不能选。 */
+  models: Models;
+  /** 往网页发 `changed: settings`。 */
+  events: Events;
+  /** 实际生效的加入密钥和更换它。 */
+  joinKey: JoinKeyService;
+  /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`），没设时是 `undefined`。 */
+  serverUrl: string | undefined;
+  /** 默认时区改了之后，没写时区的例行任务重排定时（`routines.timezoneChanged`）。 */
+  timezoneChanged: () => Promise<void>;
+};
+
+/** 设置这一层，见 `createSettingsService`。 */
+export type SettingsService = ReturnType<typeof createSettingsService>;
+
+/** 创建设置这一层。一个 server 进程只建一个（`app.ts`）。 */
+export function createSettingsService(deps: SettingsServiceDeps) {
+  const { db, models, events, joinKey, serverUrl } = deps;
+
+  async function read(header: RequestHeader): Promise<Settings> {
+    const row = await readSettings(db);
+    return presentSettings(row, {
+      joinKey: joinKey.current(),
+      joinKeyFromEnv: joinKey.fromEnv,
+      serverUrl: resolveServerUrl(serverUrl, header),
+    });
+  }
+
+  return {
+    /** 现在的设置。 */
+    read,
+
+    /**
+     * 改默认模型和默认时区，只改写了的字段；一个都没写时什么都不改、不发事件。改了就发 `changed: settings`，
+     * 改了时区还让没写时区的例行任务重排定时。
+     * @returns 改完之后的设置
+     * @throws 模型现在不能选、时区不是 IANA 时区名时 `invalid`，这时什么都没改
+     */
+    async update(body: UpdateSettingsBody, header: RequestHeader): Promise<Settings> {
+      if (body.defaultModel !== undefined) {
+        const problem = await modelProblem(models, body.defaultModel);
+        if (problem) throw new AppError("invalid", problem);
+      }
+      const changes: SettingsChanges = {};
+      if (body.defaultModel !== undefined) changes.defaultModel = body.defaultModel;
+      if (body.timezone !== undefined) {
+        const timezone = parseTimezone(body.timezone);
+        if (!timezone) throw new AppError("invalid", "时区要写 IANA 时区名，例如 Asia/Shanghai");
+        changes.defaultTimezone = timezone;
+      }
+      if (Object.keys(changes).length > 0) {
+        await readSettings(db);
+        await updateSettingsRow(db, changes);
+        events.publish({ type: "changed", resource: "settings" });
+        if (changes.defaultTimezone !== undefined) await deps.timezoneChanged();
+      }
+      return read(header);
+    },
+
+    /**
+     * 更换加入密钥：新的立刻生效，只影响之后加入的新机器。发 `changed: settings`。
+     * @returns 换完之后的设置
+     * @throws 加入密钥来自环境变量时 `conflict`，这时不改
+     */
+    async rotateJoinKey(header: RequestHeader): Promise<Settings> {
+      await joinKey.rotate();
+      events.publish({ type: "changed", resource: "settings" });
+      return read(header);
+    },
+  };
+}

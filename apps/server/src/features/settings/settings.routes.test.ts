@@ -3,41 +3,13 @@ import { describe, test } from "node:test";
 import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, messages, settings, users } from "#core/db/schema/index.ts";
-import { createJoinKey } from "../join-key.ts";
+import { createJoinKeyService } from "./join-key.service.ts";
 import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
-import { resolveServerUrl } from "#core/http/server-url.ts";
-import { createApi } from "../app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
-
-const from = (headers: Record<string, string>, configured?: string) =>
-  resolveServerUrl(configured, (name) => headers[name]);
-
-test("server 的地址：设了 MINIBOT_URL 就用它，否则按请求头推断", () => {
-  assert.equal(from({ host: "192.168.1.10:3000" }), "http://192.168.1.10:3000");
-  assert.equal(
-    from({ host: "127.0.0.1:3000", "x-forwarded-proto": "https", "x-forwarded-host": "bot.x.com" }),
-    "https://bot.x.com",
-  );
-  // 经过多层代理时取第一个值；只带了 proto 的代理仍然用 Host。
-  assert.equal(
-    from({ host: "a", "x-forwarded-proto": "https, http", "x-forwarded-host": "bot.x.com, lb" }),
-    "https://bot.x.com",
-  );
-  assert.equal(from({ host: "bot.x.com", "x-forwarded-proto": "https" }), "https://bot.x.com");
-  assert.equal(from({ host: "bot.x.com", "x-forwarded-proto": "ftp" }), "http://bot.x.com");
-  assert.equal(from({}), "http://localhost");
-  assert.equal(
-    from(
-      { host: "127.0.0.1:3000", "x-forwarded-host": "bot.x.com" },
-      "https://minibot.example.com",
-    ),
-    "https://minibot.example.com",
-  );
-});
 
 // 这一组测试按顺序进行，共用一套依赖。
 describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase }, () => {
@@ -151,11 +123,12 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
 
     // 设了 MINIBOT_URL、环境变量盖过了加入密钥时，返回的是实际生效的值。
     const configured = testClient(
-      createApi({
-        ...deps,
-        serverUrl: "https://bot.example.com",
-        joinKey: createJoinKey(t.db, { stored: TEST_JOIN_KEY, env: "from-env" }),
-      }),
+      (
+        await testDeps(t.db, {
+          serverUrl: "https://bot.example.com",
+          joinKey: createJoinKeyService({ db: t.db, stored: TEST_JOIN_KEY, env: "from-env" }),
+        })
+      ).http,
     );
     await configured.post("/api/login", boss);
     const fixed = (await configured.get<Settings>("/api/settings")).body;

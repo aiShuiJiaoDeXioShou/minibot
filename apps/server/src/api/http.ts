@@ -1,5 +1,5 @@
 /**
- * 还没迁进 `features/` 的接口文件（`api/` 下）共用的东西：接口的全部依赖 `ApiDeps`，和两个逐个取字段的校验函数。
+ * 还没迁进 `features/` 的接口文件（`api/` 下）共用的东西：接口的全部依赖 `ApiDeps`，和逐个取字段的校验函数 `text`。
  * 迁完的功能不用这里：routes 只拿到自己的 service，请求体用 `@minibot/protocol/api` 里的 zod schema 校验
  * （`core/http/body.ts` 的 `parseBody`）。全部功能迁完后删掉这个文件。
  *
@@ -16,11 +16,9 @@
 import type { Db } from "#core/db/client.ts";
 import { HttpError } from "#core/http/errors.ts";
 import type { Hub } from "#core/hub/hub.ts";
-import { type Models, modelProblem } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { Connections } from "../connections.ts";
 import type { FileStore } from "../files.ts";
-import type { JoinKey } from "../join-key.ts";
 import type { Persist } from "../persist.ts";
 import type { Routines } from "../routines.ts";
 import type { Runs } from "../runs.ts";
@@ -31,8 +29,6 @@ export type ApiDeps = {
   db: Db;
   /** runner 的连接和执行中的任务：机器是否在线、Bot 是否在执行、停任务、断开机器。 */
   hub: Hub;
-  /** pi 的模型运行时：列 provider、接入和退出、判断一个 `provider/id` 现在能不能选，都经 `core/llm/llm.ts` 里的函数用它。 */
-  models: Models;
   /** 往网页发事件（`/ws`）。数据改动成功之后调用 `events.publish`。 */
   events: Events;
   /** runner 上报内容的落库队列。移除机器前要等它排空（`persist.settled()`）。 */
@@ -45,8 +41,6 @@ export type ApiDeps = {
   connections: Connections;
   /** 成果和附件的文件存储（`files.ts`）：存、取、删。 */
   files: FileStore;
-  /** 实际生效的加入密钥和更换它：环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时，生效的是环境变量的值，不能更换。 */
-  joinKey: JoinKey;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
   serverUrl: string | undefined;
 };
@@ -73,18 +67,4 @@ export function text(
   if (value.length < min) throw new HttpError(400, `${label}至少 ${min} 个字符`);
   if (value.length > limits.max) throw new HttpError(400, `${label}不能超过 ${limits.max} 个字符`);
   return value;
-}
-
-/**
- * 校验一个模型的写法（`provider/id`）并确认它现在能选：server 上有这个模型，而且它的 provider 已经接入（PRD M-3）。
- * @param raw 请求体里的原值
- * @returns 原样的 `provider/id`
- * @throws 不是字符串、server 上没有这个模型、它的 provider 没有接入时抛 400，原因里写明是哪一种
- */
-export async function modelRef(models: Models, raw: unknown): Promise<string> {
-  if (typeof raw !== "string" || raw.length > 200 || !raw.includes("/"))
-    throw new HttpError(400, "模型要写成 provider/id 的形式");
-  const problem = await modelProblem(models, raw);
-  if (problem) throw new HttpError(400, problem);
-  return raw;
 }

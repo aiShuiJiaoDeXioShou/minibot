@@ -15,11 +15,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/llm.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
+import { createJoinKeyService, newJoinKey } from "#features/settings/join-key.service.ts";
+import { loadSettings } from "#features/settings/settings.service.ts";
 import { assemble } from "./app.ts";
 import { startSweeping } from "./files.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "./host-runner.ts";
-import { createJoinKey, newJoinKey } from "./join-key.ts";
-import { loadSettings } from "./settings.ts";
 
 // 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
 function configError(message: string): never {
@@ -43,7 +43,11 @@ const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknow
 });
 // 加入密钥存在数据库里，第一次启动时生成，可以在网页上更换。环境变量可以盖过它（不改数据库里的值），这时不能在网页上更换。
 const settings = await loadSettings(db);
-const joinKey = createJoinKey(db, { stored: settings.joinKey, env: process.env.MINIBOT_JOIN_KEY });
+const joinKey = createJoinKeyService({
+  db,
+  stored: settings.joinKey,
+  env: process.env.MINIBOT_JOIN_KEY,
+});
 const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
 // 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。

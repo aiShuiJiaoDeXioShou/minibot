@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Db } from "#core/db/client.ts";
 import type { Models } from "#core/llm/llm.ts";
+import { createJoinKeyService, type JoinKeyService } from "#features/settings/join-key.service.ts";
+import { loadSettings } from "#features/settings/settings.service.ts";
 import { type App, assemble } from "../app.ts";
-import { createJoinKey, type JoinKey } from "../join-key.ts";
 import type { Clock } from "../routines.ts";
-import { loadSettings } from "../settings.ts";
 import { testModels } from "./models.ts";
 import { shareCredentials, TEST_HOST_KEY, TEST_JOIN_KEY } from "./runner.ts";
 
@@ -30,13 +30,13 @@ export type TestDeps = App;
  */
 export async function testDeps(
   db: Db,
-  over: { models?: Models; joinKey?: JoinKey; serverUrl?: string; clock?: Clock } = {},
+  over: { models?: Models; joinKey?: JoinKeyService; serverUrl?: string; clock?: Clock } = {},
 ): Promise<TestDeps> {
   await loadSettings(db);
   const app = assemble({
     db,
     models: over.models ?? (await testModels()),
-    joinKey: over.joinKey ?? createJoinKey(db, { stored: TEST_JOIN_KEY }),
+    joinKey: over.joinKey ?? createJoinKeyService({ db, stored: TEST_JOIN_KEY }),
     hostKey: TEST_HOST_KEY,
     serverUrl: over.serverUrl,
     fallbackUrl: "http://localhost:3000",

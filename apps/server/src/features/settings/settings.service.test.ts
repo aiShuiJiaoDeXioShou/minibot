@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { settings } from "#core/db/schema/index.ts";
-import { loadSettings } from "./settings.ts";
+import { loadSettings } from "./settings.service.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 
 describe("设置", { skip: skipWithoutDatabase }, () => {

@@ -35,6 +35,17 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
 import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import type { JoinKeyService } from "#features/settings/join-key.service.ts";
+import { createProvidersRoutes } from "#features/settings/providers.routes.ts";
+import {
+  createProvidersService,
+  type ProvidersService,
+} from "#features/settings/providers.service.ts";
+import { createSettingsRoutes } from "#features/settings/settings.routes.ts";
+import {
+  createSettingsService,
+  type SettingsService,
+} from "#features/settings/settings.service.ts";
 import { chatsApi } from "./api/chats.ts";
 import { connectionsApi } from "./api/connections.ts";
 import { deliverablesApi } from "./api/deliverables.ts";
@@ -43,16 +54,13 @@ import type { ApiDeps } from "./api/http.ts";
 import { machinesApi } from "./api/machines.ts";
 import { memoryApi } from "./api/memory.ts";
 import { messagesApi } from "./api/messages.ts";
-import { providersApi } from "./api/providers.ts";
 import { readsApi } from "./api/reads.ts";
 import { hooksApi, routinesApi } from "./api/routines.ts";
-import { settingsApi } from "./api/settings.ts";
 import { skillsApi } from "./api/skills.ts";
 import { uploadsApi } from "./api/uploads.ts";
 import { createConnections } from "./connections.ts";
 import { createFileStore } from "./files.ts";
 import { jobContext } from "./job-context.ts";
-import type { JoinKey } from "./join-key.ts";
 import { createMachineAuth } from "./machine-auth.ts";
 import { createPersist } from "./persist.ts";
 import { type Clock, createRoutines } from "./routines.ts";
@@ -67,8 +75,8 @@ export type AppConfig = {
   db: Db;
   /** pi 的模型运行时。 */
   models: Models;
-  /** 实际生效的加入密钥（环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时是环境变量的值）。 */
-  joinKey: JoinKey;
+  /** 实际生效的加入密钥（环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时是环境变量的值）和更换它。 */
+  joinKey: JoinKeyService;
   /** 主机加入密钥：只交给 server 自己拉起的主机 runner，凭它以主机加入。 */
   hostKey: string;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`），没设时是 `undefined`，按网页的请求推断。 */
@@ -84,7 +92,7 @@ export type AppConfig = {
 };
 
 /** 迁进 `features/` 的功能的 service。它们的 routes 只拿到自己的 service，不拿 `ApiDeps`。 */
-export type Services = {
+type Services = {
   /** 替 Bot 发消息（chats）。 */
   messages: MessagesService;
   /** Bot 的增删改查（bots）。 */
@@ -95,6 +103,12 @@ export type Services = {
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
   account: AccountService;
+  /** 全团队的设置（settings）。 */
+  settings: SettingsService;
+  /** 实际生效的加入密钥和更换它（settings）。由 `main.ts` 建好放在 `AppConfig` 里交进来。 */
+  joinKey: JoinKeyService;
+  /** 模型接入（settings）。 */
+  providers: ProvidersService;
 };
 
 /**
@@ -103,6 +117,8 @@ export type Services = {
  */
 export type App = ApiDeps &
   Services & {
+    /** pi 的模型运行时。 */
+    models: Models;
     /** 团队记忆（D6）：`team_memory` 工具的处理函数。 */
     teamMemory: TeamMemory;
     /** 技能（D4）：`skill` 工具的处理函数。 */
@@ -179,23 +195,33 @@ export function assemble(config: AppConfig): App {
   });
   const overview = createOverviewService({ db, hub });
   const account = createAccountService({ db, events, hostBot });
+  const settings = createSettingsService({
+    db,
+    models,
+    events,
+    joinKey,
+    serverUrl,
+    timezoneChanged: () => routines.timezoneChanged(),
+  });
+  const providers = createProvidersService({ db, models, events });
   const deps: ApiDeps & Services = {
     db,
     hub,
-    models,
     events,
     persist,
     runs,
     routines,
     connections,
     files,
-    joinKey,
     serverUrl,
     messages,
     bots,
     overview,
     hostBot,
     account,
+    settings,
+    joinKey,
+    providers,
   };
 
   const http = new Hono();
@@ -207,6 +233,7 @@ export function assemble(config: AppConfig): App {
 
   return {
     ...deps,
+    models,
     teamMemory,
     skills,
     authenticate: async (cookie) => {
@@ -236,7 +263,7 @@ const PUBLIC: [method: string, path: RegExp][] = [
 /**
  * 创建网页用的全部 HTTP 接口：`/api/*`（路径里已经带 `/api`），和例行任务的 webhook 入口 `/hook/:token`
  * （不在 `/api` 下，不用登录）。接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
- * `assemble` 建 `App.http` 时调用一次；测试要拿换过几项依赖的接口时也可以直接调用。
+ * `assemble` 建 `App.http` 时调用一次；测试要换几项依赖时用 `testing/app.ts` 的 `testDeps` 重新装配一套。
  *
  * - 每个 `/api/*` 请求先按 cookie 认登录会话，当前成员放进 `ApiEnv`；只有 `PUBLIC` 里的接口不用登录，其余的没登录一律 401。
  *   登录过的请求顺带把推断出的 server 地址告诉 `routines`（`noteServerUrl`）：Bot 建 webhook 时没有请求可以推断，用的是它。
@@ -246,7 +273,7 @@ const PUBLIC: [method: string, path: RegExp][] = [
  *   `/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，处理函数第一步用 `runnerJob` 认任务。
  * @param deps 接口用到的依赖：旧接口文件原样收它，迁进 `features/` 的只收自己的 service
  */
-export function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
+function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
   const { account, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
@@ -274,8 +301,8 @@ export function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
     chatsApi(deps),
     messagesApi(deps),
     memoryApi(deps),
-    settingsApi(deps),
-    providersApi(deps),
+    createSettingsRoutes(deps.settings),
+    createProvidersRoutes(deps.providers),
     routinesApi(deps),
     // 0.2 的七条功能，各一个文件（PRD 6.1 节的分工表）。
     deliverablesApi(deps),

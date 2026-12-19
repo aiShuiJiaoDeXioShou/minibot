@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REJECT_CODE } from "@minibot/protocol";
 import type { ServerEvent, Settings } from "@minibot/protocol/api";
-import { createJoinKey } from "../join-key.ts";
+import { createJoinKeyService } from "./join-key.service.ts";
 import { settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -81,7 +81,7 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
 
   test("加入密钥来自环境变量时不能更换（409），设置里带 joinKeyFromEnv", async () => {
     const [before] = await t.db.select().from(settings);
-    const fixed = createJoinKey(t.db, { stored: before!.joinKey, env: "from-env" });
+    const fixed = createJoinKeyService({ db: t.db, stored: before!.joinKey, env: "from-env" });
     const envDeps = await testDeps(t.db, { joinKey: fixed });
     const client = testClient(envDeps.http);
     await client.post("/api/login", boss);
