@@ -1,10 +1,10 @@
 /**
- * 装配：按依赖顺序建好各功能的 service 和还没迁进 `features/` 的旧模块，挂上全部路由，把工具登记表交给 hub。
+ * 装配：按依赖顺序建好各功能的 service，挂上全部路由，把工具登记表交给 hub。
  * `main.ts` 和测试（`testing/app.ts` 的 `testDeps`）都用这里的 `assemble`，测试不另外接一遍线，不同的只有 `AppConfig` 里的几项。
  * 这里只建对象，不开始任何后台的工作：收拾上次没结束的任务、排定时、去连 MCP 服务、清文件由 `main.ts` 在开始监听前做。
  *
  * 依赖的先后：
- * - `events` 最先建，几乎每个模块都往网页发事件；建主机 Bot（`hostBot`）接着建，旧模块里也用到它。
+ * - `events` 最先建，几乎每个模块都往网页发事件；建主机 Bot（`hostBot`）接着建，machines、account 都用到它。
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
  *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、台账、Bot 记忆交给
  *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs`（`features/chats/`）写库，它自己往 hub 上登记回调。
@@ -12,10 +12,10 @@
  *   和 `runs` 共用，所以这三个互相不引用，按 `messages`、`reads`、`runs` 的先后建。
  * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。技能清单和连接工具来自
  *   `skills`、`connections` 的 service，它们在 `runs` 之后建，交给 `runs` 的函数在下发任务时才取它们。
- * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
- *   所以 `features/` 里不 import 旧模块。
+ * - 一个功能要用另一个功能的动作时，由这里把函数交进去（如 bots 拿到 `runs.exclusive`），
+ *   所以 `features/` 之间不靠 import 拿别的功能的 service 实例。
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
- *   旧接口文件收整个 `ApiDeps`，迁进 `features/` 的功能的 routes 只收自己的 service。
+ *   每个功能的 routes 只收自己的 service。
  */
 import { Hono } from "hono";
 import type { Db } from "#core/db/client.ts";
@@ -24,9 +24,9 @@ import { setSessionCookie } from "#core/http/cookie.ts";
 import type { ApiEnv } from "#core/http/env.ts";
 import { handleError } from "#core/http/errors.ts";
 import { resolveServerUrl } from "#core/http/server-url.ts";
-import { createHub } from "#core/hub/hub.ts";
+import { createHub, type Hub } from "#core/hub/hub.ts";
 import { type Models, streamHandler } from "#core/llm/llm.ts";
-import { createEvents } from "#core/ws/events.ts";
+import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
@@ -45,7 +45,7 @@ import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
 import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
-import { createRunsService } from "#features/chats/runs.service.ts";
+import { createRunsService, type RunsService } from "#features/chats/runs.service.ts";
 import { createConnectionsRoutes } from "#features/connections/connections.routes.ts";
 import {
   type ConnectionsService,
@@ -96,7 +96,6 @@ import {
   createTeamMemoryService,
   type TeamMemoryService,
 } from "#features/team-memory/team-memory.service.ts";
-import type { ApiDeps } from "./api/http.ts";
 import { jobContext } from "./job-context.ts";
 import { callHandlers } from "./tools.ts";
 
@@ -123,10 +122,20 @@ export type AppConfig = {
 };
 
 /**
- * 迁进 `features/` 的功能的 service。它们的 routes 只拿到自己的 service，不拿 `ApiDeps`。
- * 消息和任务（chats 的 `runs`）还在 `ApiDeps` 里。
+ * 装配出来的全部模块：各功能的 service，加上数据库、hub、往网页发事件和 server 对外的地址。
+ * 每个功能的 routes 只拿到自己的 service。
  */
-type Services = {
+type Modules = {
+  /** 已经检查过、迁移完的数据库。 */
+  db: Db;
+  /** runner 的连接和执行中的任务。 */
+  hub: Hub;
+  /** 往网页发事件（`/ws`）。 */
+  events: Events;
+  /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）；没设时是 `undefined`，按网页的请求推断。 */
+  serverUrl: string | undefined;
+  /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
+  runs: RunsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
   /** 对话的列出、新建群聊、删除（chats）。 */
@@ -168,21 +177,20 @@ type Services = {
 };
 
 /**
- * 装配好的一套 server：旧接口文件的全部依赖（`ApiDeps`）、迁进 `features/` 的功能的 service、不在这两处的几个模块，
- * `/ws` 握手时认网页连接的函数（交给 `core/ws/sockets.ts` 的 `mountSockets`），和挂好全部路由的 HTTP 应用。
+ * 装配好的一套 server：全部模块（`Modules`）、`/ws` 握手时认网页连接的函数（交给 `core/ws/sockets.ts` 的 `mountSockets`），
+ * 和挂好全部路由的 HTTP 应用。
  */
-export type App = ApiDeps &
-  Services & {
-    /** pi 的模型运行时。 */
-    models: Models;
-    /** 按 cookie 认出网页的 `/ws` 连接是哪个登录会话的，和 HTTP 接口认的是同一个。 */
-    authenticate: Authenticate;
-    /**
-     * HTTP 应用：`/api/health`、`/api/stream`（模型转发，runner 用任务令牌调）、`createApi` 的全部接口。
-     * 网页的静态文件不在这里，由 `main.ts` 挂在后面。
-     */
-    http: Hono;
-  };
+export type App = Modules & {
+  /** pi 的模型运行时。 */
+  models: Models;
+  /** 按 cookie 认出网页的 `/ws` 连接是哪个登录会话的，和 HTTP 接口认的是同一个。 */
+  authenticate: Authenticate;
+  /**
+   * HTTP 应用：`/api/health`、`/api/stream`（模型转发，runner 用任务令牌调）、`createApi` 的全部接口。
+   * 网页的静态文件不在这里，由 `main.ts` 挂在后面。
+   */
+  http: Hono;
+};
 
 /**
  * 按依赖顺序建好全部模块和 HTTP 应用（见本文件开头）。每调用一次得到一套新的 hub 和 events。
@@ -286,7 +294,7 @@ export function assemble(config: AppConfig): App {
   });
   const providers = createProvidersService({ db, models, events });
   const machines = createMachinesService({ db, hub, events, persist, settled: runs.settled });
-  const deps: ApiDeps & Services = {
+  const deps: Modules = {
     db,
     hub,
     events,
@@ -358,9 +366,9 @@ const PUBLIC: [method: string, path: RegExp][] = [
  * - 加一类资源：照 `features/bots/` 写 routes、service、repository、presenter，在 `assemble` 里建好 service，
  *   在下面的 `routes` 里按 `createBotsRoutes(deps.bots)` 的样子加一项。新接口默认要登录，不用另外声明。
  *   `/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，处理函数第一步用 `runnerJob` 认任务。
- * @param deps 接口用到的依赖：旧接口文件原样收它，迁进 `features/` 的只收自己的 service
+ * @param deps 装配好的全部模块，每个功能的 routes 只从里面取自己的 service
  */
-function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
+function createApi(deps: Modules): Hono<ApiEnv> {
   const { account, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 

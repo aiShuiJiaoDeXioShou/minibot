@@ -13,7 +13,7 @@ import { AppError } from "#core/errors.ts";
  * 读 JSON 请求体，要求是一个对象（不是数组）。
  * @throws 不是 JSON，或者不是一个对象时抛 `AppError("invalid", "请求体必须是一个 JSON 对象")`
  */
-export async function jsonBody(c: Context): Promise<Record<string, unknown>> {
+async function jsonBody(c: Context): Promise<Record<string, unknown>> {
   const body: unknown = await c.req.json().catch(() => undefined);
   if (typeof body !== "object" || body === null || Array.isArray(body))
     throw new AppError("invalid", "请求体必须是一个 JSON 对象");
