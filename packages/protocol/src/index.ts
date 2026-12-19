@@ -45,7 +45,8 @@ export const REJECT_REASON = {
 } as const;
 
 /**
- * Bot 的思考强度：关、低、中、高，对应 pi 的 `ThinkingLevel` 里同名的四档（pi 另有的 `minimal`、`xhigh` 不用）。
+ * Bot 的思考强度：默认、低、中、高，对应 pi 的 `ThinkingLevel` 的 `off`、`low`、`medium`、`high`（pi 另有的 `minimal`、`xhigh` 不用）。
+ * `off` 只是不带思考参数，模型按自己的默认来：有的模型（如 opencode-go 的 deepseek-v4.1-flash）不带参数也会思考。
  * 每个 Bot 一个值，默认 `off`。
  */
 export const THINKING_LEVELS = ["off", "low", "medium", "high"] as const;
@@ -291,7 +292,7 @@ export type JobAttachment = {
  * - `machineName`：这台机器在 server 上的名称（成员在网页上改过的名字，对话里的「换到了 …」用的也是它）。
  *   runner 写进系统提示词；没有这个字段时用 runner 自己的 `--name`。
  * - `thinking`：这次任务的思考强度，runner 作为 pi 的 `thinkingLevel` 交给主任务（压缩上下文的那次请求不思考）。
- *   Bot 设成「关」、或者这次用的模型不支持思考（pi 模型目录里 `reasoning` 为假）时没有这个字段，等于 `off`。
+ *   Bot 设成「默认」、或者这次用的模型不支持思考（pi 模型目录里 `reasoning` 为假）时没有这个字段，等于 `off`。
  */
 export type Job = {
   type: "job";

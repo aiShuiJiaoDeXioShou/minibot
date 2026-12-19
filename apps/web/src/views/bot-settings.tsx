@@ -47,7 +47,7 @@ export type BotDraft = {
 };
 
 const THINKING_LABELS: Record<Thinking, string> = {
-  off: "关",
+  off: "默认",
   low: "低",
   medium: "中",
   high: "高",
