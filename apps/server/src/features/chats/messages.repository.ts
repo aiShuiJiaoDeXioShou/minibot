@@ -8,9 +8,21 @@
  */
 import type { Part } from "@minibot/protocol/api";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import type { Executor } from "#core/db/client.ts";
+import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { messages, runs } from "#core/db/schema/index.ts";
+import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
+
+// `messages.channel_id` 的外键，名字见迁移 SQL。
+const CHAT_FK = "messages_channel_id_channels_id_fk";
+
+// 插消息被数据库拒绝时，对话不在了的换成给用户看的原因，别的错原样抛出。
+// 调用方先确认了对话存在，但在那之后、插入之前，对话可能刚好被删：这时外键 `channel_id` 指向的行没了。
+function rejected(error: unknown): never {
+  if (pgErrorCode(error) === "23503" && pgConstraint(error) === CHAT_FK)
+    throw new AppError("not-found", "没有这个对话");
+  throw error;
+}
 
 /** `messages` 表的一行。 */
 export type MessageRow = typeof messages.$inferSelect;
@@ -38,9 +50,10 @@ export function kindIs(kind: Part["kind"]): SQL {
  * 往 `messages` 表插一行。
  * @param db 数据库，或者调用方开的事务：在事务里时，这一行和调用方的别的改动一起提交或回滚
  * @returns 插好的整行，带着数据库填的 id 和 `created_at`
+ * @throws 对话已经不在了（比如刚好被删）时 `AppError("not-found", "没有这个对话")`；数据库的别的错误原样抛出
  */
 export async function insertMessage(db: Executor, values: NewMessage): Promise<MessageRow> {
-  const [row] = await db.insert(messages).values(values).returning();
+  const [row] = await db.insert(messages).values(values).returning().catch(rejected);
   // `insert … returning` 插一行就返回一行。
   return row!;
 }

@@ -1,7 +1,7 @@
 /**
  * 数据库连接（PRD D-3）：用 `postgres` 驱动加 Drizzle 连 PostgreSQL，启动时检查能否连上、版本是否够，然后执行迁移。
- * 只有 server 连数据库，别的文件从这里拿 `Db` 和 `Executor`，不自己建连接。还有两个和 PostgreSQL 打交道的小工具：
- * 按字节排序（`byBytes`），从数据库报的错里取错误码（`pgErrorCode`）。
+ * 只有 server 连数据库，别的文件从这里拿 `Db` 和 `Executor`，不自己建连接。还有几个和 PostgreSQL 打交道的小工具：
+ * 按字节排序（`byBytes`），从数据库报的错里取错误码（`pgErrorCode`）和违反的约束名（`pgConstraint`）。
  *
  * 迁移 SQL 由 drizzle-kit 按 `schema/` 里的表生成，放在 `apps/server/drizzle/`；发布后被拷到 bundle 旁边的 `drizzle/`。
  * 所以按本文件的位置找两处：旁边的 `./drizzle`（发布后，这个文件已经打进 bundle），`../../../drizzle`（从源码运行，
@@ -52,6 +52,19 @@ export function pgErrorCode(error: unknown): string | undefined {
   for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
     const code = (e as { code?: unknown }).code;
     if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  }
+  return undefined;
+}
+
+/**
+ * 数据库因为违反约束拒绝了这次写入时，那个约束的名字，如外键 `messages_channel_id_channels_id_fk`（名字见迁移 SQL）。
+ * 一张表有几个外键时，repository 用它分清是哪一个。和 `pgErrorCode` 一样顺着 `cause` 找。
+ * @returns 不是违反约束引起的错误时返回 `undefined`
+ */
+export function pgConstraint(error: unknown): string | undefined {
+  for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
+    const name = (e as { constraint_name?: unknown }).constraint_name;
+    if (typeof name === "string") return name;
   }
   return undefined;
 }

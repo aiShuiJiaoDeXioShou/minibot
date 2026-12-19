@@ -10,8 +10,8 @@ import type {
   Part,
   ServerEvent,
 } from "@minibot/protocol/api";
-import { eq } from "drizzle-orm";
-import { bots, messages, runs, settings } from "#core/db/schema/index.ts";
+import { eq, sql } from "drizzle-orm";
+import { bots, channels, messages, runs, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { loginableProvider } from "#testing/models.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -157,6 +157,44 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     const missing = await send("nope", "hi");
     assert.deepEqual([missing.status, missing.body], [404, { error: "没有这个对话" }]);
     assert.deepEqual((await web.get("/api/chats/nope/messages")).status, 404);
+  });
+
+  test("发消息时对话刚好被删（确认对话存在之后、存消息之前）：404，不是 500；不发 message 事件", async () => {
+    const doomed = (await web.post<Chat>("/api/chats", { name: "要删的群" })).body;
+    // 另开一个事务删掉这个群聊，先不提交：发消息那边照样查得到对话，存消息时检查外键要等这个事务结束，
+    // 提交之后外键指向的行就没了。
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    let markDeleted!: () => void;
+    const deleted = new Promise<void>((resolve) => (markDeleted = resolve));
+    const deleting = t.db.transaction(async (tx) => {
+      await tx.delete(channels).where(eq(channels.id, doomed.id));
+      markDeleted();
+      await held;
+    });
+    await deleted;
+    events.length = 0;
+    const sending = send(doomed.id, "还在吗");
+    // 这个临时库里有连接在等锁，就是存消息的那条 insert 在等删除的事务结束；等到了才提交删除。
+    const insertWaiting = async () =>
+      (
+        await t.db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+        )
+      ).length > 0;
+    const end = Date.now() + 5000;
+    while (!(await insertWaiting())) {
+      if (Date.now() > end) throw new Error("存消息的 insert 一直没有等锁");
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    commit();
+    await deleting;
+    const res = await sending;
+    assert.deepEqual([res.status, res.body], [404, { error: "没有这个对话" }]);
+    assert.deepEqual(
+      events.filter((e) => e.type === "message"),
+      [],
+    );
   });
 
   test("Bot 的对话：存下消息，写任务和一条空的回复，下发给它的机器；回复流式推给网页，结束时落库并从内存里清掉", async () => {

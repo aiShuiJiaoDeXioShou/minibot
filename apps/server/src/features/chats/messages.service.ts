@@ -97,7 +97,8 @@ export function createMessagesService(deps: {
      * 存下成员或例行任务发的一条消息和它的附件（同一个事务），发 `message` 事件。不唤醒 Bot。
      * 例行任务的消息记着它所属的 Bot（`author_id`）和触发时的名称、触发方式。
      * @returns 存好的那一行（唤醒 Bot 时要用）和它在接口里的样子
-     * @throws 附件在校验之后被别的消息用掉、或者刚好被清掉时，抛附件这一层的 `AppError`，整条消息不存；数据库出错时原样抛出
+     * @throws 附件在校验之后被别的消息用掉、或者刚好被清掉时，抛附件这一层的 `AppError`，整条消息不存；
+     *   对话刚好被删时 `AppError("not-found", "没有这个对话")`；数据库的别的错误原样抛出
      */
     async store(input: StoreInput): Promise<{ row: MessageRow; message: Message }> {
       const { author } = input;
