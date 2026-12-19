@@ -40,7 +40,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 
 - server、runner、web 都依赖 protocol。
 - server 和 runner 互相不引用（woodpecker 用 depguard 禁止 agent 和 server 互相引用）。
-- web 从 protocol 只引用类型和常量，不在浏览器里跑 schema 校验。
+- web 从 protocol 引用类型和常量；表单校验也用 protocol 里的 schema，和 server 用同一份规则，不在网页里另写一份。网页不校验 server 返回的数据。
 
 ## 2. 所有包通用的写法
 
