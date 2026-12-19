@@ -147,12 +147,7 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
   );
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
-    <BotFrame
-      bot={bot}
-      machine={machine}
-      routineCount={routines.length}
-      deliverableCount={deliverables.length}
-    >
+    <BotFrame bot={bot} machine={machine}>
       {tab === "chat" && (
         <BotChatView
           bot={bot}

@@ -1,7 +1,7 @@
 /**
  * Bot 页，全站的主界面：对话、例行任务、成果（D2）、设置四个标签，各有自己的地址（PRD P-2）。
  * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
- * 例行任务的列表在三个标签里都取：顶栏的「例行任务 N」和删除 Bot 时的确认都要它的数量；成果的列表同样都取，顶栏写「成果 N」。
+ * 例行任务的列表在每个标签里都取：删除 Bot 时的确认要它的数量。
  */
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -202,7 +202,6 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "
   // 只在 Bot 还在列表里时取：删掉这个 Bot 后、跳走之前，页面还会再渲染一次，这时不能再请求它的例行任务。
   const known = Boolean(botId && bots.data?.some((b) => b.id === botId));
   const routines = useQuery({ ...routinesQuery(botId ?? ""), enabled: known });
-  const deliverables = useQuery({ ...botDeliverablesQuery(botId ?? ""), enabled: known });
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (
@@ -220,12 +219,7 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "
   const machine = machines.data.find((m) => m.id === bot.machineId);
   const routineCount = routines.data?.length;
   return (
-    <BotFrame
-      bot={bot}
-      machine={machine}
-      routineCount={routineCount}
-      deliverableCount={deliverables.data?.length}
-    >
+    <BotFrame bot={bot} machine={machine}>
       {tab === "chat" && <ChatTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab key={bot.id} bot={bot} />}
       {tab === "deliverables" && <DeliverablesTab key={bot.id} bot={bot} />}
