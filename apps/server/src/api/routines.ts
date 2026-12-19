@@ -74,10 +74,11 @@ export function hooksApi({ routines }: ApiDeps) {
       // Hono 把 HEAD 交给 GET 的路由。HEAD 多半是链接预览、探活，不算调用，也不触发。
       if (c.req.method === "HEAD") return c.body(null, 405);
       const url = new URL(c.req.url);
+      const contentType = c.req.header("content-type");
       const result = await routines.hook(c.req.param("token"), {
         method: c.req.method,
         query: [...url.searchParams],
-        ...(c.req.header("content-type") && { contentType: c.req.header("content-type") }),
+        ...(contentType && { contentType }),
         body: c.req.method === "POST" ? await c.req.text() : "",
       });
       if (result.kind === "missing") throw new HttpError(404, "没有这个 webhook");

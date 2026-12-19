@@ -221,7 +221,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
       method: "POST",
       headers: { ...auth, "content-type": "application/json" },
       body: JSON.stringify(bundle),
-      signal,
+      signal: signal ?? null,
     });
     const body = (await res.json().catch(() => ({}))) as { uploadId?: string; error?: string };
     if (!res.ok || !body.uploadId)
@@ -233,7 +233,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
 
   async function fetchSkill(name: string, owner: OwnerArg, signal?: AbortSignal) {
     const url = `${ctx.serverUrl}${SKILL_PATH}/${encodeURIComponent(name)}?owner=${owner}`;
-    const res = await fetch(url, { headers: auth, signal });
+    const res = await fetch(url, { headers: auth, signal: signal ?? null });
     if (res.status === 404) return undefined;
     const body: unknown = await res.json().catch(() => undefined);
     if (!res.ok)

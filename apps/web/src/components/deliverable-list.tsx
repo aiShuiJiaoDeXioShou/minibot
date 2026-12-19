@@ -60,10 +60,10 @@ function Row({
   onDelete,
 }: {
   item: Deliverable;
-  bot?: Bot | "unknown";
+  bot?: Bot | "unknown" | undefined;
   where: DeliverableWhere;
   now: number;
-  onDelete?: () => Promise<unknown> | void;
+  onDelete?: (() => Promise<unknown> | void) | undefined;
 }) {
   const { file } = item;
   const opener = useFileOpener(file);

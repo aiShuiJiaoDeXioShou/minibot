@@ -9,7 +9,7 @@ import type { AuthMethod, LoginStep, ServerEvent } from "@minibot/protocol/api";
 export type LoginFlow = {
   loginId: string;
   providerId: string;
-  method?: AuthMethod;
+  method?: AuthMethod | undefined;
   step: LoginStep;
 };
 

@@ -58,7 +58,7 @@ export function disconnectImpact(
 ): { defaultModel?: string; bots: Pick<Bot, "id" | "name">[] } {
   const mine = (model: string | undefined) => Boolean(model?.startsWith(`${provider.id}/`));
   return {
-    ...(mine(defaultModel) && { defaultModel }),
+    ...(defaultModel !== undefined && mine(defaultModel) && { defaultModel }),
     bots: bots.filter((b) => mine(b.model)).map(({ id, name }) => ({ id, name })),
   };
 }

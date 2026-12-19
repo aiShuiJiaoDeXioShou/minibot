@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { api, ApiFailure, errorText, isUnauthorized } from "./api.ts";
 
-type Call = { url: string; method?: string; body?: string; contentType?: string };
+type Call = {
+  url: string;
+  method?: string | undefined;
+  body?: string | undefined;
+  contentType?: string | undefined;
+};
 
 function mockFetch(t: TestContext, respond: (call: Call) => Response | Promise<Response>) {
   const calls: Call[] = [];

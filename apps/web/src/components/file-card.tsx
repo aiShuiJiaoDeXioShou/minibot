@@ -13,7 +13,7 @@ import { fileAction, fileUrl, formatFileSize, splitName } from "@/lib/files.ts";
 import { cn } from "@/lib/utils.ts";
 
 /** 文件名：超长时省略主体的末尾，扩展名总是看得见。 */
-export function FileName({ name, className }: { name: string; className?: string }) {
+export function FileName({ name, className }: { name: string; className?: string | undefined }) {
   const { base, ext } = splitName(name);
   return (
     <span className={cn("flex min-w-0 text-label-lg", className)} title={name}>
@@ -92,8 +92,8 @@ export function FileCard({
   className,
 }: {
   file: FileRef;
-  note?: string;
-  removed?: boolean;
+  note?: string | undefined;
+  removed?: boolean | undefined;
   className?: string;
 }) {
   const opener = useFileOpener(file);

@@ -30,7 +30,7 @@ export type PromptInput = {
    */
   triggerKind: "member" | "routine" | "mention";
   /** 放在最前面的交接内容（例行任务用，PRD R-5），不写就没有这一块。 */
-  handoff?: string;
+  handoff?: string | undefined;
   /** 团队默认时区（IANA 时区名）。 */
   timezone: string;
 };

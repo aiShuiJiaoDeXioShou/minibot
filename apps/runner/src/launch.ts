@@ -27,6 +27,7 @@ export const isExecutable = () => standalone && process.versions.bun !== undefin
  */
 export function runnerCommand(): string[] {
   if (isExecutable()) return [process.execPath];
-  const script = [process.execPath, process.argv[1]];
+  // 用 Node 运行入口文件时，argv[1] 一定是这个文件的路径。
+  const script = [process.execPath, process.argv[1]!];
   return standalone ? script : [...script, "runner"];
 }

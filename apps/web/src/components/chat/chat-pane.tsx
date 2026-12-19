@@ -19,7 +19,7 @@ import { reportAtBottom } from "@/lib/use-read-tracking.ts";
 export type OlderMessages = {
   hasMore: boolean;
   loading: boolean;
-  error?: string;
+  error?: string | undefined;
   onLoad: () => void;
 };
 
@@ -41,9 +41,9 @@ export function ChatPane({
 }: {
   children: ReactNode;
   footer: ReactNode;
-  older?: OlderMessages;
-  firstId?: string;
-  ownId?: string;
+  older?: OlderMessages | undefined;
+  firstId?: string | undefined;
+  ownId?: string | undefined;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);

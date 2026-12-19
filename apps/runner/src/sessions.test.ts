@@ -26,8 +26,8 @@ test("会话追加后能读回，压缩后只读回摘要和保留的消息", as
   assert.match(JSON.stringify(reopened.messages[0]), /之前查过磁盘/);
   assert.deepEqual(reopened.messages.slice(1), [c, d]);
 
-  // 读回的消息再压缩一次，firstKept 指向读回的那条。
-  await reopened.compact("第二次摘要", reopened.messages[2]);
+  // 读回的消息再压缩一次，firstKept 指向读回的那条（上面断言过读回 3 条）。
+  await reopened.compact("第二次摘要", reopened.messages[2]!);
   const again = await openSession("b1", "t1");
   assert.deepEqual(again.messages.slice(1), [d]);
 });

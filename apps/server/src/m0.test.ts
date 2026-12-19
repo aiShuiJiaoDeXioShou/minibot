@@ -54,13 +54,20 @@ const text = (m: Message) =>
     ? m.content
     : m.content.map((c) => ("text" in c ? c.text : "")).join("");
 
+// 取第 i 项。这里取的都是按测试的步骤一定已经有的那一项，没有时抛错。
+function nth<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new Error(`没有第 ${i} 项`);
+  return item;
+}
+
 const call = (name: string, args: Record<string, string | boolean>) =>
   fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 
 // 按「最后一条带 [标签] 的用户消息」决定扮演哪个 Bot，按它之后的工具结果数决定走到第几步。
 function respond(messages: Message[]): AssistantMessage {
   const at = messages.findLastIndex((m) => m.role === "user" && /^\[\w+\]/.test(text(m)));
-  const tag = text(messages[at]).match(/^\[(\w+)\]/)![1];
+  const tag = text(nth(messages, at)).match(/^\[(\w+)\]/)![1];
   const rest = messages.slice(at + 1);
   const results = rest.filter((m) => m.role === "toolResult");
   const step = results.length;
@@ -68,7 +75,7 @@ function respond(messages: Message[]): AssistantMessage {
     if (step === 0) return call("write", { path: file, content: "hello" });
     if (step === 1) return call("edit", { path: file, oldText: "hello", newText: "world" });
     if (step === 2) return call("read", { path: file });
-    return fauxAssistantMessage(fauxText(`内容：${text(results[2])}`));
+    return fauxAssistantMessage(fauxText(`内容：${text(nth(results, 2))}`));
   }
   if (tag === "B") {
     if (step === 0) return call("bash", { command: "sleep 1; echo done-b" });
@@ -89,14 +96,14 @@ function respond(messages: Message[]): AssistantMessage {
         instruction: "查磁盘和昨晚的备份",
         cron: "0 9 * * 1-5",
       });
-    return fauxAssistantMessage(fauxText(`建好了。${text(results[0])}`));
+    return fauxAssistantMessage(fauxText(`建好了。${text(nth(results, 0))}`));
   }
   if (tag === "R2") {
     if (step === 0) return call("routine", { action: "delete", id: "r1" });
-    return fauxAssistantMessage(fauxText(`删了。${text(results[0])}`));
+    return fauxAssistantMessage(fauxText(`删了。${text(nth(results, 0))}`));
   }
   if (tag === "M2") {
-    const system = text(messages[0]);
+    const system = text(nth(messages, 0));
     return fauxAssistantMessage(
       fauxText(system.includes("老板喜欢简短的回复") ? "记得" : "不记得"),
     );
@@ -146,7 +153,7 @@ async function until(check: () => boolean, ms = 10_000) {
 }
 
 function start(botId: string, prompt: string, sessionId = "t1", botMemory = "") {
-  const machineId = hub.machines()[0].machineId;
+  const machineId = nth(hub.machines(), 0).machineId;
   const bot = { id: botId, name: botId, prompt: "" };
   return hub.startJob({
     machineId,
@@ -234,7 +241,12 @@ test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返
   assert.equal(state(id)?.status, "succeeded", state(id)?.error);
   assert.deepEqual(routineCalls, [
     [
-      { jobId: id, machineId: hub.machines()[0].machineId, botId: "bot-r", sessionId: "t-routine" },
+      {
+        jobId: id,
+        machineId: nth(hub.machines(), 0).machineId,
+        botId: "bot-r",
+        sessionId: "t-routine",
+      },
       {
         action: "create",
         name: "每日巡检",

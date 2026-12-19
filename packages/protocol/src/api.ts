@@ -38,7 +38,12 @@ export type Member = { id: string; name: string; email: string };
 export type RunStatus = "running" | JobStatus | "lost";
 
 /** 一次任务。`endedAt` 在任务结束后才有。 */
-export type Run = { id: string; status: RunStatus; startedAt: number; endedAt?: number };
+export type Run = {
+  id: string;
+  status: RunStatus;
+  startedAt: number;
+  endedAt?: number | undefined;
+};
 
 /**
  * 装了 runner 的一台机器。`online` 以 server 上有没有它的连接为准；`lastSeenAt` 在连上和断开时更新。
@@ -59,7 +64,7 @@ export type Machine = {
   /** 这台机器上正在执行的任务数。 */
   running: number;
   /** 这台机器上最近开始的一次任务，`at` 是它开始的时间；还没有过任务时没有这个字段。 */
-  lastRun?: { status: RunStatus; at: number };
+  lastRun?: { status: RunStatus; at: number } | undefined;
 };
 
 /** Bot 头像：身体形状和颜色（`bot-1` 到 `bot-6` 中的第几个），网页按它画（DESIGN.md「头像」）。 */
@@ -80,9 +85,9 @@ export type Bot = {
   name: string;
   /** 新建时选的头像。没有时（选这个功能之前建的 Bot）网页按 id 算一个，同一个 id 总是同一个头像。 */
   avatar?: BotAvatarLook;
-  machineId?: string;
+  machineId?: string | undefined;
   prompt: string;
-  model?: string;
+  model?: string | undefined;
   thinking: Thinking;
   /** 这个 Bot 自己的对话。 */
   chatId: string;
@@ -105,8 +110,8 @@ export type ReadState = { readAt?: number; unread: boolean };
  * 未读状态（D3）是发请求的成员自己的。
  */
 export type Chat =
-  | ({ id: string; kind: "bot"; botId: string; lastMessageAt?: number } & ReadState)
-  | ({ id: string; kind: "group"; name: string; lastMessageAt?: number } & ReadState);
+  | ({ id: string; kind: "bot"; botId: string; lastMessageAt?: number | undefined } & ReadState)
+  | ({ id: string; kind: "group"; name: string; lastMessageAt?: number | undefined } & ReadState);
 
 /**
  * Bot 的内置工具（PRD N-5、R-1，0.2 的 D2、D4、D5、D6）。`bash`、`read`、`write`、`edit` 在 runner 上执行；
@@ -299,14 +304,14 @@ export type Message = {
   id: string;
   chatId: string;
   /** 例行任务的触发标记：同一次触发发出的指令和各个 Bot 的回复带同一个值（PRD R-5）。成员触发的没有。 */
-  fireId?: string;
+  fireId?: string | undefined;
   author: Author;
   createdAt: number;
   parts: Part[];
   /** D7：成员发消息时附上的文件，按附上的顺序；没有附件时没有这个字段。Bot 的回复没有附件（它交付的文件是 `deliverable` 段）。 */
   attachments?: FileRef[];
   /** Bot 的回复才有：这条回复对应的那次任务。机器离线时的回复没有任务，只有一段 `notice`。 */
-  run?: Run;
+  run?: Run | undefined;
 };
 
 /**
@@ -470,7 +475,7 @@ export type Connection = {
   error?: string;
   secrets: ConnectionSecret[];
   tools: ConnectionTool[];
-  card?: { chatId: string; messageId: string };
+  card?: { chatId: string; messageId: string } | undefined;
   updatedAt: number;
 };
 
@@ -607,7 +612,7 @@ export type CreateChatBody = { name: string };
  * `GET /api/chats/:id/messages` 的查询参数。不写 `before` 取最新的一页；往上翻时把手里最早一条消息的 id 作为 `before`。
  * `limit` 默认 50，最大 200。
  */
-export type MessagesQuery = { before?: string; limit?: number };
+export type MessagesQuery = { before?: string; limit?: number | undefined };
 
 /**
  * `GET /api/chats/:id/impact` 的响应：删除这个群聊会一起删掉什么。`messages` 是里面的消息条数；
@@ -647,7 +652,7 @@ export type UpdateSettingsBody = { defaultModel?: string; timezone?: string };
  * `POST /api/providers/:id/login` 的请求体。`loginId` 由网页生成（一个随机的 UUID；不经 HTTPS 也不在 localhost 打开时浏览器没有 `crypto.randomUUID`，要用 `crypto.getRandomValues` 拼），之后 `/ws` 上这次接入的事件
  * 和回答都带着它；由网页生成是为了在收到第一条事件之前就知道它。`method` 不写、而 provider 有多种接入方式时，第一步是 `choose`。
  */
-export type StartLoginBody = { loginId: string; method?: AuthMethod };
+export type StartLoginBody = { loginId: string; method?: AuthMethod | undefined };
 
 // ---- /ws：server 推给网页的事件，和网页发给 server 的消息 ----
 

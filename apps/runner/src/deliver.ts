@@ -148,7 +148,7 @@ export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): Too
           method: "POST",
           headers,
           body: new Uint8Array(file.data),
-          signal,
+          signal: signal ?? null,
         });
       } catch (error) {
         if (signal?.aborted) throw new Error("任务被停止，没有交付", { cause: error });

@@ -134,7 +134,7 @@ function ConnectionList({
 }: {
   connections: Connection[];
   chats: readonly Chat[];
-  focus?: string;
+  focus?: string | undefined;
 }) {
   return (
     <Card className="gap-0 p-0">
@@ -168,7 +168,7 @@ export function BoardConnectionsView({
   connections: Connection[];
   bots: Bot[];
   chats: Chat[];
-  focus?: string;
+  focus?: string | undefined;
 }) {
   if (connections.length === 0)
     return (

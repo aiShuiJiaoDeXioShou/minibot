@@ -472,7 +472,8 @@ const tagged =
   (v) => {
     if (!isObject(v)) return false;
     const kind = v[tag];
-    return typeof kind === "string" && Object.hasOwn(kinds, kind) && kinds[kind](v);
+    const check = typeof kind === "string" && Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+    return check !== undefined && check(v);
   };
 
 const jobEvent = tagged("kind", {

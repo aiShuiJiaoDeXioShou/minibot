@@ -36,7 +36,7 @@ export type NotifySupport = "unsupported" | "denied" | "default" | "granted";
 export function notifySupport(env: {
   hasApi: boolean;
   secure: boolean;
-  permission?: NotificationPermission;
+  permission?: NotificationPermission | undefined;
 }): NotifySupport {
   if (!env.hasApi || !env.secure) return "unsupported";
   return env.permission ?? "default";

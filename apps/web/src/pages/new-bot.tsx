@@ -20,7 +20,7 @@ export function NewBot({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  machineId?: string;
+  machineId?: string | undefined;
 }) {
   const paths = usePaths();
   const navigate = useNavigate();

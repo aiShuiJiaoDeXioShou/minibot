@@ -92,7 +92,7 @@ type Live = {
   startedAt: Date;
   job: JobState;
   endedAt?: Date;
-  flush?: NodeJS.Timeout;
+  flush?: NodeJS.Timeout | undefined;
 };
 
 /**

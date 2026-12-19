@@ -45,7 +45,7 @@ export type ChatMenu = {
  * 群聊名加一个向下的箭头，点了展开菜单。没有 `menu` 时只显示群聊名。
  * @param props.name 群聊名
  */
-export function ChatTitleMenu({ name, menu }: { name: string; menu?: ChatMenu }) {
+export function ChatTitleMenu({ name, menu }: { name: string; menu?: ChatMenu | undefined }) {
   const [confirming, setConfirming] = useState(false);
   const remove = useAction(menu?.onDelete ?? (() => {}));
   if (!menu) return <h1 className="min-w-0 flex-1 truncate text-title">{name}</h1>;

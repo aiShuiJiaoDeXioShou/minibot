@@ -33,9 +33,7 @@ const TEXT_MAX = 20_000;
 const LIMIT_DEFAULT = 50;
 const LIMIT_MAX = 200;
 
-function parseQuery(
-  query: Record<string, string | undefined>,
-): Required<Pick<MessagesQuery, "limit">> & MessagesQuery {
+function parseQuery(query: Record<string, string | undefined>): MessagesQuery & { limit: number } {
   const { before, limit } = query;
   if (limit !== undefined && (!/^\d{1,3}$/.test(limit) || +limit < 1 || +limit > LIMIT_MAX))
     throw new HttpError(400, `limit 要是 1 到 ${LIMIT_MAX} 之间的整数`);

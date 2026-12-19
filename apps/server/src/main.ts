@@ -138,7 +138,7 @@ if (existsSync(webRoot)) {
 }
 
 // 加入密钥不打印：日志（装成服务后是 journal）比网页的设置页有更多人看得到。
-const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
+const server = serve({ fetch: app.fetch, port, ...(host && { hostname: host }) }, () => {
   console.log(`server: http://${host ?? "localhost"}:${port}（加入密钥在网页的「设置」里查看）`);
   spawnHostRunner();
 });
@@ -159,7 +159,8 @@ let hostRunner: ReturnType<typeof spawn> | undefined;
 function spawnHostRunner() {
   const args = [
     ...hostRunnerExecArgv(process.execArgv),
-    process.argv[1],
+    // Node 运行入口文件时，argv[1] 一定是这个文件的路径。
+    process.argv[1]!,
     "runner",
     "--server",
     `http://${localAddress}:${port}`,

@@ -26,12 +26,12 @@ type RunnerServiceInput = {
   /** 加入密钥。为空时沿用环境变量文件里已有的。 */
   key: string;
   /** 用户在命令行里指定的机器名。没指定时不写进启动命令，runner 每次启动取当时的主机名。 */
-  name?: string;
+  name?: string | undefined;
   user: string;
   /** 环境变量 `MINIBOT_HOME` 的值，没设时服务用运行用户的 `~/.minibot`。 */
-  home?: string;
+  home?: string | undefined;
   /** 当前进程是可执行文件时是它的路径，否则是 `undefined`。 */
-  executable?: string;
+  executable?: string | undefined;
   /** 用 Node 运行时再启动一个 runner 的命令（`runnerCommand()`）。 */
   command: string[];
   /** 这次安装的完整命令。 */
@@ -66,8 +66,8 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
 export function installRunnerService(options: {
   serverUrl: string;
   key: string;
-  name?: string;
-  user?: string;
+  name?: string | undefined;
+  user?: string | undefined;
 }): Promise<number> {
   const spec = runnerServiceSpec({
     serverUrl: options.serverUrl,

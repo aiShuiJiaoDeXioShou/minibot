@@ -117,7 +117,7 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
     const call = async <T>(method: string, path: string, body?: BodyInit, type?: string) => {
       const headers: Record<string, string> = { cookie };
       if (type) headers["content-type"] = type;
-      const res = await app.request(path, { method, body, headers });
+      const res = await app.request(path, { method, body: body ?? null, headers });
       cookie = res.headers.getSetCookie()[0]?.split(";")[0] ?? cookie;
       return (await res.json()) as T;
     };

@@ -30,7 +30,7 @@ export const newJoinKey = (): string => randomBytes(16).toString("hex");
  * @param keys.stored 启动时从数据库读到的那一把（`loadSettings`）
  * @param keys.env 环境变量 `MINIBOT_JOIN_KEY` 的值，没设时是 `undefined`
  */
-export function createJoinKey(db: Db, keys: { stored: string; env?: string }): JoinKey {
+export function createJoinKey(db: Db, keys: { stored: string; env?: string | undefined }): JoinKey {
   let key = keys.env ?? keys.stored;
   const fromEnv = keys.env !== undefined;
   let turn: Promise<unknown> = Promise.resolve();

@@ -3,6 +3,13 @@ import { test } from "node:test";
 import type { Call } from "@minibot/protocol";
 import { createCalls } from "./calls.ts";
 
+// 取第 i 项。这里取的都是前面已经发出的 call，没有时抛错。
+function nth<T>(items: readonly T[], i: number): T {
+  const item = items[i];
+  if (item === undefined) throw new Error(`没有第 ${i} 项`);
+  return item;
+}
+
 // 假的连接：`online` 为 false 时发不出去，发出去的都记在 `sent` 里。
 function link(timeoutMs?: number) {
   const state = { online: true, sent: [] as Call[] };
@@ -17,7 +24,7 @@ test("发出 call，等到 result 后返回内容", async () => {
   const { state, calls } = link();
   const run = calls.request("j1", "routine", { action: "list" });
   assert.equal(state.sent.length, 1);
-  const { callId, ...rest } = state.sent[0];
+  const { callId, ...rest } = nth(state.sent, 0);
   assert.deepEqual(rest, { type: "call", jobId: "j1", tool: "routine", args: { action: "list" } });
   calls.settle({ type: "result", callId, ok: true, content: "没有例行任务" });
   assert.equal((await run).content, "没有例行任务");
@@ -27,9 +34,9 @@ test("同时进行的调用各自对应自己的 result", async () => {
   const { state, calls } = link();
   const first = calls.request("j1", "routine", { action: "list" });
   const second = calls.request("j2", "routine", { action: "delete", id: "r1" });
-  assert.notEqual(state.sent[0].callId, state.sent[1].callId);
-  calls.settle({ type: "result", callId: state.sent[1].callId, ok: true, content: "已删除" });
-  calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "两条" });
+  assert.notEqual(nth(state.sent, 0).callId, nth(state.sent, 1).callId);
+  calls.settle({ type: "result", callId: nth(state.sent, 1).callId, ok: true, content: "已删除" });
+  calls.settle({ type: "result", callId: nth(state.sent, 0).callId, ok: true, content: "两条" });
   assert.equal((await first).content, "两条");
   assert.equal((await second).content, "已删除");
 });
@@ -39,7 +46,7 @@ test("server 回失败时抛错，错误信息是 server 给的原因", async ()
   const run = calls.request("j1", "routine", { action: "delete", id: "r9" });
   calls.settle({
     type: "result",
-    callId: state.sent[0].callId,
+    callId: nth(state.sent, 0).callId,
     ok: false,
     error: "没有这条例行任务",
   });
@@ -52,7 +59,7 @@ test("任务被停止时不再等，之后到的 result 被丢掉", async () => 
   const run = calls.request("j1", "routine", { action: "list" }, abort.signal);
   abort.abort();
   await assert.rejects(run, { message: "已停止" });
-  calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "晚了" });
+  calls.settle({ type: "result", callId: nth(state.sent, 0).callId, ok: true, content: "晚了" });
   // 重连后也不再补发
   calls.resend();
   assert.equal(state.sent.length, 1);
@@ -71,7 +78,7 @@ test("断线时先不发，重新连上后发出并拿到结果", async () => {
   state.online = true;
   calls.resend();
   assert.equal(state.sent.length, 1);
-  calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
+  calls.settle({ type: "result", callId: nth(state.sent, 0).callId, ok: true, content: "一条" });
   assert.equal((await run).content, "一条");
 });
 
@@ -81,9 +88,9 @@ test("发出后断线，重连时用同一个 callId 再发一遍", async () => 
   calls.resend();
   assert.equal(state.sent.length, 2);
   assert.deepEqual(state.sent[1], state.sent[0]);
-  calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
+  calls.settle({ type: "result", callId: nth(state.sent, 0).callId, ok: true, content: "一条" });
   // server 对重发的那条也回了一次，第二条 result 被丢掉
-  calls.settle({ type: "result", callId: state.sent[0].callId, ok: true, content: "一条" });
+  calls.settle({ type: "result", callId: nth(state.sent, 0).callId, ok: true, content: "一条" });
   assert.equal((await run).content, "一条");
   calls.resend();
   assert.equal(state.sent.length, 2);

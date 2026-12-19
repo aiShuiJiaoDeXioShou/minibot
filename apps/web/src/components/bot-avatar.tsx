@@ -258,7 +258,7 @@ export function BotAvatar({
   avatar?: BotAvatarLook;
   size?: number;
   mood?: BotMood;
-  presence?: "online" | "offline";
+  presence?: "online" | "offline" | undefined;
   ringClassName?: string;
   className?: string;
 }) {

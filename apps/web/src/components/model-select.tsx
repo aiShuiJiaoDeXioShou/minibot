@@ -36,7 +36,7 @@ export function ModelSelect({
   providers: readonly Provider[];
   value: string | undefined;
   withDefault?: boolean;
-  defaultModel?: string;
+  defaultModel?: string | undefined;
   disabled?: boolean;
   onChange: (model: string | undefined) => void;
 }) {

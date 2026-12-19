@@ -130,7 +130,8 @@ export function startAgent(o: RunOptions): AgentRun {
   async function transformContext(messages: AgentMessage[], signal?: AbortSignal) {
     let view = messages;
     const keptAt = compacted ? messages.indexOf(compacted.firstKept) : -1;
-    if (compacted && keptAt > 0) view = [messages[0], compacted.summary, ...messages.slice(keptAt)];
+    if (compacted && keptAt > 0)
+      view = [...messages.slice(0, 1), compacted.summary, ...messages.slice(keptAt)];
     const cut = planCompaction(view as Msg[], model.contextWindow);
     if (cut === undefined) return view;
     const start = view[0]?.role === "system" ? 1 : 0;

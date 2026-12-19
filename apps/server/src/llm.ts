@@ -178,11 +178,11 @@ type Login = LoginTarget & {
   /** 最近发出的一步，同一个 `loginId` 重复发起时重发它。 */
   step?: LoginStep;
   /** 正在等回答的那一步怎么收回答；回答不合适时什么都不做，继续等。 */
-  pending?: (value: string) => void;
+  pending?: ((value: string) => void) | undefined;
   /** pi 最近给的授权链接，后面要用户粘贴地址的提问用它拼成一步。 */
   url?: string;
   /** pi 的 `info` 通知，接在下一步的说明前面：网页只显示最新的一步，单独发会被紧跟着的提问盖掉。 */
-  note?: string;
+  note?: string | undefined;
   timer?: NodeJS.Timeout;
 };
 

@@ -50,7 +50,7 @@ export function missingSecrets(connection: Pick<Connection, "secrets">): string[
 /** 看板上的一组：团队共享的，或者某个 Bot 自己的。 */
 export type ConnectionGroup =
   | { kind: "team"; connections: Connection[] }
-  | { kind: "bot"; botId: string; bot?: Bot; connections: Connection[] };
+  | { kind: "bot"; botId: string; bot?: Bot | undefined; connections: Connection[] };
 
 /**
  * 按归属分组：先团队共享的（没有也有这一组，显示空状态），再按 server 给的顺序每个有连接的 Bot 一组。

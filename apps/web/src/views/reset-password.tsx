@@ -24,7 +24,7 @@ export function ResetPasswordView({
 }: {
   member: Member;
   hostBotId: string;
-  error?: string;
+  error?: string | undefined;
   pending?: boolean;
   onSubmit: (password: string) => void;
 }) {

@@ -59,7 +59,7 @@ export type JobState = {
   botId: string;
   sessionId: string;
   status: "running" | JobStatus;
-  error?: string;
+  error?: string | undefined;
   parts: Part[];
   partial: boolean;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };

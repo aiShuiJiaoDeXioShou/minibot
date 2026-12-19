@@ -25,7 +25,7 @@ import type {
 } from "@minibot/protocol/api";
 
 /** 接入模型的弹窗当前在接入哪个 provider、走到哪一步。 */
-type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod };
+type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod | undefined };
 
 type State = DesignState & { login: LoginState | undefined };
 

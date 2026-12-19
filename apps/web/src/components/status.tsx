@@ -29,7 +29,7 @@ export function WorkingDots({
   className,
 }: {
   size?: "sm" | "lg";
-  className?: string;
+  className?: string | undefined;
 }) {
   const dot = size === "lg" ? "size-1.5" : "size-1";
   return (

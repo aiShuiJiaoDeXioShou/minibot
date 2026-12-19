@@ -43,7 +43,13 @@ export function Bubble({
 }
 
 /** 居中的一行小字：时间分隔、例行任务触发、Bot 建好了例行任务、改动了技能或连接。 */
-export function EventLine({ icon, children }: { icon?: IconName; children: ReactNode }) {
+export function EventLine({
+  icon,
+  children,
+}: {
+  icon?: IconName | undefined;
+  children: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-center gap-1.5 self-stretch py-1 text-center text-label-sm text-muted-foreground">
       {icon && <Icon name={icon} />}

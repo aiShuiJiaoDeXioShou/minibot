@@ -37,7 +37,15 @@ import { cn } from "@/lib/utils.ts";
 const botName = (bots: readonly Bot[] | undefined, id: string | undefined) =>
   id ? bots?.find((b) => b.id === id)?.name : undefined;
 
-function SkillRow({ skill, bots, now }: { skill: Skill; bots?: readonly Bot[]; now: number }) {
+function SkillRow({
+  skill,
+  bots,
+  now,
+}: {
+  skill: Skill;
+  bots?: readonly Bot[] | undefined;
+  now: number;
+}) {
   const paths = usePaths();
   const by = botName(bots, skill.updatedBy);
   return (
@@ -66,7 +74,7 @@ function SkillCard({
   now,
 }: {
   skills: readonly Skill[];
-  bots?: readonly Bot[];
+  bots?: readonly Bot[] | undefined;
   now: number;
 }) {
   return (
@@ -91,7 +99,7 @@ function SkillListView({
   now,
 }: {
   skills: readonly Skill[];
-  bots?: readonly Bot[];
+  bots?: readonly Bot[] | undefined;
   now: number;
 }) {
   if (skills.length === 0)
@@ -205,8 +213,8 @@ function SkillDetailView({
   renderContent,
 }: {
   skill: SkillDetail;
-  ownerName?: string;
-  updatedByName?: string;
+  ownerName?: string | undefined;
+  updatedByName?: string | undefined;
   now: number;
   renderContent: (file: SkillFile) => ReactNode;
 }) {

@@ -144,12 +144,12 @@ export function BotSettingsView({
   onDelete,
 }: {
   bot: Bot;
-  machine?: Machine;
+  machine?: Machine | undefined;
   machines: readonly Machine[];
   providers: readonly Provider[];
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
-  routineCount?: number;
+  routineCount?: number | undefined;
   now: number;
   onSave: (draft: BotDraft) => Promise<unknown> | void;
   onMove: (machineId: string | null) => Promise<unknown> | void;

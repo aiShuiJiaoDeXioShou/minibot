@@ -123,7 +123,7 @@ export function SecretCard({
   filledBy,
 }: {
   part: Extract<Part, { kind: "secret" }>;
-  filledBy?: string;
+  filledBy?: string | undefined;
 }) {
   if (part.state === "waiting") return <WaitingCard part={part} />;
   if (part.state === "void") return <VoidCard part={part} />;
@@ -153,7 +153,7 @@ export function SecretFilledLine({
   memberName,
 }: {
   part: Extract<Part, { kind: "secret-filled" }>;
-  memberName?: string;
+  memberName?: string | undefined;
 }) {
   return <Bubble muted>{secretFilledText(part, memberName)}</Bubble>;
 }

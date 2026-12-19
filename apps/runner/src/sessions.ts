@@ -154,7 +154,11 @@ export function planCompaction(messages: Msg[], contextWindow: number): number |
   const start = messages[0]?.role === "system" ? 1 : 0;
   let cut = messages.length;
   let kept = 0;
-  while (cut > start && kept + sizes[cut - 1] <= contextWindow * 0.3) kept += sizes[--cut];
-  while (cut < messages.length && messages[cut].role === "toolResult") cut++;
+  for (const size of sizes.slice(start).toReversed()) {
+    if (kept + size > contextWindow * 0.3) break;
+    kept += size;
+    cut--;
+  }
+  while (messages[cut]?.role === "toolResult") cut++;
   return cut > start ? cut : undefined;
 }

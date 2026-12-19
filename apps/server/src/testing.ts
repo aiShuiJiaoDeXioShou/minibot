@@ -136,7 +136,7 @@ export function loginableProvider(options: {
   name: string;
   models: string[];
   envVar: string;
-  oauth?: (interaction: ProviderAuthInteraction) => Promise<void>;
+  oauth?: ((interaction: ProviderAuthInteraction) => Promise<void>) | undefined;
 }): Provider {
   const { oauth } = options;
   const faux = fauxProvider({ provider: options.id, models: options.models.map((id) => ({ id })) });
@@ -314,9 +314,15 @@ export async function joinRunner(hub: Hub, over: Partial<Hello> = {}): Promise<F
   return ws;
 }
 
-/** 测试里记下的 `machineId` 在 `hub` 上的机器凭证（`joinRunner` 加入时拿到的），没有时是 `undefined`。 */
-export const credentialOf = (hub: Hub, machineId: string): string | undefined =>
-  credentialsOf(hub).get(machineId);
+/**
+ * 测试里记下的 `machineId` 在 `hub` 上的机器凭证（`joinRunner` 加入时拿到的）。
+ * @throws 这台机器还没有用 `joinRunner` 加入过这个 hub
+ */
+export const credentialOf = (hub: Hub, machineId: string): string => {
+  const credential = credentialsOf(hub).get(machineId);
+  if (credential === undefined) throw new Error(`机器 ${machineId} 还没有用 joinRunner 加入过`);
+  return credential;
+};
 
 /** `testClient` 一次调用的结果。`body` 是响应的 JSON，不是 JSON 时是 `undefined`。 */
 export type TestResponse<T> = { status: number; body: T; setCookie: string[] };
@@ -338,7 +344,7 @@ export function testClient(app: {
     const res = await app.request(path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
     });
     const setCookie = res.headers.getSetCookie();
     for (const line of setCookie) {

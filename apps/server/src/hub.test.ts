@@ -194,14 +194,16 @@ test("同一个 callId 重发时不再执行，回的是第一次的结果", asy
   second.receive(routineCall(jobId));
   await settled();
   assert.equal(runs.length, 1);
-  runs[0]("已创建");
+  // 上一行断言过 runs 的长度。
+  runs[0]!("已创建");
   await settled();
   // 结果已经有了之后再重发一次；换一个 callId 才是一次新的调用
   second.receive(routineCall(jobId));
   second.receive(routineCall(jobId, "c2"));
   await settled();
   assert.equal(runs.length, 2);
-  runs[1]("又建了一条");
+  // 上一行断言过 runs 的长度。
+  runs[1]!("又建了一条");
   await settled();
 
   assert.deepEqual(

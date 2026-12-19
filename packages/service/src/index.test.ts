@@ -81,7 +81,8 @@ test("环境变量文件：第一次生成", () => {
     EMPTY: "",
   });
   const lines = text.split("\n");
-  assert.match(lines[0], /^# /);
+  // split 的结果至少有一项。
+  assert.match(lines[0]!, /^# /);
   assert.deepEqual(lines.slice(1), [
     "DATABASE_URL='postgres://u:p@ss@db:5432/minibot?sslmode=require'",
     "PORT=3000",

@@ -66,7 +66,7 @@ export function Composer({
   placeholder: string;
   candidates?: readonly MentionCandidate[];
   pending?: boolean;
-  error?: string;
+  error?: string | undefined;
   onSend: (text: string, attachments: string[]) => Promise<boolean> | void;
   upload?: Uploader;
   initial?: readonly PendingAttachment[];

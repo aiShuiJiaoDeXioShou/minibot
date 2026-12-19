@@ -30,7 +30,7 @@ function TextAnswer({
 }: {
   label: string;
   secret: boolean;
-  placeholder?: string;
+  placeholder?: string | undefined;
   /** 输入框下面的说明；密钥的输入框固定说明「只保存在 server 上」，不用它。 */
   hint?: string;
   submitText: string;

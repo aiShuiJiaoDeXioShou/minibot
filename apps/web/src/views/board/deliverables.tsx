@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button.tsx";
 export type MoreDeliverables = {
   hasMore: boolean;
   loading: boolean;
-  error?: string;
+  error?: string | undefined;
   onLoad: () => void;
 };
 

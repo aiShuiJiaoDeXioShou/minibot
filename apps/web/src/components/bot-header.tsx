@@ -30,7 +30,7 @@ export function BotFrame({
  * 顶栏。头像的神态跟着机器是否在线和 `bot.running`；没有机器（D1）时是空闲的神态。
  * @param props.machine 它所在的机器；没有机器时不传
  */
-export function BotHeader({ bot, machine }: { bot: Bot; machine?: Machine }) {
+export function BotHeader({ bot, machine }: { bot: Bot; machine?: Machine | undefined }) {
   const paths = usePaths();
   const online = machine?.online ?? false;
   return (

@@ -24,7 +24,12 @@ import { cn } from "@/lib/utils.ts";
  * 侧栏里的一个 Bot 和它所在的机器。`machine` 没有时是「没有机器」（D1）：空闲的神态、不画在线圆点；
  * `lastAt` 是它自己的对话里最后一条消息的时间，还没有消息时没有；`unread` 是它的对话里有没有我没看过的消息（D3）。
  */
-export type SidebarBot = { bot: Bot; machine?: Machine; lastAt?: number; unread?: boolean };
+export type SidebarBot = {
+  bot: Bot;
+  machine?: Machine | undefined;
+  lastAt?: number | undefined;
+  unread?: boolean;
+};
 
 const row =
   "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
@@ -99,7 +104,7 @@ export function Sidebar({
   chats: readonly Extract<Chat, { kind: "group" }>[] | undefined;
   me: Member;
   now: number;
-  error?: string;
+  error?: string | undefined;
   onRetry?: () => void;
   onNewBot: () => void;
   onNewChat: () => void;

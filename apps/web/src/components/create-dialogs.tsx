@@ -45,7 +45,7 @@ function NewBotForm({
   onClose,
 }: {
   machines: readonly Machine[];
-  machineId?: string;
+  machineId?: string | undefined;
   providers: readonly Provider[];
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;

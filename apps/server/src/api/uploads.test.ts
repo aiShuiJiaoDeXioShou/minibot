@@ -32,14 +32,14 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
   let wangCookie = "";
   const events: ServerEvent[] = [];
 
-  async function request(path: string, init: RequestInit & { cookie?: string } = {}) {
+  async function request(path: string, init: RequestInit & { cookie?: string | undefined } = {}) {
     const headers = new Headers(init.headers);
     const cookie = init.cookie ?? bossCookie;
     if (cookie) headers.set("cookie", cookie);
     // 请求体是流时 fetch 要求写明 `duplex`。
     return app.request(path, { ...init, headers, duplex: "half" } as RequestInit);
   }
-  async function json<T>(path: string, init: RequestInit & { cookie?: string } = {}) {
+  async function json<T>(path: string, init: RequestInit & { cookie?: string | undefined } = {}) {
     const res = await request(path, init);
     return { status: res.status, body: (await res.json()) as T };
   }

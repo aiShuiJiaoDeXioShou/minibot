@@ -39,7 +39,7 @@ export function BotChatView({
   onStop,
 }: {
   bot: Bot;
-  machine?: Machine;
+  machine?: Machine | undefined;
   running: boolean;
   messages: readonly Message[];
   older?: OlderMessages;

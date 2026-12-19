@@ -31,7 +31,7 @@ export function GroupChatHeader({
 }: {
   chat: GroupChat;
   bots: readonly { id: string; name: string; offline: boolean }[];
-  menu?: ChatMenu;
+  menu?: ChatMenu | undefined;
 }) {
   const names = bots.map((b) => b.name).join("、");
   return (

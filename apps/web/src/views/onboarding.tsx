@@ -60,7 +60,7 @@ function Field({
 }: {
   id: string;
   label: string;
-  error?: string;
+  error?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -85,8 +85,8 @@ function AccountForm({
 }: {
   withName: boolean;
   submitText: string;
-  error?: string;
-  pending?: boolean;
+  error?: string | undefined;
+  pending?: boolean | undefined;
   onSubmit: (account: AccountDraft) => void;
 }) {
   const [draft, setDraft] = useState<AccountDraft>({ name: "", email: "", password: "" });
@@ -163,7 +163,7 @@ export function LoginView({
 }: {
   mode: "login" | "invite";
   hostBotId: string;
-  error?: string;
+  error?: string | undefined;
   pending?: boolean;
   onSubmit: (account: AccountDraft) => void;
 }) {
@@ -214,8 +214,8 @@ export function SetupView({
   hostBotId: string;
   providers: readonly Provider[] | undefined;
   defaultModel: string | undefined;
-  error?: string;
-  onRetry?: () => void;
+  error?: string | undefined;
+  onRetry?: (() => void) | undefined;
   pending?: boolean;
   onCreateAccount: (account: AccountDraft) => void;
   onConnect: (providerId: string) => void;

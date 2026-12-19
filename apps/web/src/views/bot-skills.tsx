@@ -19,7 +19,13 @@ import { skillsQuery } from "@/lib/queries/skills.ts";
  * @param props.skills 这个 Bot 自己的技能；还没取到时不传
  * @param props.error 没取到时的原因
  */
-function BotSkillsList({ skills, error }: { skills?: readonly Skill[]; error?: string }) {
+function BotSkillsList({
+  skills,
+  error,
+}: {
+  skills?: readonly Skill[] | undefined;
+  error?: string | undefined;
+}) {
   const paths = usePaths();
   return (
     <Card>

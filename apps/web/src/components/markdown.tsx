@@ -13,8 +13,8 @@ export function InlineText({
   onPrimary = false,
 }: {
   text: string;
-  mentions?: ReadonlySet<string>;
-  onPrimary?: boolean;
+  mentions?: ReadonlySet<string> | undefined;
+  onPrimary?: boolean | undefined;
 }) {
   // 一段文字里的片段顺序固定，可以用下标当 key。
   return parseInline(text).map((piece, i) => {
@@ -51,8 +51,8 @@ function SubList({
   onPrimary,
 }: {
   sub: NonNullable<ListItem["sub"]>;
-  mentions?: ReadonlySet<string>;
-  onPrimary?: boolean;
+  mentions?: ReadonlySet<string> | undefined;
+  onPrimary?: boolean | undefined;
 }) {
   const Tag = sub.ordered ? "ol" : "ul";
   return (

@@ -107,7 +107,7 @@ type Running = {
   // 已经发出 `done`，只等 `ack`。
   ended: boolean;
   // 开始时记着的「已同步」的记忆，和 `done` 里报回的记忆：收到 `ack` 时交给 `confirmMemory`。
-  memorySynced?: string;
+  memorySynced?: string | undefined;
   memoryReported?: string;
 };
 const jobs = new Map<string, Running>();

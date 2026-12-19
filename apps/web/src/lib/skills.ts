@@ -29,7 +29,7 @@ export function filesText(skill: Pick<Skill, "files" | "size">): string {
 /** 看板「技能」的两部分：团队共享的，和按 Bot 分组的各个 Bot 自己的。 */
 export type SkillGroups = {
   team: Skill[];
-  bots: { botId: string; bot?: Bot; skills: Skill[] }[];
+  bots: { botId: string; bot?: Bot | undefined; skills: Skill[] }[];
 };
 
 /**

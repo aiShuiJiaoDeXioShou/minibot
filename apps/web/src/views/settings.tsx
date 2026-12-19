@@ -45,7 +45,7 @@ import { zh } from "@/lib/spacing.ts";
 /**
  * 一个分组要用的数据。取到了是 `data`；没取到时 `error` 是可以直接显示的原因（还在取的时候没有），`onRetry` 重新取。
  */
-export type Loaded<T> = { data: T } | { error?: string; onRetry?: () => void };
+export type Loaded<T> = { data: T } | { error?: string | undefined; onRetry?: () => void };
 
 function Section<T>({
   title,
@@ -255,7 +255,7 @@ export type TeamSettings = {
   commonTimezones: readonly string[];
   joinKey: string;
   joinKeyFromEnv: boolean;
-  fileBytes?: number;
+  fileBytes?: number | undefined;
 };
 
 function ModelFields({

@@ -120,7 +120,7 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
   test("机器被移除后凭证作废，再连被拒绝", async () => {
     const deps = await testDeps(t.db);
     await joinRunner(deps.hub, { machineId: "m4", host: false });
-    const credential = credentialOf(deps.hub, "m4")!;
+    const credential = credentialOf(deps.hub, "m4");
     await t.db.delete(machines).where(eq(machines.id, "m4"));
     const ws = await joinRunner(deps.hub, { machineId: "m4", host: false, credential });
     assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: REJECT_REASON.unknown });

@@ -75,9 +75,9 @@ export type ReadSight = {
   /** 标签页是不是可见（`document.visibilityState`）。窗口没有焦点但看得见时也算。 */
   visible: boolean;
   /** 最后一条消息的标记（`readMark`），没有消息时没有。 */
-  mark?: string;
+  mark?: string | undefined;
   /** 上一次为这条对话发过的标记。同一个标记只发一次，免得 server 算出来仍是未读时反复请求。 */
-  sent?: string;
+  sent?: string | undefined;
 };
 
 /** 打开着的对话现在该不该标记已读：未读、在底部、页面可见、有消息，并且这个位置还没标记过。 */

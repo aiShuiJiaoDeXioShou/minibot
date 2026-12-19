@@ -294,7 +294,11 @@ function uniqueViolation(error: unknown, name: string, ownerBotId: string | null
   throw error;
 }
 
-function statusText(s: { status: ConnectionStatus; error?: string; missing: string[] }): string {
+function statusText(s: {
+  status: ConnectionStatus;
+  error?: string | undefined;
+  missing: string[];
+}): string {
   if (s.status === "connected") return "已连上";
   if (s.status === "waiting") return `等待凭证（还缺 ${s.missing.join("、")}）`;
   if (s.status === "disabled") return "已停用";
@@ -306,18 +310,18 @@ function statusText(s: { status: ConnectionStatus; error?: string; missing: stri
 
 type Live = {
   status: ConnectionStatus;
-  error?: string;
+  error?: string | undefined;
   /** 还缺的凭证（`waiting` 时）。 */
   missing: string[];
-  client?: McpClient;
+  client?: McpClient | undefined;
   tools: McpToolInfo[];
   hidden: Set<string>;
   /** 最近一次去连时的名称，只用来写日志。 */
   name?: string;
   gen: number;
   attempt: number;
-  retry?: NodeJS.Timeout;
-  ping?: NodeJS.Timeout;
+  retry?: NodeJS.Timeout | undefined;
+  ping?: NodeJS.Timeout | undefined;
 };
 
 /** 一次去连的结果，写进工具结果和 `secret-filled` 那一行。 */

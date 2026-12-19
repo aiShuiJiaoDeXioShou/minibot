@@ -237,8 +237,8 @@ export async function installService(spec: ServiceSpec): Promise<number> {
   try {
     const env = mergeEnvFile(existsSync(envFile) ? readFileSync(envFile, "utf8") : "", spec.env);
     const keys = envFileKeys(env);
-    const missing = Object.keys(spec.required).find((key) => !keys.has(key));
-    if (missing) return fail(spec.required[missing]);
+    const missing = Object.entries(spec.required).find(([key]) => !keys.has(key));
+    if (missing) return fail(missing[1]);
     const unitText = renderUnit(spec);
 
     const { binary } = spec;

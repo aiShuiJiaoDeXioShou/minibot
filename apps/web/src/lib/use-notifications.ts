@@ -84,7 +84,7 @@ async function findMessage(
   client: QueryClient,
   chatId: string,
   messageId: string,
-): Promise<{ message?: Message; around: Message[] }> {
+): Promise<{ message?: Message | undefined; around: Message[] }> {
   const cached = flattenMessages(client.getQueryData<MessagePages>(keys.messages(chatId)));
   let message = cached.find((m) => m.id === messageId);
   if (message) return { message, around: cached };
@@ -113,6 +113,7 @@ async function contentFor(
       reply.fireId === undefined
         ? undefined
         : around.find((m) => m.fireId === reply.fireId && m.author.kind === "routine");
+    const chat = chatName(reply.chatId);
     return runNotice({
       botName: botName(reply.author.id),
       ...(trigger?.author.kind === "routine" && { routineName: trigger.author.name }),
@@ -120,7 +121,7 @@ async function contentFor(
         trigger.author.botId !== reply.author.id && {
           routineOwner: botName(trigger.author.botId),
         }),
-      ...(chatName(reply.chatId) !== undefined && { chatName: chatName(reply.chatId) }),
+      ...(chat !== undefined && { chatName: chat }),
       reply,
     });
   };

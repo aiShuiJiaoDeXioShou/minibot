@@ -62,7 +62,8 @@ export function installServerService(args: string[]): Promise<number> {
       "service-user": { type: "string" },
     },
   });
-  const command = [process.execPath, process.argv[1], "server"];
+  // Node 运行入口文件时，argv[1] 一定是这个文件的路径。
+  const command = [process.execPath, process.argv[1]!, "server"];
   const user = serviceUser(values["service-user"]);
   return installService(serverServiceSpec(command, user, process.env, [...command, ...args]));
 }

@@ -51,7 +51,7 @@ async function folder(name: string) {
 
 // 记下请求并按路径回应的假 `fetch`。
 function fakeFetch(respond: (url: string, init?: RequestInit) => Response) {
-  const seen: { url: string; init?: RequestInit }[] = [];
+  const seen: { url: string; init?: RequestInit | undefined }[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     seen.push({ url, init });
