@@ -62,6 +62,7 @@
 | 2026-12-19 | 新建 Bot 时可以选头像（N-3）：六种形状乘六种颜色，`Bot` 和 `POST /api/bots` 的请求体加 `avatar`，表 `bots` 加 `avatar_shape`、`avatar_color` 两列（迁移 `0001_bot-avatar`）；之前建的 Bot 没有这两列的值，网页仍按 id 算头像 |
 | 2026-12-19 | 每个 Bot 加一项「思考强度」：默认、低、中、高四档（对应 pi 的 `off`、`low`、`medium`、`high`），新建时是默认，在 Bot 的「设置」里由成员直接改，从下一次任务开始生效（N-4、P-2）。它实际用的模型不支持思考时控件禁用、值保留，下发任务时不带。`job` 加可选的 `thinking`（6.3 节），`bots` 表加 `thinking` 列，用新的迁移 `0002_bot-thinking.sql`，已有的 Bot 迁移后是默认（6.5 节）；provider 列表多一个 `thinkingModels`。对话里不显示思考过程。注意「关」只是不带思考参数：有的模型（如 `opencode-go/deepseek-v4.1-flash`）pi 没有关闭思考的写法，上游默认仍会思考 |
 | 2026-12-19 | 网页上去掉几句多余的提示：看板每个标签顶部和 Bot 设置「Bot 记忆」里的「这里只能看。要改，到对话里告诉 Bot。」、团队记忆下面的说明、机器页标题下面的说明（原则 5、P-5）；Bot 对话的占位文字改成「跟 <名称> 说点什么」，执行中是「<名称> 还在做，可以接着补充」；记忆为空时不再写「还没有记下任何东西」「还没有记过」，团队记忆为空时只写「还是空的。」；看板「连接」一条都没有时改成和「技能」「成果」一样的空页面；例行任务页底部的「这里不能新建和修改」和 Bot 设置「所在的机器」下面换机器后果的说明也去掉了（执行中不能换时的说明保留） |
+| 2026-12-19 | 按新定的代码结构与写法（[docs/architecture.md](../architecture.md)）重构全部代码，对外的行为不变。各包按功能分目录：server 分成不认识具体功能的 `core/` 和一个功能一个目录的 `features/`，每个功能分 routes、service、repository、presenter、tool 几层，各模块的接线集中在 `app.ts`，业务错误统一成带种类的 `AppError`、在一处转成状态码；runner 按连接、任务、工具、功能、本机数据分目录；网页由 `pages/` 取数据，`views/`、`components/` 只显示，查询按领域写成 query factory。runner ↔ server 的消息、网页接口的 JSON 请求体和两处分页的查询参数改用 zod schema 校验，类型由 schema 推出，报错原文写在 schema 里。跨目录用 `package.json` 里定义的 `#` 别名，不写 `../`；TypeScript 打开 `noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`noImplicitOverride`、`noFallthroughCasesInSwitch` 四个严格选项。依赖方向用 oxlint 守住：server 的分层和 pi、hono、drizzle 只能在哪里 import，runner 的功能之间不互相引用、只有名单里的文件能起子进程，网页的界面不取数据。server 拆分之前先给九个功能补了契约测试（`<功能>.contract.test.ts`，最先拆的 bots 用它原有的接口测试），只经接口、`/ws` 事件、假 runner 和任务令牌接口固定对外的行为和报错原文，拆完用它确认行为没变。6.1 节的仓库结构按新目录改写 |
 
 ## 产品原则
 
@@ -341,79 +342,62 @@
 | `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
-仓库结构：**pnpm workspace，源码分成几个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe28322/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。
+仓库结构：**pnpm workspace，源码分成几个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe28322/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。包里的代码按功能分目录，跨目录用 `#` 别名（定义在各包 `package.json` 的 `imports` 里）；server 的每个功能分成 routes、service、repository、presenter、tool 几层。每个目录放什么、分几层、每层写什么、哪些依赖方向由 lint 守着，见 [docs/architecture.md](../architecture.md)。
 
 ```text
 package.json              根：脚本和全仓库共用的开发工具
 pnpm-workspace.yaml
-tsconfig.base.json
-.oxlintrc.json  .oxfmtrc.json
+tsconfig.base.json        全部包共用的 TypeScript 设置：strict 加四个更严的选项
+.oxlintrc.json  .oxfmtrc.json   lint 和格式；依赖方向的规则按目录分段写在 .oxlintrc.json 里
+knip.jsonc                没用到的代码和依赖
 .agents/skills/           给 AI 的技能：minibot-icons（图标的绘制规范）
 README.md                 仓库首页：是什么、安全取舍、快速开始、架构、当前状态
+AGENTS.md                 写代码的规则：命令、注释、提交、反复出现的错误
+DESIGN.md                 界面规范
+docs/architecture.md      代码结构与写法：目录、分层、zod 校验、# 别名、错误、测试、lint 守住的规定
 docs/deploy.md            部署文档：数据库、安装、环境变量、连接和凭证、浏览器通知、加机器、系统服务、反向代理、webhook、升级（含从 0.1.0 升级）和备份
 apps/
   cli/                    发布的包 @linghe28322/minibot（命令 minibot）
-    src/cli.ts            入口：server | runner | auth（auth 直接转给 pi 的 `auth` 命令）
+    src/cli.ts            入口：server | runner | auth | reset-password（auth 直接转给 pi 的 `auth` 命令）
     tsdown.config.ts      把 server、runner、protocol 和它们的依赖打成 dist/，web 拷到 dist/web/
   server/                 @minibot/server
     src/
-      main.ts             启动：检查数据库、迁移、HTTP、WebSocket、拉起本机 runner
-      db.ts               连接数据库、检查版本、执行迁移
-      schema.ts           19 张表（6.5 节）
-      settings.ts         settings 表里的那一行：加入密钥、团队记忆、默认模型、默认时区
-      auth.ts             密码哈希与登录会话
-      api/                Hono 路由，一类资源一个文件；index.ts 是总装和鉴权，http.ts 是各文件共用的写法（含任务令牌接口用的 runnerJob）。session、invites、members、password、machines、bots、chats、memory（团队记忆，只读）、settings、providers、messages、routines（含 webhook 的入口 /hook/:token）；0.2 新增 deliverables（成果的列表、删除，runner 上传成果）、files（下载、预览、文件占用）、reads（标记已读）、skills（看板的技能，runner 上传和取用技能）、connections（看板的连接、填凭证）、overview（看板的概况）、uploads（成员上传附件，runner 下载附件）。/api/runner/ 下是 runner 用任务令牌调的接口
-      files.ts            文件存储（成果和附件共用）：内容存到 <数据目录>/files/，元数据登记在 files 表；流式读出、删除、超限报错、清理没人引用的文件
-      calls.ts            由 server 执行的工具调用（call）按种类登记处理函数的表，main.ts 和测试共用
+      main.ts             进程入口：读配置、检查数据库并迁移、启动 HTTP 和 WebSocket、开始后台的工作、拉起本机 runner
+      app.ts              装配：按依赖顺序建好各功能的 service、挂上全部路由；main.ts 和测试共用
+      tools.ts            由 server 执行的工具调用（call）按种类登记处理函数的表，一种一行
       job-context.ts      下发任务时由各功能提供的字段：Bot 记忆、技能清单、连接工具、附件清单
-      skills.ts           D4 技能：skill 工具的处理函数、按 Agent Skills 规范校验、上传暂存、任务的技能清单
-      connections.ts      D5 连接（MCP）：mcp 和连接工具的处理函数、和各个 MCP 服务的连接与重连、凭证的展开和凭证卡片、任务的工具清单
-      mcp-client.ts       D5 自己实现的 MCP 客户端（没有用官方 SDK）：Streamable HTTP 和标准输入输出两种传输，initialize、tools/list、tools/call、ping
-      mcp-fake.ts         只给测试和手工验证用的假 MCP 服务（HTTP 和标准输入输出各一种）
-      team-memory.ts      D6 team_memory 工具的处理函数：read、append、replace，改完把全文交给模型
-      attachments.ts      D7 附件：消息带附件、清洗文件名、按内容判断类型（成果也用）、任务的附件清单
-      testing.ts          只给测试用：每个测试文件一个临时数据库、带 cookie 的测试客户端
-      service.ts          --install-service：server 这个服务的设置
-      auth-cli.ts         minibot auth：转给 pi 的 auth 命令，凭证存在 <数据目录>/pi
-      reset-cli.ts        minibot reset-password：直接连数据库，给一个成员生成重置密码的链接
-      resets.ts           重置密码的链接：生成、查状态、使用、作废
-      join-key.ts         加入密钥：现在生效的是哪一把（环境变量盖过数据库里的），更换
-      machine-auth.ts     runner 握手时的鉴权：核对机器凭证、新机器加入并发给它机器凭证、主机加入密钥、拒绝的原因
-      hub.ts              runner 连接、任务下发与事件汇总、任务令牌；call 按 calls.ts 的表分发；往执行中的回复加段落（appendPart）、按令牌认任务（jobByToken）
-      sockets.ts          两个 WebSocket 入口：/ws/runner（runner）和 /ws（网页，用登录的 cookie 鉴权）
-      events.ts           推给网页的事件：发给所有在线的网页或只发给一个登录会话；校验并分发网页发来的消息
-      persist.ts          runner 报上来的事落库：机器上线下线、台账副本、Bot 记忆副本
-      host-bot.ts         首次初始化时建主机 Bot，只建一次
-      host-runner.ts      主机 runner 的启动参数和环境变量：去掉数据库地址、模型凭证和 --env-file
-      llm.ts              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
-      runs.ts             消息和任务：存消息、找出要唤醒的 Bot、插话还是新任务、下发、回复落库与流式推送、失联、重启后的收拾
-      prompt.ts           唤醒 Bot 时用到的文字：解析 @、拼提示词、插话的写法、机器离线和没有模型时替 Bot 说的话
-      routines.ts         例行任务：routine 工具的处理函数、定时（croner）、webhook、触发和交接、上次结果
+      core/               不认识具体功能的底座
+        db/               连接、检查版本、执行迁移（client.ts）；表定义，一组相关的表一个文件（schema/，19 张表，6.5 节）
+        http/             接口共用的零件：登录会话的 cookie、请求体和查询参数的校验、出错时转成状态码、任务令牌鉴权
+        ws/               两个 WebSocket 入口 /ws/runner 和 /ws，推给网页的事件
+        hub/              runner 连接、任务下发与事件汇总、任务令牌
+        llm/              server 端与 pi 的全部接触面：ModelRuntime、模型转发（/api/stream）、网页登录
+        errors.ts         业务错误 AppError：带种类，网页接口按种类转成状态码
+      features/           一个功能一个目录，文件按层分后缀：*.routes.ts、*.service.ts、*.repository.ts、*.presenter.ts、*.tool.ts
+        account/          账号：登录会话、首个账号、邀请、成员、改密码和重置链接
+        bots/             Bot 的增删改和换机器、看板的概况、首次初始化时建主机 Bot
+        chats/            对话、群聊、消息、未读，以及任务：唤醒和派发、背景、流式推送、结束时落库、提示词
+        machines/         机器的列表、改名、移除，runner 握手时的鉴权，runner 报上来的事落库，主机 runner 的启动参数
+        files/            文件存储（成果和附件共用）、成果（D2）、附件（D7）
+        skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
+        connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
+        routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        team-memory/      团队记忆（D6）：team_memory 工具和只读接口
+        settings/         设置：默认模型、默认时区、加入密钥；模型接入（provider 列表、网页登录、退出）
+      cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
+      testing/            只给测试用：临时数据库、测试客户端、假 runner、假模型、假 MCP 服务、testDeps，和 M0 的端到端测试 m0.test.ts
     drizzle.config.ts     只用来生成迁移 SQL
     drizzle/              生成的迁移 SQL，随包发布
   runner/                 @minibot/runner
     src/
-      main.ts             连接 server、重连、收发消息、断线补发
-      home.ts             数据目录、机器 id 和机器凭证（machine.json）、各 Bot 的目录和 Bot 记忆、技能和附件在机器上的目录
-      reject.ts           被 server 拒绝、或者没有机器凭证也没有加入密钥时，按原因打印下一步怎么做
-      pi.ts               runner 端与 pi 的全部接触面：pi-agent-core 的 Agent、经 server 转发模型请求的 streamProxy、上下文压缩的调用
-      prompt.ts           系统提示词：固定说明，加上各功能的段落
-      features.ts         每次任务的工具、系统提示词里各功能的段落、开始前的准备，按功能登记在一处（FEATURES）
-      tools.ts            bash、read、write、edit 四个工具
-      memory.ts           D1 Bot 记忆在机器上的那份：任务开始时和 server 下发的比较后写入，结束时有变化就报回
-      deliver.ts          D2 deliver 工具：读出文件，经任务令牌的 HTTP 接口上传
-      skill.ts            D4 skill 工具：打包上传、取用时把技能写到机器上
-      mcp.ts              D5 mcp 工具和连接工具：连接工具按 job.mcpTools 注册，mcp 改动连接后换上新的工具清单
-      team-memory.ts      D6 team_memory 工具
-      attachments.ts      D7 下载附件、写明路径、图片交给模型、清理机器上的旧附件
-      routine.ts          routine 工具：给模型的参数，整理成协议里的参数
-      calls.ts            需要 server 执行的工具调用（routine、skill、mcp、连接工具、team_memory）：发 call、等 result、重连后重发、超时
-      sessions.ts         会话存盘与续接、上下文压缩
-      oplog.ts            操作日志
-      ledger.ts           机器台账
-      service.ts          --install-service：runner 这个服务的设置
+      main.ts             进程入口：解析参数、读机器凭证、建好连接和任务、开始连接
       bin.ts              可执行文件 minibot-runner 的入口
-      launch.ts           记着是哪种启动方式，命令行参数从哪取
+      connection/         和 server 的连接：握手、断线重连、补发（connection.ts），由 server 执行的工具调用（calls.ts）
+      jobs/               一次任务：并发任务的状态（job-state.ts）、执行（jobs.ts）、和 pi 的全部接触面（pi.ts）、会话存盘和上下文压缩（sessions.ts）、系统提示词（prompt.ts）
+      tools/              bash、read、write、edit 四个工具，一个工具一个文件；tools.ts 是登记处
+      features/           每条功能的工具、系统提示词段落、开始前的准备，一条功能一个文件，在 features.ts 登记：routine、deliver（D2）、skill（D4）、mcp（D5）、team-memory（D6）、attachments（D7）
+      machine/            本机的数据：数据目录和机器凭证（home.ts）、台账（ledger.ts）、操作日志（oplog.ts）、Bot 记忆在机器上的那份（memory.ts）
+      cli/                记着是哪种启动方式（launch.ts）、被拒绝后的说明（reject.ts）、--install-service（service.ts）
     build.ts              调用 bun build --compile 编译各平台的可执行文件（pnpm build:runner）
   web/                    @minibot/web（约定见 apps/web/AGENTS.md）
     index.html  vite.config.ts
@@ -421,36 +405,18 @@ apps/
       main.tsx            入口：请求缓存和路由
       routes.tsx          路由表，地址只在这里定义
       index.css           设计 token，取值来自 DESIGN.md
-      pages/              一个页面一个文件：取数据、处理跳转；gate.tsx 按登录状态分流，shell.tsx 是外框和侧栏
+      pages/              路由组件：取数据、处理跳转；auth/ 是登录前的几页，shell.tsx 是登录后的外框和侧栏
       views/              每个页面的界面，只接收数据和回调；pages/ 和 design/ 共用
+      components/         共用的零件，不取数据：ui/（从 shadcn/ui 拷进来的）、graphics/（图标、logo、Bot 头像，全站只有这里写 <svg>）、layout/（外框、侧栏），以及 chat、files、models、bots 几个领域
+      components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行
+      lib/                不含界面的代码：api.ts 是唯一发 HTTP 请求的地方；按领域分目录（和 server 的 features 同名），各自的 queries.ts 是查询和修改；live/ 是 /ws；text/ 是文字处理
       design/             设计稿（地址 /design）：假数据、模拟 Bot 执行的假后端、组件一览
-      components/         共用组件；components/ui/ 放从 shadcn/ui 拷进来的组件，components/chat/ 放对话的零件
-      components/bot-avatar.tsx  Bot 头像：六种身体加眼睛，神态随状态变化
-      components/icon.tsx        图标组件，全站只有这里写 <svg>
-      components/icon-glyphs.ts  全部图标的图形
-      lib/api.ts          唯一发 HTTP 请求的地方，接口用 protocol 里 Api 的键指定
-      lib/keys.ts  lib/queries/   查询键；每类资源的查询和修改
-      lib/socket.ts  events.ts  live.ts   /ws：会重连的连接、事件怎么改缓存、接到请求缓存上
-      lib/messages.ts     一个对话的消息缓存：分页、插入新消息、按段追加和替换
-      lib/reads.ts        D3 read 事件和新消息怎么改未读状态
-      lib/use-read-tracking.ts  D3 打开对话、页面在前台、滚动在底部时标记已读
-      lib/notify.ts  lib/notification-prefs.ts  lib/use-notifications.ts   D3 浏览器通知：写什么、怎么合并（纯函数）；开关存在浏览器里；订阅 /ws 弹通知、标签页标题里的未读条数
-      lib/bot-machine.ts  D1 侧栏和顶栏里 Bot 所在的机器怎么写（「没有机器」）、头像的神态
-      lib/files.ts        D2、D7 成果和附件的下载、预览地址和打开方式，成果按「今天 / 本周 / 更早」分组
-      lib/attachments.ts  D7 输入框里待发送的附件：超限的说明、粘贴图片的文件名
-      lib/skills.ts  lib/connections.ts   D4、D5 技能和连接的分组、状态的词、事件行的文字、凭证卡片的锚点
-      lib/queries/        每类资源的查询和修改；0.2 新增 deliverables、reads、skills、connections、overview、uploads
-      pages/board.tsx  views/board/   看板（D6）：外框和五个标签（概况、记忆、技能、连接、成果）各一个文件
-      views/bot-deliverables.tsx  views/bot-skills.tsx  views/bot-connections.tsx  views/notification-settings.tsx   Bot 页的「成果」、设置里的自己的技能和连接、设置页的「通知」
-      components/file-card.tsx  components/file-preview.tsx  components/deliverable-list.tsx   D2、D7 文件卡片（成果和附件共用）、全窗口预览、成果列表
-      components/machine-select.tsx   D1 选机器的选择框（新建 Bot 和换机器共用，含「先不安排」）
-      components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行；成果卡片、凭证卡片、附件、技能的事件行各在 deliverable-card.tsx、secret-card.tsx、attachments.tsx、skill-event.tsx
-      design/             0.2 各功能的假数据各在自己的文件里：attachments、board、connections、deliverables、reads、skills
-      lib/use-conversation.ts  对话页和群聊页共用的取数据：消息、发送、停止、往上翻
 packages/
   protocol/               @minibot/protocol
-    src/index.ts          runner ↔ server 的消息类型与校验（6.3 节）
-    src/api.ts            网页 ↔ server 的接口约定：资源类型、全部 HTTP 接口（`Api`）、文件的下载和上传（`RawApi`）、/ws 推送事件（用 `@minibot/protocol/api` 引用，只有类型）
+    src/index.ts          包入口 @minibot/protocol：runner ↔ server 的消息（6.3 节）
+    src/common/           runner 的消息和网页的接口都用到的定义：思考强度、任务结束时的状态、文件大小上限
+    src/runner/           runner ↔ server 的消息、工具参数和任务令牌的 HTTP 接口，写成 zod schema；parseRunnerMessage、parseServerMessage
+    src/api/              网页 ↔ server 的接口约定，一类资源一个文件：资源类型、请求体和查询参数的 zod schema、全部 HTTP 接口（Api、RawApi）、/ws 推送事件（用 @minibot/protocol/api 引用）
   service/                @minibot/service
     src/index.ts          生成 systemd 的 unit 文件和环境变量文件，注册并启动服务；server 和 runner 共用
   lint-rules/             @minibot/lint-rules
