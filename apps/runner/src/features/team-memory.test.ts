@@ -33,6 +33,10 @@ test("缺字段、动作不认识时直接报错，不发给 server", async () =
   const { seen, tool } = setup();
   await assert.rejects(tool.execute({ action: "append", text: "  " }), /append 需要 text/);
   await assert.rejects(tool.execute({ action: "replace", new: "x" }), /replace 需要 old/);
+  await assert.rejects(
+    tool.execute({ action: "replace", old: " \n", new: "x" }),
+    /replace 需要 old/,
+  );
   await assert.rejects(tool.execute({ action: "replace", old: "x" }), /replace 需要 new/);
   await assert.rejects(tool.execute({ action: "write" }), /action 只能是/);
   assert.deepEqual(seen, []);

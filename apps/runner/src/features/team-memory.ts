@@ -43,7 +43,9 @@ function teamMemoryArgs(p: Record<string, unknown>): TeamMemoryArgs {
     return { action: "append", text: p.text };
   }
   if (p.action === "replace") {
-    if (typeof p.old !== "string" || !p.old) throw new Error("replace 需要 old：要换掉的原文");
+    // 和协议的 `filled` 一致：只有空白的 `old` 在这里就拒绝。发出去会被 server 当成不合法的消息丢掉，工具要等到超时。
+    if (typeof p.old !== "string" || !p.old.trim())
+      throw new Error("replace 需要 old：要换掉的原文");
     if (typeof p.new !== "string")
       throw new Error("replace 需要 new：换成的内容，删掉那一段时写空字符串");
     return { action: "replace", old: p.old, new: p.new };
