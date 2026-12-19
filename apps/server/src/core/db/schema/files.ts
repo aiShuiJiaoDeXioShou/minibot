@@ -1,6 +1,6 @@
 /**
  * 文件的表：存在 server 上的文件的元数据，以及引用文件的成果（D2）和消息附件（D7）。
- * 文件的内容存在 `<数据目录>/files/` 下，表里只有元数据（存取经 `createFileStore`）。`deliverables` 和 `message_attachments` 的行被级联删掉之后，
+ * 文件的内容存在 `<数据目录>/files/` 下，表里只有元数据（存取经 `features/files/files.service.ts`）。`deliverables` 和 `message_attachments` 的行被级联删掉之后，
  * 没有人引用的文件由 `sweepOrphans` 清掉（连同磁盘上的内容），所以删 Bot、删对话时不用逐个删文件。
  */
 import { index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
@@ -10,7 +10,7 @@ import { channels, messages, runs } from "./chats.ts";
 import { createdAt, id } from "./columns.ts";
 
 /**
- * 存在 server 上的文件的元数据（成果、附件共用，D2、D7）。内容在 `<数据目录>/files/<id 的前两个字符>/<id>`，存取都经 `createFileStore`。
+ * 存在 server 上的文件的元数据（成果、附件共用，D2、D7）。内容在 `<数据目录>/files/<id 的前两个字符>/<id>`，存取都经 `features/files/files.service.ts`。
  * `name` 是原来的文件名（只用于显示和下载时的文件名，不拼进磁盘路径）；`mime` 是内容类型；`size` 是字节数（上限 20 MB，`integer` 够用）。
  * `uploaded_by` 是上传附件的成员，成果是空的。没有被 `deliverables` 或 `message_attachments` 引用的文件会被 `sweepOrphans` 删掉。
  */

@@ -18,6 +18,7 @@ const STATUS: Record<AppErrorKind, ContentfulStatusCode> = {
   conflict: 409,
   gone: 410,
   "too-large": 413,
+  "too-many": 429,
 };
 
 /**

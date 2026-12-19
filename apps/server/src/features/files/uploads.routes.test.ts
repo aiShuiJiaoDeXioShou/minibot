@@ -4,11 +4,11 @@ import { describe, test } from "node:test";
 import { ATTACHMENT_PATH, ATTACHMENTS_MAX, FILE_MAX_BYTES, type Job } from "@minibot/protocol";
 import type { Bot, Chat, FileRef, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { eq, sql } from "drizzle-orm";
-import { UPLOAD_TTL_MS } from "../attachments.ts";
 import { files, messageAttachments, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
+import { UPLOAD_TTL_MS } from "./files.service.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const jobs = (ws: FakeSocket): Job[] => ws.sent.filter((m) => m.type === "job");

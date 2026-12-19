@@ -7,7 +7,8 @@
 /**
  * 错误的种类，和网页接口返回的状态码一一对应：
  * `invalid` 400（请求或参数不合法）、`unauthenticated` 401（没登录，或者凭证不对）、`not-found` 404（要找的东西不存在）、
- * `conflict` 409（和现在的状态冲突，比如重名、正在执行）、`gone` 410（链接已经用过或者过期了）、`too-large` 413（超过大小上限）。
+ * `conflict` 409（和现在的状态冲突，比如重名、正在执行）、`gone` 410（链接已经用过或者过期了）、`too-large` 413（超过大小上限）、
+ * `too-many` 429（超过次数上限，比如一次任务交付的文件太多）。
  */
 export type AppErrorKind =
   | "invalid"
@@ -15,7 +16,8 @@ export type AppErrorKind =
   | "not-found"
   | "conflict"
   | "gone"
-  | "too-large";
+  | "too-large"
+  | "too-many";
 
 /**
  * 业务规则不允许这次操作。`message` 是可以直接显示给用户（或交给模型）的一句中文原因。

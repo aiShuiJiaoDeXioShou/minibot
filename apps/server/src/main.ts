@@ -15,11 +15,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/llm.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
+import { startSweeping } from "#features/files/files.service.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "#features/machines/host-runner.ts";
 import { createJoinKeyService, newJoinKey } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
 import { assemble } from "./app.ts";
-import { startSweeping } from "./files.ts";
 
 // 配置写错了：打印原因并退出，和数据库没准备好时一样不带调用栈。
 function configError(message: string): never {

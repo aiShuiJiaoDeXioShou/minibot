@@ -18,7 +18,6 @@ import { HttpError } from "#core/http/errors.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { Connections } from "../connections.ts";
-import type { FileStore } from "../files.ts";
 import type { Routines } from "../routines.ts";
 import type { Runs } from "../runs.ts";
 
@@ -36,8 +35,6 @@ export type ApiDeps = {
   routines: Routines;
   /** 连接（MCP，D5）：列出、成员填凭证、删 Bot 之后断开它的连接。 */
   connections: Connections;
-  /** 成果和附件的文件存储（`files.ts`）：存、取、删。 */
-  files: FileStore;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
   serverUrl: string | undefined;
 };

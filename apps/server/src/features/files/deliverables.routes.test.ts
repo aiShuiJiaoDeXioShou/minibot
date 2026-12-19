@@ -16,7 +16,7 @@ import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
-import { contentDisposition } from "./files.ts";
+import { contentDisposition } from "./files.routes.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const name = (n: string) => ({ "x-file-name": encodeURIComponent(n) });
