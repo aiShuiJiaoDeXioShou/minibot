@@ -25,7 +25,7 @@ function teamSource(memory: TeamMemory, bots: readonly Bot[], now: number): stri
 }
 
 function botSource(bot: Bot, now: number): string {
-  if (!bot.memory.trim()) return "还没有记下任何东西";
+  if (!bot.memory.trim()) return "空";
   const size = formatBytes(utf8.encode(bot.memory).length);
   return bot.memoryUpdatedAt === undefined
     ? size
@@ -101,9 +101,6 @@ export function BoardMemoryView({
             </p>
           )}
         </Card>
-        <p className="text-label-sm text-muted-foreground">
-          所有 Bot 每次任务都会读到。由 Bot 维护，要改，到对话里告诉任何一个 Bot。
-        </p>
       </section>
       {bots.length > 0 && (
         <section className="flex flex-col gap-2">

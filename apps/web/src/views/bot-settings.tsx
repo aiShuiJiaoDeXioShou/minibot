@@ -271,9 +271,6 @@ export function BotSettingsView({
                 : "还没有记过"}
             </span>
           </CardHeader>
-          <p className="text-label-sm text-muted-foreground">
-            换机器时跟着它走。这里只能看。要改，到「对话」里告诉它。
-          </p>
           {bot.memory.trim() ? (
             <Markdown text={bot.memory} />
           ) : (

@@ -79,7 +79,7 @@ export function AttachmentsGallery() {
           fail 的会传到一半失败。
         </CardDescription>
         <div data-drop-zone className="relative rounded-xl p-2">
-          <Composer placeholder="直接说要它做什么，不用 @" upload={fakeUpload} onSend={() => {}} />
+          <Composer placeholder="跟备份助手说点什么" upload={fakeUpload} onSend={() => {}} />
         </div>
       </Card>
       <Card>
@@ -88,7 +88,7 @@ export function AttachmentsGallery() {
           传完的、图片、上传中、没传上。还有在传或没传上的，发送按钮是禁用态。
         </CardDescription>
         <Composer
-          placeholder="再发一条等于插话"
+          placeholder="备份助手还在做，可以接着补充"
           upload={fakeUpload}
           initial={SEVERAL}
           onSend={() => {}}

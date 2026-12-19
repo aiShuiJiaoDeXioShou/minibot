@@ -181,7 +181,6 @@ export function MachinesView({
   return (
     <Page
       title="机器"
-      description="每台机器上跑着一个 runner，上面可以有多个 Bot。"
       actions={
         <Button onClick={() => setAdding(true)}>
           <Icon name="plus" />

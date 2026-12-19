@@ -172,8 +172,7 @@ export function BoardConnectionsView({
   if (connections.length === 0)
     return (
       <p className="text-body-sm text-muted-foreground">
-        还没有连接。在对话里告诉 Bot 要接哪个服务，例如「接上我们的
-        GitHub」；要令牌时它会请你在对话里填。
+        还没有连接。要用 GitHub 这类服务时，在对话里让 Bot 接上。
       </p>
     );
   const [team, ...own] = groupConnections(connections, bots);

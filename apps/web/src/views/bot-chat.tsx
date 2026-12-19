@@ -63,7 +63,7 @@ export function BotChatView({
         </p>
       )}
       <Composer
-        placeholder={running ? "再发一条等于插话" : "直接说要它做什么，不用 @"}
+        placeholder={running ? zh`${bot.name}还在做，可以接着补充` : zh`跟${bot.name}说点什么`}
         pending={send.pending}
         error={send.error}
         onSend={send.run}
