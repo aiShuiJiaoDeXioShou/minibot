@@ -21,8 +21,12 @@ export type SessionState =
 /** 登录成功后的响应：`SessionState` 里已登录的那一种。 */
 export type SignedIn = Extract<SessionState, { state: "signedIn" }>;
 
-// 密码不去掉首尾空白，最多 200 个字符。新密码（注册、改密码、重置）至少 8 个字符，登录时填的只要不是空的。
-const newPassword = (label: string) => textField(label, { min: 8, max: 200, trim: false });
+/** 新密码（注册、改密码、重置）最少几个字符。网页在输入框下面的提示里也写这个数。 */
+export const PASSWORD_MIN_LENGTH = 8;
+
+// 密码不去掉首尾空白，最多 200 个字符。登录时填的只要不是空的。
+const newPassword = (label: string) =>
+  textField(label, { min: PASSWORD_MIN_LENGTH, max: 200, trim: false });
 
 /**
  * 建账号时填的内容，创建第一个账号和用邀请注册都用它：名称 1～40 个字符，邮箱最多 254 个字符、要有 `@`，密码 8～200 个字符。
