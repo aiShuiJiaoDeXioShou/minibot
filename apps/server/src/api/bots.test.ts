@@ -122,6 +122,25 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal((await t.db.select().from(channels)).length, before);
   });
 
+  test("新建时可以选头像，列表里带着它；头像写错 400", async () => {
+    const res = await create({ name: "头像助手", avatar: { shape: "cloud", color: 4 } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.avatar, { shape: "cloud", color: 4 });
+    const listed = (await list()).find((b) => b.id === res.body.id);
+    assert.deepEqual(listed?.avatar, { shape: "cloud", color: 4 });
+    for (const avatar of [
+      { shape: "star", color: 1 },
+      { shape: "round", color: 7 },
+      { shape: "round", color: 1.5 },
+      "round",
+    ]) {
+      const bad = await create({ name: "坏头像", avatar });
+      assert.equal(bad.status, 400);
+    }
+    // 后面的测试按 Bot 的个数断言，删掉这个。
+    await web.delete(`/api/bots/${res.body.id}`);
+  });
+
   test("名称不区分大小写全团队唯一：重名 409，同时提交也只有一个成功", async () => {
     assert.equal((await create({ name: "Nginx" })).status, 200);
     const again = await create({ name: "nginx", machineId: "m2" });

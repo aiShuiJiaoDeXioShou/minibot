@@ -117,7 +117,8 @@ export const machines = pgTable("machines", {
 /**
  * Bot。名称全团队唯一，不区分大小写（`@名称` 要能唯一确定一个 Bot）。`model` 是 `provider/id`，为空时用默认模型；
  * `machine_id` 是它现在在哪台机器上干活，为空是「没有机器」（D1）。`memory` 是 Bot 记忆的主本（D1），
- * `memory_updated_at` 是 runner 最近一次报回改动的时间。
+ * `memory_updated_at` 是 runner 最近一次报回改动的时间。`avatar_shape`、`avatar_color` 是新建时选的头像，
+ * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。
  */
 export const bots = pgTable(
   "bots",
@@ -129,6 +130,8 @@ export const bots = pgTable(
     model: text("model"),
     memory: text("memory").notNull().default(""),
     memoryUpdatedAt: time("memory_updated_at"),
+    avatarShape: text("avatar_shape"),
+    avatarColor: integer("avatar_color"),
     createdAt: createdAt(),
   },
   (t) => [

@@ -8,6 +8,13 @@
       "when": 1797585764556,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797617841096,
+      "tag": "0001_bot-avatar",
+      "breakpoints": true
     }
   ]
 }

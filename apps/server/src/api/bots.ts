@@ -8,6 +8,7 @@
  *   只在请求体里带了 `model` 时检查：选好之后它的 provider 被退出了，Bot 的模型不变，改名、改职责说明不受影响。
  * - 新建时在同一个事务里建好它自己的对话。删除时先停掉它执行中的任务并等它们的回复存完，对话、任务、例行任务由外键级联删除，
  *   它在群聊里说过的话留着（那些消息不再有对应的任务）。
+ * - 头像（`avatar`）只在新建时选，形状和颜色都要是网页认得的值；不写就存空，网页按 id 算。
  * - `running` 来自 hub，Bot 记忆由 `persist.ts` 在任务结束时写入，接口只读。
  * - `machineId` 可以没有（D1）：新建时不写就是「先不安排」；`PATCH` 里写别的机器是换机器，写 `null` 是取消安排。
  * - 换机器排在 `runs.ts` 的派发队列里执行（`runs.exclusive`）：判断「它有没有正在执行的任务」和改 `machine_id` 之间，
@@ -15,7 +16,15 @@
  *   换成功后在它自己的对话里替它发一条只有 `machine-changed` 一段的消息，不唤醒它。写的机器和现在的一样时不算换，不发这一行。
  *   会话的接续在 `runs.ts` 里按「Bot + 会话 + 机器」判断，这里不用管。
  */
-import type { Bot, CreateBotBody, Message, Ok, Part, UpdateBotBody } from "@minibot/protocol/api";
+import type {
+  Bot,
+  BotAvatarLook,
+  CreateBotBody,
+  Message,
+  Ok,
+  Part,
+  UpdateBotBody,
+} from "@minibot/protocol/api";
 import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "../db.ts";
@@ -45,6 +54,24 @@ function botName(body: Record<string, unknown>): string {
 const botPrompt = (body: Record<string, unknown>): string =>
   text(body, "prompt", "职责说明", { min: 0, max: PROMPT_MAX });
 
+const AVATAR_SHAPES: readonly BotAvatarLook["shape"][] = [
+  "round",
+  "squircle",
+  "pill",
+  "cloud",
+  "gear",
+  "pebble",
+];
+
+function botAvatar(value: unknown): BotAvatarLook {
+  const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const shape = AVATAR_SHAPES.find((s) => s === v.shape);
+  const color = v.color;
+  if (!shape || typeof color !== "number" || !Number.isInteger(color) || color < 1 || color > 6)
+    throw new HttpError(400, "头像要写成 { shape, color }：shape 是六种形状之一，color 是 1 到 6");
+  return { shape, color: color as BotAvatarLook["color"] };
+}
+
 async function parseCreate(body: Record<string, unknown>, models: Models): Promise<CreateBotBody> {
   if (body.machineId !== undefined && (typeof body.machineId !== "string" || body.machineId === ""))
     throw new HttpError(400, "机器要写成机器的 id，不安排机器时不写这个字段");
@@ -53,6 +80,7 @@ async function parseCreate(body: Record<string, unknown>, models: Models): Promi
     name: botName(body),
     prompt: botPrompt(body),
     ...(body.model !== undefined && { model: await modelRef(models, body.model) }),
+    ...(body.avatar !== undefined && { avatar: botAvatar(body.avatar) }),
   };
 }
 
@@ -92,6 +120,14 @@ async function listBots(db: Db, hub: Hub): Promise<Bot[]> {
   return rows.map(({ bot, chatId }) => ({
     id: bot.id,
     name: bot.name,
+    // 两列只由新建时写入，写之前校验过，这里直接当成对应的类型。
+    ...(bot.avatarShape !== null &&
+      bot.avatarColor !== null && {
+        avatar: {
+          shape: bot.avatarShape as BotAvatarLook["shape"],
+          color: bot.avatarColor as BotAvatarLook["color"],
+        },
+      }),
     ...(bot.machineId !== null && { machineId: bot.machineId }),
     prompt: bot.prompt,
     ...(bot.model !== null && { model: bot.model }),
@@ -125,6 +161,8 @@ export function botsApi({ db, hub, models, events, runs, connections }: ApiDeps)
             machineId: body.machineId,
             prompt: body.prompt,
             model: body.model,
+            avatarShape: body.avatar?.shape,
+            avatarColor: body.avatar?.color,
           })
           .returning({ id: bots.id });
         await tx.insert(channels).values({ botId: bot!.id });
