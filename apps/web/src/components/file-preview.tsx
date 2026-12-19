@@ -75,7 +75,8 @@ export function FilePreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        style={{ translate: "none", transform: "none" }}
+        // 全屏预览不做 `index.css` 里的 surface-enter 淡入：从透明淡入会让底下的整页先闪一下。
+        style={{ translate: "none", transform: "none", animation: "none" }}
         className="fixed inset-0 top-0 left-0 flex h-dvh w-full max-w-none grid-cols-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none"
       >
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-b px-4 py-2 md:px-6">
