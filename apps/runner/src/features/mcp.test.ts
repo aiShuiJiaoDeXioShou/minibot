@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Job, JobMcpTool } from "@minibot/protocol";
-import type { CallOutcome } from "./calls.ts";
+import type { CallOutcome } from "#connection/calls.ts";
 import { changedTools, type FeatureContext, jobTools } from "./features.ts";
 import { toMcpArgs } from "./mcp.ts";
 

@@ -9,7 +9,7 @@
  */
 import type { Job, JobMcpTool, McpArgs, McpTransportArgs, OwnerArg } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
-import type { ToolDef } from "./tools.ts";
+import type { ToolDef } from "#tools/tools.ts";
 
 // 每个任务现在的连接工具，和上次取过之后有没有变。任务对象被丢掉时一起丢掉。
 const current = new WeakMap<Job, { tools: JobMcpTool[]; changed: boolean }>();

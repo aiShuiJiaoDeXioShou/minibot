@@ -4,7 +4,7 @@
  *
  * `main.ts` 一加载就解析参数，所以先声明启动方式，再用动态导入加载它。
  */
-import { markStandalone } from "./launch.ts";
+import { markStandalone } from "#cli/launch.ts";
 
 markStandalone();
 await import("./main.ts");

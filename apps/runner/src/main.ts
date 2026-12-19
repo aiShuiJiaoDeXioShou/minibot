@@ -22,26 +22,33 @@ import {
   parseServerMessage,
 } from "@minibot/protocol";
 // 版本号取自本包的 package.json：Node 直接读它，tsdown 和 bun build 在构建时把它打进产物，三种运行方式得到同一个值。
-import pkg from "../package.json" with { type: "json" };
-import { receiveAttachments } from "./attachments.ts";
-import { createCalls } from "./calls.ts";
-import { isSafeId, listBots, loadMachine, machineFile, saveBotName, saveMachine } from "./home.ts";
-import { runnerArgs } from "./launch.ts";
-import { ensureLedger, readLedger } from "./ledger.ts";
-import { confirmMemory, prepareMemory, readMemory } from "./memory.ts";
-import { appendOplog } from "./oplog.ts";
+import pkg from "#package.json" with { type: "json" };
+import { receiveAttachments } from "#features/attachments.ts";
+import { createCalls } from "#connection/calls.ts";
+import {
+  isSafeId,
+  listBots,
+  loadMachine,
+  machineFile,
+  saveBotName,
+  saveMachine,
+} from "#machine/home.ts";
+import { runnerArgs } from "#cli/launch.ts";
+import { ensureLedger, readLedger } from "#machine/ledger.ts";
+import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
+import { appendOplog } from "#machine/oplog.ts";
 import {
   changedTools,
   type FeatureContext,
   jobTools,
   prepare,
   promptSections,
-} from "./features.ts";
-import { type AgentRun, startAgent } from "./pi.ts";
-import { buildSystemPrompt } from "./prompt.ts";
-import { missingKeyHint, rejectHint } from "./reject.ts";
-import { installRunnerService, REJECTED_EXIT_CODE } from "./service.ts";
-import { openSession } from "./sessions.ts";
+} from "#features/features.ts";
+import { type AgentRun, startAgent } from "#jobs/pi.ts";
+import { buildSystemPrompt } from "#jobs/prompt.ts";
+import { missingKeyHint, rejectHint } from "#cli/reject.ts";
+import { installRunnerService, REJECTED_EXIT_CODE } from "#cli/service.ts";
+import { openSession } from "#jobs/sessions.ts";
 
 const { values, tokens } = parseArgs({
   args: runnerArgs(),

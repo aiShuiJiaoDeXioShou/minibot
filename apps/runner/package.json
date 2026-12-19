@@ -9,7 +9,8 @@
     "#tools/*": "./src/tools/*",
     "#features/*": "./src/features/*",
     "#machine/*": "./src/machine/*",
-    "#cli/*": "./src/cli/*"
+    "#cli/*": "./src/cli/*",
+    "#package.json": "./package.json"
   },
   "exports": "./src/main.ts",
   "scripts": {

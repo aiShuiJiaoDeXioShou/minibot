@@ -25,7 +25,7 @@ import {
   type JobModel,
 } from "@minibot/protocol";
 import type { Feature, FeatureContext, Prepared } from "./features.ts";
-import { attachmentDir, dataDir, isSafeId } from "./home.ts";
+import { attachmentDir, dataDir, isSafeId } from "#machine/home.ts";
 
 /** 单张图片附件超过这么大时只给路径，不作为图片内容交给模型。 */
 const IMAGE_TO_MODEL_MAX = 5 * 1024 * 1024;

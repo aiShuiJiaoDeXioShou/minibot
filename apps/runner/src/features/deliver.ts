@@ -11,8 +11,8 @@ import { homedir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import { DELIVER_PATH, type DeliverResponse, FILE_MAX_BYTES } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
-import { botDir } from "./home.ts";
-import type { ToolDef } from "./tools.ts";
+import { botDir } from "#machine/home.ts";
+import type { ToolDef } from "#tools/tools.ts";
 
 /** 说明最多几个字符，和 server 的限制一致（`X-Note`）。 */
 const NOTE_MAX = 500;

@@ -4,8 +4,8 @@
  * 不替 Bot 决定看哪些日志，只告诉它日志在哪里。
  */
 import { hostname, type, userInfo } from "node:os";
-import { botDir, botsDir, memoryPath } from "./home.ts";
-import { ledgerPath } from "./ledger.ts";
+import { botDir, botsDir, memoryPath } from "#machine/home.ts";
+import { ledgerPath } from "#machine/ledger.ts";
 
 /**
  * 拼系统提示词需要的内容。`memory` 是团队记忆，`botMemory` 是这个 Bot 自己的记忆；`bots` 是本机所有 Bot 的目录名（id）和名称，包括自己；

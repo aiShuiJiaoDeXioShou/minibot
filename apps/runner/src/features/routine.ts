@@ -8,7 +8,7 @@
  */
 import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
 import type { Feature } from "./features.ts";
-import type { ToolDef } from "./tools.ts";
+import type { ToolDef } from "#tools/tools.ts";
 
 const parameters = {
   type: "object",

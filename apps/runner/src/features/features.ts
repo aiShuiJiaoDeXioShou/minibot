@@ -7,13 +7,13 @@
  */
 import type { CallArgs, CallTool, Job } from "@minibot/protocol";
 import { attachmentsFeature } from "./attachments.ts";
-import type { CallOutcome } from "./calls.ts";
+import type { CallOutcome } from "#connection/calls.ts";
 import { deliverFeature } from "./deliver.ts";
 import { mcpFeature } from "./mcp.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
-import { type ToolDef, tools } from "./tools.ts";
+import { type ToolDef, tools } from "#tools/tools.ts";
 
 /** 一次任务里各功能能用到的东西。 */
 export type FeatureContext = {

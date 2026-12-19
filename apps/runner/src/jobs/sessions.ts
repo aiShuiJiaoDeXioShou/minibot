@@ -12,7 +12,7 @@
  */
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { botDir } from "./home.ts";
+import { botDir } from "#machine/home.ts";
 
 /** 会话里的一条消息。完整结构由 pi 定义，这里只用到 `role`。 */
 export type Msg = { role: string };

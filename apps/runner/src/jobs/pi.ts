@@ -13,7 +13,7 @@ import {
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
 import { type Msg, planCompaction, type Session } from "./sessions.ts";
-import { type ToolDef, truncate } from "./tools.ts";
+import { type ToolDef, truncate } from "#tools/tools.ts";
 
 /** 一个执行中的任务。 */
 export type AgentRun = {
