@@ -84,8 +84,7 @@ export const jobSchema = looseObject({
   jobId: z.string(),
   sessionId: z.string(),
   token: z.string(),
-  // 不校验，什么值都放过，类型上按 server 发出的字符串算：runner 只拿它写进系统提示词，server 发出的总是字符串。
-  machineName: z.custom<string>().optional(),
+  machineName: z.string().optional(),
   bot: looseObject({ id: z.string(), name: z.string(), prompt: z.string() }),
   model: jobModelSchema,
   thinking: thinkingSchema.optional(),
