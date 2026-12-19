@@ -85,12 +85,16 @@ test("编辑：只留写了的字段，model 和 machineId 可以写 null", () =
   assert.deepEqual(parse(updateBotBodySchema, { thinking: "low", avatar: "x" }), {
     thinking: "low",
   });
+  // 模型正好 200 个字符可以。
+  const longest = "x".repeat(198) + "/y";
+  assert.deepEqual(parse(updateBotBodySchema, { model: longest }), { model: longest });
   const cases: [Record<string, unknown>, string][] = [
     [{ machineId: "" }, "机器要写成机器的 id，取消安排时写 null"],
     [{ machineId: 42 }, "机器要写成机器的 id，取消安排时写 null"],
     [{ name: null }, "请填写名称"],
     [{ prompt: 42 }, "请填写职责说明"],
-    [{ model: "x".repeat(199) + "/y" }, "模型要写成 provider/id 的形式"],
+    [{ model: "x".repeat(199) + "/y" }, "模型不能超过 200 个字符"],
+    [{ model: "x".repeat(201) }, "模型不能超过 200 个字符"],
     [{ thinking: "minimal" }, "思考强度只能是 off、low、medium、high 之一"],
     [{ thinking: null }, "思考强度只能是 off、low、medium、high 之一"],
   ];

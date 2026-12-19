@@ -219,7 +219,7 @@ describe("设置和模型接入的契约", { skip: skipWithoutDatabase }, () => 
       error: "模型要写成 provider/id 的形式",
     });
     expect(await web.patch("/api/settings", { defaultModel: `faux/${"m".repeat(200)}` }), 400, {
-      error: "模型要写成 provider/id 的形式",
+      error: "模型不能超过 200 个字符",
     });
     assert.deepEqual(mine.sent, []);
   });

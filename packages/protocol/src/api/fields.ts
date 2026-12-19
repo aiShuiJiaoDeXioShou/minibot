@@ -25,14 +25,17 @@ export function textField(label: string, limits: { max: number; min?: number; tr
 }
 
 const MODEL_ERROR = "模型要写成 provider/id 的形式";
+const MODEL_MAX = 200;
 
 /**
- * 模型的写法：`provider/id`，最多 200 个字符。不是字符串、太长、没有 `/` 时都报「模型要写成 provider/id 的形式」。
+ * 模型的写法：`provider/id`，最多 200 个字符。不是字符串、没有 `/` 时报「模型要写成 provider/id 的形式」，
+ * 超过 200 个字符时报「模型不能超过 200 个字符」；又长又没有 `/` 时报超长（长度先查）。
  * Bot 的模型和团队的默认模型都用它。server 上有没有这个模型、它的 provider 接入了没有，要看 server 的模型目录，不在这里判断。
  */
 export const modelRef = z
   .string({ error: MODEL_ERROR })
-  .refine((ref) => ref.length <= 200 && ref.includes("/"), MODEL_ERROR);
+  .refine((ref) => ref.length <= MODEL_MAX, `模型不能超过 ${MODEL_MAX} 个字符`)
+  .refine((ref) => ref.includes("/"), MODEL_ERROR);
 
 /**
  * 查询参数里的 `limit`：最多三位的十进制数字，值在 1 到 `max` 之间，解析成数字。不合格时报「limit 要是 1 到 <max> 之间的整数」。
