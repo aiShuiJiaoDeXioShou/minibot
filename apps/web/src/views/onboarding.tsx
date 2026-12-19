@@ -180,15 +180,6 @@ export function LoginView({
         pending={pending}
         onSubmit={onSubmit}
       />
-      {mode === "login" && (
-        <div className="flex flex-col gap-2 text-center text-label-sm text-muted-foreground">
-          <p>没有账号？请已经在团队里的人在「设置」里生成邀请链接。</p>
-          <p>
-            忘了密码？请同事在「设置」的成员列表里给你生成一条重置链接。谁都登不上时，在 server
-            那台机器上执行 <code className="font-mono">minibot reset-password 你的邮箱</code>。
-          </p>
-        </div>
-      )}
     </EntryCard>
   );
 }
