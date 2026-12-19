@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TeamMemoryArgs } from "@minibot/protocol";
 import type { Bot, ServerEvent, TeamMemory } from "@minibot/protocol/api";
-import { appendParagraph, replaceOnce } from "./team-memory.ts";
+import { appendParagraph, replaceOnce } from "./team-memory.service.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
