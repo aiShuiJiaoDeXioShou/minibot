@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { ApiFailure, errorText } from "#lib/api.ts";
+import { ApiFailure, errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { accountQueries, useAcceptReset } from "#lib/account/queries.ts";
 import { EntryWait } from "./gate.tsx";

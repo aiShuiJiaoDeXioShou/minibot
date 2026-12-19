@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Loading } from "#components/layout/layout.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { addMachineCommands } from "#lib/machines/commands.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { machineQueries, useRemoveMachine, useRenameMachine } from "#lib/machines/queries.ts";

@@ -4,7 +4,8 @@
  */
 import type { AuthMethod, Provider } from "@minibot/protocol/api";
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "#lib/api.ts";
+import { api } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
 import { sendToServer, subscribeLive } from "#lib/live/live.ts";
 import {

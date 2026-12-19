@@ -7,13 +7,12 @@ import { MessageAttachments } from "#components/chat/attachments.tsx";
 import { Composer } from "#components/chat/composer.tsx";
 import { Bubble } from "#components/chat/parts.tsx";
 import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
-import type { PendingAttachment } from "#lib/chats/attachments.ts";
-import type { Uploader } from "#lib/files/queries.ts";
+import type { PendingAttachment, Uploader } from "#lib/chats/attachments.ts";
 
 let fakeId = 0;
 
-// 假的上传：按大小走进度，文件名里有 fail 的走到一半失败。
-const fakeUpload: Uploader = (file, onProgress, signal) =>
+/** 假的上传：按大小走进度，文件名里有 fail 的走到一半失败。设计稿里的对话也用它。 */
+export const designUpload: Uploader = (file, onProgress, signal) =>
   new Promise((resolve, reject) => {
     let progress = 0;
     const timer = setInterval(() => {
@@ -79,7 +78,7 @@ export function AttachmentsGallery() {
           fail 的会传到一半失败。
         </CardDescription>
         <div data-drop-zone className="relative rounded-xl p-2">
-          <Composer placeholder="跟备份助手说点什么" upload={fakeUpload} onSend={() => {}} />
+          <Composer placeholder="跟备份助手说点什么" upload={designUpload} onSend={() => {}} />
         </div>
       </Card>
       <Card>
@@ -89,7 +88,7 @@ export function AttachmentsGallery() {
         </CardDescription>
         <Composer
           placeholder="备份助手还在做，可以接着补充"
-          upload={fakeUpload}
+          upload={designUpload}
           initial={SEVERAL}
           onSend={() => {}}
         />

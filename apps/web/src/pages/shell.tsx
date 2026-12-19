@@ -1,24 +1,44 @@
 /**
  * 登录后的外框（PRD P-1）：左边是侧栏（Bot 列表、群聊列表、底部的几个入口和当前成员），右边是当前地址对应的页面。
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数和浏览器通知（D3）也由它挂着。
+ * 组件里很多处要用、又不便一层层传的两样也在这里放进去：每个 Bot 选的头像（`BotLooksProvider`），
+ * 预览文件时怎么取文字内容（`FileTextProvider`）。
  */
-import type { Member } from "@minibot/protocol/api";
+import type { FileRef, Member } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Outlet, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
+import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
+import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { Shell } from "#components/layout/layout.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useLogout } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { useNotifications } from "#lib/notify/use-notifications.ts";
 import { useNow } from "#lib/use-now.ts";
 import { NewBot } from "./new-bot.tsx";
+
+// 预览里按文字显示的文件，内容向 server 取，取过的不再取（见 `fileQueries.text`）。
+function ServerFileText({ file }: { file: FileRef }) {
+  const text = useQuery(fileQueries.text(file.id));
+  return (
+    <FileTextView
+      file={file}
+      text={text.data}
+      error={text.isError ? errorText(text.error) : undefined}
+      onRetry={() => void text.refetch()}
+    />
+  );
+}
+
+const renderServerFileText = (file: FileRef) => <ServerFileText file={file} />;
 
 /**
  * 外框。里面的页面由路由表决定，渲染在 `<Outlet />` 的位置。
@@ -32,6 +52,13 @@ export function AppShell({ me }: { me: Member }) {
   const navigate = useNavigate();
   const now = useNow(false);
   const bots = useQuery(botQueries.list());
+  // 只在有 Bot 的头像变了时才变：`select` 的结果经过 TanStack Query 的结构共享，别的字段（如 `running`）变了时还是原来的数组，
+  // 下面的 Map 也就不重建，全站的头像不跟着重画。
+  const lookPairs = useQuery({
+    ...botQueries.list(),
+    select: (list) => list.flatMap((b) => (b.avatar ? [[b.id, b.avatar] as const] : [])),
+  }).data;
+  const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const machines = useQuery(machineQueries.list());
   const chats = useQuery(chatQueries.list());
   const createChat = useCreateChat();
@@ -67,23 +94,27 @@ export function AppShell({ me }: { me: Member }) {
     />
   );
   return (
-    <Shell
-      sidebar={sidebar}
-      notice={
-        live === "reconnecting" &&
-        "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-      }
-    >
-      <Outlet />
-      <NewBot open={newBot} onOpenChange={setNewBot} />
-      <NewChatDialog
-        open={newChat}
-        onOpenChange={setNewChat}
-        onCreate={async (name) => {
-          const chat = await createChat.mutateAsync(name);
-          await navigate(paths.chat(chat.id));
-        }}
-      />
-    </Shell>
+    <BotLooksProvider value={looks}>
+      <FileTextProvider value={renderServerFileText}>
+        <Shell
+          sidebar={sidebar}
+          notice={
+            live === "reconnecting" &&
+            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+          }
+        >
+          <Outlet />
+          <NewBot open={newBot} onOpenChange={setNewBot} />
+          <NewChatDialog
+            open={newChat}
+            onOpenChange={setNewChat}
+            onCreate={async (name) => {
+              const chat = await createChat.mutateAsync(name);
+              await navigate(paths.chat(chat.id));
+            }}
+          />
+        </Shell>
+      </FileTextProvider>
+    </BotLooksProvider>
   );
 }

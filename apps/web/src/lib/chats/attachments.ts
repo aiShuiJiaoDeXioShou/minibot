@@ -1,10 +1,20 @@
 /**
  * 输入框里待发送的附件（D7）：附上时按上限挑出能附上的、写出超限的说明，上传过程中的状态变化，什么时候能发送。
- * 全是纯函数，不依赖 React；界面在 `components/chat/composer.tsx`，上传在 `lib/files/queries.ts`。
+ * 全是纯函数，不依赖 React；界面在 `components/chat/composer.tsx`。上传的函数由页面交给输入框，正式的是 `lib/files/queries.ts` 的 `uploadFile`。
  * 上限（单个 20 MB、一条消息 10 个）取自 `@minibot/protocol`，和 server 的校验一致；这里先挡一次，免得传了 20 MB 才被拒。
  */
 import { ATTACHMENTS_MAX, FILE_MAX_BYTES } from "@minibot/protocol";
 import type { FileRef } from "@minibot/protocol/api";
+
+/**
+ * 上传一个文件的函数：`onProgress` 收到 0～100 的进度；`signal` 中止时放弃上传，Promise 以 `AbortError` 拒绝。
+ * 其他失败时以带原因的错误拒绝，原因显示在附件上。正式页面用 `lib/files/queries.ts` 的 `uploadFile`，设计稿换成假的。
+ */
+export type Uploader = (
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal,
+) => Promise<FileRef>;
 
 /**
  * 一个待发送的附件。`key` 是浏览器这边给的，上传完成前没有文件 id；`progress` 是 0～100。

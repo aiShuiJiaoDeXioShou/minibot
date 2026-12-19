@@ -1,13 +1,8 @@
 /**
  * 设计稿里技能（D4）的假数据：几条团队共享的和 Bot 自己的技能、它们的详情和文本文件的内容。
- * 看板「技能」和 Bot 设置「自己的技能」自己从请求缓存取数据，设计稿没有 server，所以由 `useDesignSkills` 在打开设计稿时
- * 把这些假数据和设计稿的 Bot 列表放进缓存，并让这几个键永不过期，不去请求 server。
+ * 看板「技能」和 Bot 设置「自己的技能」由 `app.tsx` 从这里取出要显示的那部分，交给和正式版同一套界面。
  */
-import type { Bot, Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { botQueries } from "#lib/bots/queries.ts";
-import { skillQueries } from "#lib/skills/queries.ts";
+import type { Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
 
 const hour = 3600_000;
 
@@ -48,7 +43,11 @@ function skill(
   };
 }
 
-function fixtures() {
+function fixtures(): {
+  list: Skill[];
+  details: SkillDetail[];
+  files: { id: string; content: SkillFileContent }[];
+} {
   const list: Skill[] = [
     skill(
       "s-pg",
@@ -129,21 +128,7 @@ function fixtures() {
 }
 
 /**
- * 把技能的假数据和设计稿的 Bot 列表放进请求缓存，只在第一次渲染时放一次。在设计稿的外框里调用。
- * @param bots 设计稿里的 Bot，用来写「db-01 装于」和按 Bot 分组的名称
+ * 设计稿里的全部技能（`list`）、每条的详情（`details`），以及每条技能里每个文件的内容（`files`，按技能 id 和路径找）。
+ * 时间按打开设计稿的时刻往前推。
  */
-export function useDesignSkills(bots: readonly Bot[]): void {
-  const client = useQueryClient();
-  useState(() => {
-    const { list, details, files } = fixtures();
-    for (const key of [skillQueries.all(), botQueries.list().queryKey])
-      client.setQueryDefaults(key, { staleTime: Infinity });
-    client.setQueryData(botQueries.list().queryKey, [...bots]);
-    client.setQueryData(skillQueries.list().queryKey, list);
-    for (const detail of details)
-      client.setQueryData(skillQueries.detail(detail.id).queryKey, detail);
-    for (const { id, content } of files)
-      client.setQueryData(skillQueries.file(id, content.path).queryKey, content);
-    return true;
-  });
-}
+export const DESIGN_SKILLS = fixtures();

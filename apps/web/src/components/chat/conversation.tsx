@@ -7,13 +7,14 @@
  * - 当前成员自己的话靠右、墨色；其他人和 Bot 靠左、灰色。Bot 自己的对话里，Bot 的话不带头像和名字。
  *
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
- * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop` 要是稳定的函数，否则 `memo` 不起作用。
+ * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop`、`onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { MessageAttachments } from "./attachments.tsx";
 import { renderPart } from "./part-kinds.tsx";
 import { EventLine, RunLine } from "./parts.tsx";
+import type { SecretFill } from "./secret-card.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
@@ -28,6 +29,8 @@ export type ConversationDirectory = {
   members: ReadonlyMap<string, Member>;
   /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */
   offline: ReadonlySet<string>;
+  /** 现有连接的 id。不再需要的凭证卡片据此说明是连接被删了、还是只是不再引用这条凭证；还没取到时不给。 */
+  connections?: ReadonlySet<string> | undefined;
 };
 
 type Item =
@@ -83,12 +86,14 @@ const MessageBody = memo(function MessageBody({
   mentions,
   dir,
   onStop,
+  onFillSecret,
 }: {
   message: Message;
   self: boolean;
   mentions: ReadonlySet<string>;
   dir: ConversationDirectory;
   onStop: (runId: string) => Promise<unknown> | void;
+  onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   // 跳到消息（`?message=`，见 `chat-pane.tsx`）用的锚点；绝对定位，不占消息之间的间距。
   const out: ReactNode[] = [
@@ -103,7 +108,16 @@ const MessageBody = memo(function MessageBody({
   // 连续的工具调用合成一段工作记录，其余段落各自画。
   for (const seg of segmentParts(parts, message.parts)) {
     if (seg.kind === "work") out.push(<WorkLog key={seg.key} steps={seg.steps} />);
-    else out.push(renderPart(seg.part, seg.index, { self, mentions, dir, parts: message.parts }));
+    else
+      out.push(
+        renderPart(seg.part, seg.index, {
+          self,
+          mentions,
+          dir,
+          parts: message.parts,
+          onFillSecret,
+        }),
+      );
   }
   const run = message.run;
   if (run && message.author.kind === "bot") {
@@ -121,6 +135,7 @@ export function lastOwnId(messages: readonly Message[], meId: string): string | 
 /**
  * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊。
  * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）。返回 Promise 时，等待期间按钮不可点，失败的原因写在旁边
+ * @param onFillSecret 在凭证卡片里填了值、点了「保存」；任何成员都可以填。返回 Promise 时，失败的原因写在卡片里
  */
 export function Conversation({
   messages,
@@ -128,12 +143,14 @@ export function Conversation({
   dir,
   now,
   onStop,
+  onFillSecret,
 }: {
   messages: readonly Message[];
   variant: "bot" | "group";
   dir: ConversationDirectory;
   now: number;
   onStop: (runId: string) => Promise<unknown> | void;
+  onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const mentions = useMemo(
     () =>
@@ -162,6 +179,7 @@ export function Conversation({
             mentions={mentions}
             dir={dir}
             onStop={onStop}
+            onFillSecret={onFillSecret}
           />
         ));
         if (self)

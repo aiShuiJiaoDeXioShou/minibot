@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { useLiveConnection } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { accountQueries, useSetup } from "#lib/account/queries.ts";

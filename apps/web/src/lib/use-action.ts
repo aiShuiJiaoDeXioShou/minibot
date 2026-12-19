@@ -3,7 +3,7 @@
  * 所以每个会请求 server 的按钮旁边都要有这三样：进行中、失败的原因、做完了。
  */
 import { useState } from "react";
-import { errorText } from "./api.ts";
+import { errorText } from "./errors.ts";
 
 type ActionState = { pending: boolean; done: boolean; error?: string };
 

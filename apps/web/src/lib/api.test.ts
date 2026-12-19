@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { api, ApiFailure, errorText, isUnauthorized } from "./api.ts";
+import { api } from "./api.ts";
+import { ApiFailure, errorText, isUnauthorized } from "./errors.ts";
 
 type Call = {
   url: string;

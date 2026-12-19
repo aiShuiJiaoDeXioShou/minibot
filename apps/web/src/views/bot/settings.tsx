@@ -35,8 +35,8 @@ import { modelAvailable, thinkingUnsupported } from "#lib/settings/providers.ts"
 import { useAction } from "#lib/use-action.ts";
 import { THINKING_LEVELS, type Thinking } from "@minibot/protocol";
 import type { Bot, Machine, Provider } from "@minibot/protocol/api";
-import { BotConnectionsSection } from "./connections.tsx";
-import { BotSkillsSection } from "./skills.tsx";
+import { BotConnectionsSection, type OwnConnections } from "./connections.tsx";
+import { BotSkillsSection, type OwnSkills } from "./skills.tsx";
 
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
 export type BotDraft = {
@@ -126,6 +126,8 @@ function MachineCard({
  * @param props.takenNames 其他 Bot 已经用掉的名称（名称全团队唯一）
  * @param props.routineCount 删除确认里说明会一起删掉几条例行任务；还不知道有几条时不传
  * @param props.now 显示 Bot 记忆的同步时间用的当前时刻
+ * @param props.skills 它自己的技能，见 `BotSkillsSection`
+ * @param props.connections 它自己的连接，见 `BotConnectionsSection`
  * @param props.onSave 保存。返回 Promise 时等它结束才显示「已保存」，被拒绝时显示它的原因
  * @param props.onMove 换机器，参数是机器 id，`null` 是取消安排；约定同 `onSave`
  * @param props.onDelete 删除，约定同 `onSave`；成功后由外层跳走
@@ -139,6 +141,8 @@ export function BotSettingsView({
   takenNames,
   routineCount = 0,
   now,
+  skills,
+  connections,
   onSave,
   onMove,
   onDelete,
@@ -151,6 +155,8 @@ export function BotSettingsView({
   takenNames: ReadonlySet<string>;
   routineCount?: number | undefined;
   now: number;
+  skills: OwnSkills;
+  connections: OwnConnections;
   onSave: (draft: BotDraft) => Promise<unknown> | void;
   onMove: (machineId: string | null) => Promise<unknown> | void;
   onDelete: () => Promise<unknown> | void;
@@ -275,8 +281,8 @@ export function BotSettingsView({
             <p className="text-body-sm text-muted-foreground">它还没有记下任何东西。</p>
           )}
         </Card>
-        <BotSkillsSection bot={bot} />
-        <BotConnectionsSection bot={bot} />
+        <BotSkillsSection {...skills} />
+        <BotConnectionsSection {...connections} />
         <Card className="flex-row flex-wrap items-center justify-between">
           <div className="space-y-1">
             <CardTitle>删除这个 Bot</CardTitle>

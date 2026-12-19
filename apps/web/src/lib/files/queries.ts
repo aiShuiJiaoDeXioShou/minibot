@@ -11,7 +11,9 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { api, ApiFailure } from "#lib/api.ts";
+import { api } from "#lib/api.ts";
+import type { Uploader } from "#lib/chats/attachments.ts";
+import { ApiFailure } from "#lib/errors.ts";
 import { fileUrl } from "./files.ts";
 
 /** 看板一次取几份成果（PRD F-5）。 */
@@ -87,17 +89,8 @@ export function useDeleteDeliverable() {
 }
 
 /**
- * 上传一个文件的函数：`onProgress` 收到 0～100 的进度；`signal` 中止时放弃上传，Promise 以 `AbortError` 拒绝。
- * 输入框默认用 `uploadFile`，设计稿换成假的。
- */
-export type Uploader = (
-  file: File,
-  onProgress: (percent: number) => void,
-  signal: AbortSignal,
-) => Promise<FileRef>;
-
-/**
  * 上传一个附件（D7）：发消息前先上传，拿到文件 id 放进 `SendMessageBody.attachments`。格式见 `@minibot/protocol/api` 的 `RawApi`。
+ * 页面把它交给输入框（`Uploader` 的说明见 `lib/chats/attachments.ts`）。
  * 请求体是原始内容，文件名放在 `X-File-Name`。超过 `FILE_MAX_BYTES` 的不发请求，直接失败。
  * 用 `XMLHttpRequest` 而不是 `fetch`：要显示上传进度，`fetch` 拿不到上传方向的进度。不经 TanStack Query：
  * 上传的结果只属于这一个输入框，不进缓存。

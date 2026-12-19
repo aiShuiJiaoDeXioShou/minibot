@@ -5,12 +5,14 @@
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
+import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
   Conversation,
   type ConversationDirectory,
   lastOwnId,
 } from "#components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
+import type { Uploader } from "#lib/chats/attachments.ts";
 import { useAction } from "#lib/use-action.ts";
 import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
 
@@ -64,6 +66,8 @@ export function GroupChatHeader({
  * @param props.older 还有更早的消息时怎么取；不给时不分页
  * @param props.onSend 发一条消息；里面 @ 到的 Bot 由调用方唤醒。返回 Promise 时等它的结果，失败的原因显示在输入框上面
  * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
+ * @param props.onFillSecret 保存凭证卡片里填的值；要是稳定的函数（见 `Conversation`）
+ * @param props.upload 上传一个附件，见 `Composer`
  * @param props.menu 顶栏的群聊菜单，见 `GroupChatHeader`
  */
 export function GroupChatView({
@@ -75,6 +79,8 @@ export function GroupChatView({
   candidates,
   onSend,
   onStop,
+  onFillSecret,
+  upload,
   menu,
 }: {
   chat: GroupChat;
@@ -85,6 +91,8 @@ export function GroupChatView({
   candidates: readonly MentionCandidate[];
   onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
   onStop: (runId: string) => Promise<unknown> | void;
+  onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
+  upload: Uploader;
   menu?: ChatMenu;
 }) {
   const send = useAction(onSend);
@@ -118,6 +126,7 @@ export function GroupChatView({
             pending={send.pending}
             error={send.error}
             onSend={send.run}
+            upload={upload}
           />
         }
       >
@@ -126,7 +135,14 @@ export function GroupChatView({
             还没有消息。在下面写要做的事，@ 一个或几个 Bot 让它们来做。
           </p>
         ) : (
-          <Conversation messages={messages} variant="group" dir={dir} now={now} onStop={onStop} />
+          <Conversation
+            messages={messages}
+            variant="group"
+            dir={dir}
+            now={now}
+            onStop={onStop}
+            onFillSecret={onFillSecret}
+          />
         )}
       </ChatPane>
     </div>

@@ -23,7 +23,7 @@ import { AttachmentChip, DropOverlay } from "./attachments.tsx";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import {
   admit,
   attachmentIds,
@@ -31,9 +31,9 @@ import {
   type PendingAttachment,
   pasteName,
   reduceAttachments,
+  type Uploader,
 } from "#lib/chats/attachments.ts";
 import { getDraft, setDraft, activeMention, applyMention } from "./composer.logic.ts";
-import { type Uploader, uploadFile } from "#lib/files/queries.ts";
 import { cn } from "#lib/utils.ts";
 
 let nextKey = 0;
@@ -48,7 +48,7 @@ export type MentionCandidate = { name: string; botId: string; detail: string; on
  *   返回 Promise 时等它的结果：`false` 表示没发出去，不清空
  * @param props.pending 正在发送，这时不能再发
  * @param props.error 上一次没发出去的原因
- * @param props.upload 上传一个附件，默认 `uploadFile`；设计稿换成假的
+ * @param props.upload 上传一个附件：正式页面给 `uploadFile`，设计稿给假的
  * @param props.initial 一开始就有的待发送附件，设计稿用来展示各种状态
  * @param props.draftKey 把没发出去的文字按它记住（对话 id），卸载后再挂载时恢复
  */
@@ -58,7 +58,7 @@ export function Composer({
   pending = false,
   error,
   onSend,
-  upload = uploadFile,
+  upload,
   initial = [],
   draftKey,
 }: {
@@ -67,7 +67,7 @@ export function Composer({
   pending?: boolean;
   error?: string | undefined;
   onSend: (text: string, attachments: string[]) => Promise<boolean> | void;
-  upload?: Uploader;
+  upload: Uploader;
   initial?: readonly PendingAttachment[];
   draftKey?: string;
 }) {

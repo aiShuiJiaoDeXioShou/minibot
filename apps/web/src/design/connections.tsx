@@ -1,6 +1,6 @@
 /**
  * 设计稿里连接（D5）的假数据和组件一览：看板「连接」用的连接列表，以及对话里凭证卡片的几种样子、填完之后的那一行、
- * `mcp` 的事件行和连接工具的调用。正式页面不引用这里。
+ * `mcp` 的事件行和连接工具的调用。填凭证是假的：等一会儿就算保存成功，卡片的样子不变。正式页面不引用这里。
  */
 import { EventLine } from "#components/chat/parts.tsx";
 import { WorkLog } from "#components/chat/work-log.tsx";
@@ -111,14 +111,22 @@ const added: Extract<Part, { kind: "tool" }> = {
   connection: { action: "add", name: "github", owner: { kind: "team" } },
 };
 
-/** 组件一览里「连接」一组：事件行、凭证卡片的三种样子、填完之后的那一行、连接工具的调用。 */
+/**
+ * 设计稿里保存一条凭证：等一会儿就算成功。正式版保存后由 server 的事件把卡片改成「已填写」，设计稿里卡片不变。
+ */
+export const designFillSecret = () => new Promise<void>((resolve) => setTimeout(resolve, 400));
+
+/**
+ * 组件一览里「连接」一组：事件行、凭证卡片的几种样子（不再需要的分连接还在和已删除两种）、填完之后的那一行、连接工具的调用。
+ */
 export function ConnectionParts() {
   return (
     <Card className="gap-2">
       <EventLine icon="plug">{connectionEventText(added)}</EventLine>
-      <SecretCard part={card("waiting")} />
-      <SecretCard part={card("filled")} filledBy="小李" />
-      <SecretCard part={card("void")} />
+      <SecretCard part={card("waiting")} onFill={designFillSecret} />
+      <SecretCard part={card("filled")} filledBy="小李" onFill={designFillSecret} />
+      <SecretCard part={card("void")} connectionExists onFill={designFillSecret} />
+      <SecretCard part={card("void")} connectionExists={false} onFill={designFillSecret} />
       <SecretFilledLine
         part={{
           kind: "secret-filled",

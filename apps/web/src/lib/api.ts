@@ -1,9 +1,10 @@
 /**
  * 浏览器发给 server 的 HTTP 请求都从这里走。接口用 `@minibot/protocol/api` 里 `Api` 的键指定（「方法 路径」），
  * 路径参数、请求体、查询参数和响应体的类型都由这个键推出来：路径或字段写错时类型检查会报错。
- * 这个文件不依赖 React，也不引用 `src` 里别的目录，`node --test` 可以直接跑。
+ * 失败时抛的 `ApiFailure` 在 `errors.ts`，界面要显示失败的原因时只引用那边，不引用这里。
  */
 import type { Api, ApiResponse } from "@minibot/protocol/api";
+import { ApiFailure } from "./errors.ts";
 
 type PathOf<K> = K extends `${string} ${infer Path}` ? Path : never;
 
@@ -31,29 +32,6 @@ type ApiRequest<K extends keyof Api> = ParamsOf<K> & BodyOf<K> & QueryOf<K>;
 
 type ApiArgs<K extends keyof Api> =
   Record<never, never> extends ApiRequest<K> ? [request?: ApiRequest<K>] : [request: ApiRequest<K>];
-
-/**
- * 请求没有成功。`message` 是可以直接显示给用户的中文原因：server 返回了 `{ error }` 时就是那一句。
- * `status` 是 HTTP 状态码；请求根本没发到 server（断网、server 没在运行）时是 0。
- */
-export class ApiFailure extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "ApiFailure";
-    this.status = status;
-  }
-}
-
-/** 这个错误是不是「没登录」（401）。登录页上密码不对也是 401，调用方按自己所在的位置区分。 */
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiFailure && error.status === 401;
-}
-
-/** 取出可以显示给用户的原因。不是 `Error` 的值（不应该出现）显示成一句通用的话。 */
-export function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "出错了，请重试";
-}
 
 // 调用方的类型已经保证了 `request` 里有什么，这里按最宽的样子读。
 type LooseRequest = {

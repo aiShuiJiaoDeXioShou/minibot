@@ -3,13 +3,13 @@
  * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
  * 例行任务的列表在每个标签里都取：删除 Bot 时的确认要它的数量。
  */
-import type { Bot, Machine } from "@minibot/protocol/api";
+import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { BotFrame } from "#components/layout/bot-header.tsx";
 import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { botPatch } from "#lib/bots/form.ts";
 import { isRunning } from "#lib/chats/messages.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -17,6 +17,7 @@ import { routineTarget, routineTargetText } from "#lib/routines/routines.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries, useDeleteBot, useUpdateBot } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
+import { connectionQueries } from "#lib/connections/queries.ts";
 import { fileQueries, useDeleteDeliverable } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import {
@@ -26,7 +27,8 @@ import {
   useTriggerRoutine,
 } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
-import { useConversation } from "#lib/use-conversation.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
+import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
@@ -50,6 +52,8 @@ function ChatTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
       now={now}
       onSend={c.onSend}
       onStop={c.onStop}
+      onFillSecret={c.onFillSecret}
+      upload={c.upload}
     />
   );
 }
@@ -156,8 +160,12 @@ function SettingsTab({
   const providers = useQuery(settingsQueries.providers());
   const settings = useQuery(settingsQueries.settings());
   const machines = useQuery(machineQueries.list());
+  const skills = useQuery(skillQueries.list());
+  const connections = useQuery(connectionQueries.list());
   const updateBot = useUpdateBot();
   const deleteBot = useDeleteBot();
+  // 只留这个 Bot 自己的技能和连接。
+  const own = (owner: Owner) => owner.kind === "bot" && owner.botId === bot.id;
   if (!providers.data || !settings.data) {
     const failed = [providers, settings].find((q) => q.isError);
     return failed ? (
@@ -181,6 +189,14 @@ function SettingsTab({
       takenNames={new Set(bots.data?.filter((b) => b.id !== bot.id).map((b) => b.name))}
       routineCount={routineCount}
       now={now}
+      skills={{
+        list: skills.data?.filter((s) => own(s.owner)),
+        error: skills.isError && !skills.data ? errorText(skills.error) : undefined,
+      }}
+      connections={{
+        list: connections.data?.filter((c) => own(c.owner)),
+        error: connections.isError ? errorText(connections.error) : undefined,
+      }}
       onSave={(draft) => updateBot.mutateAsync({ id: bot.id, ...botPatch(bot, draft) })}
       onMove={(machineId) => updateBot.mutateAsync({ id: bot.id, machineId })}
       onDelete={async () => {

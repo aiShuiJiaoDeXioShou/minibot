@@ -3,34 +3,22 @@
  * frontmatter 里约定以外的字段、`SKILL.md` 正文（渲染成 Markdown）、文件清单，点文本文件看内容。
  * 没有新建、导入、修改、删除、导出的按钮（PRD S-7、原则 5）。
  *
- * 和别的 view 不同，这里的 `BoardSkillsView` 自己取数据：看板页（D6）和设计稿只渲染 `<BoardSkillsView />`，
- * 详情和列表共用这一个标签，按地址里有没有 `skillId` 分。界面部分是同文件里只收数据的 `SkillListView`、`SkillDetailView`（不导出）；
- * 设计稿往请求缓存里预先放好假数据（`design/skills.ts`），所以同一套代码也能在 `/design` 里看。
+ * 和别的 view 一样只接收数据：列表、详情和文件的内容由看板页（`pages/board.tsx`）按地址里有没有 `skillId` 取好交进来，
+ * 文件的内容经 `renderContent` 由页面在展开时才取；设计稿交假数据。
  */
-import type { Bot, Skill, SkillDetail, SkillFile } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
+import type { Bot, Skill, SkillDetail, SkillFile, SkillFileContent } from "@minibot/protocol/api";
 import { type ReactNode, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link } from "react-router";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
-import {
-  EmptyState,
-  LoadError,
-  Loading,
-  NotFound,
-  PLACEHOLDER_BOT_ID,
-} from "#components/layout/layout.tsx";
+import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardTitle } from "#components/ui/card.tsx";
-import { ApiFailure, errorText } from "#lib/api.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { usePaths } from "#lib/paths.ts";
 import { zh } from "#lib/text/spacing.ts";
-import { useNow } from "#lib/use-now.ts";
-import { botQueries } from "#lib/bots/queries.ts";
-import { skillQueries } from "#lib/skills/queries.ts";
 import {
   filesText,
   frontmatterFields,
@@ -95,11 +83,11 @@ function SkillCard({
 const groupTitle = "text-title";
 
 /**
- * 技能列表：「团队共享」和「各个 Bot 自己的」两部分，后者每个 Bot 一小组。
+ * 「技能」标签的列表：「团队共享」和「各个 Bot 自己的」两部分，后者每个 Bot 一小组。
  * @param props.bots Bot 列表，用来写分组的名称和「db-01 装于」；还没取到时不传
  * @param props.now 显示安装时间用的当前时刻
  */
-function SkillListView({
+export function BoardSkillsView({
   skills,
   bots,
   now,
@@ -146,9 +134,20 @@ function SkillListView({
   );
 }
 
-// 一个文件的内容，展开时才取。
-function FileContent({ skillId, file }: { skillId: string; file: SkillFile }) {
-  const content = useQuery({ ...skillQueries.file(skillId, file.path), enabled: file.text });
+/**
+ * 详情里展开一个文件后显示的内容。二进制文件不显示内容，也不用取。
+ * @param props.content 文件的内容；还没取到时不传
+ * @param props.error 没取到的原因；还在取时不传
+ */
+export function SkillFileView({
+  file,
+  content,
+  error,
+}: {
+  file: SkillFile;
+  content?: SkillFileContent | undefined;
+  error?: string | undefined;
+}) {
   const box =
     "max-h-120 overflow-auto border-t bg-muted px-3.5 py-2.5 font-mono text-mono-sm whitespace-pre-wrap break-words";
   if (!file.text)
@@ -157,18 +156,16 @@ function FileContent({ skillId, file }: { skillId: string; file: SkillFile }) {
         二进制文件，不显示内容。
       </p>
     );
-  if (!content.data)
-    return content.isError ? (
-      <p className={cn(box, "font-sans text-label-md text-destructive")}>
-        没取到：{errorText(content.error)}
-      </p>
+  if (!content)
+    return error !== undefined ? (
+      <p className={cn(box, "font-sans text-label-md text-destructive")}>没取到：{error}</p>
     ) : (
       <p className={cn(box, "font-sans text-label-md text-muted-foreground")}>正在读取</p>
     );
   return (
     <pre className={box}>
-      {content.data.text ?? "二进制文件，不显示内容。"}
-      {content.data.truncated && "\n\n只显示了前 1 MB。"}
+      {content.text ?? "二进制文件，不显示内容。"}
+      {content.truncated && "\n\n只显示了前 1 MB。"}
     </pre>
   );
 }
@@ -209,9 +206,10 @@ function FileRow({
 /**
  * 一条技能的详情。
  * @param props.ownerName 归属的那个 Bot 的名称（Bot 自己的技能才有），写进「db-01 自己的」
- * @param props.renderContent 点开一个文件时，在那一行下面显示的内容
+ * @param props.updatedByName 装它的 Bot 的名称，写进「db-01 装于」；查不到时只写「装于」
+ * @param props.renderContent 点开一个文件时，在那一行下面显示的内容，一般是 `SkillFileView`
  */
-function SkillDetailView({
+export function SkillDetailView({
   skill,
   ownerName,
   updatedByName,
@@ -276,52 +274,4 @@ function SkillDetailView({
       </Card>
     </div>
   );
-}
-
-function DetailTab({ id, now }: { id: string; now: number }) {
-  const detail = useQuery(skillQueries.detail(id));
-  const bots = useQuery(botQueries.list());
-  if (!detail.data) {
-    if (detail.error instanceof ApiFailure && detail.error.status === 404)
-      return <NotFound what="技能" />;
-    return detail.isError ? (
-      <LoadError
-        what="技能"
-        error={errorText(detail.error)}
-        onRetry={() => void detail.refetch()}
-      />
-    ) : (
-      <Loading />
-    );
-  }
-  const owner = detail.data.owner;
-  return (
-    <SkillDetailView
-      skill={detail.data}
-      ownerName={owner.kind === "bot" ? botName(bots.data, owner.botId) : undefined}
-      updatedByName={botName(bots.data, detail.data.updatedBy)}
-      now={now}
-      renderContent={(file) => <FileContent skillId={id} file={file} />}
-    />
-  );
-}
-
-/** 「技能」标签的内容：地址里有 `skillId` 时是这条技能的详情，否则是列表。 */
-export function BoardSkillsView() {
-  const { skillId } = useParams();
-  const skills = useQuery({ ...skillQueries.list(), enabled: !skillId });
-  const bots = useQuery(botQueries.list());
-  const now = useNow(false);
-  if (skillId) return <DetailTab id={skillId} now={now} />;
-  if (!skills.data)
-    return skills.isError ? (
-      <LoadError
-        what="技能"
-        error={errorText(skills.error)}
-        onRetry={() => void skills.refetch()}
-      />
-    ) : (
-      <Loading />
-    );
-  return <SkillListView skills={skills.data} bots={bots.data} now={now} />;
 }

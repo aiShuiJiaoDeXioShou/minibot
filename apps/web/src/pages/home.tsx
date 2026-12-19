@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router";
 import { EmptyState, LoadError, Loading, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";

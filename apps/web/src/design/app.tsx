@@ -10,13 +10,16 @@ import { BotFrame } from "#components/layout/bot-header.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
+import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
+import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { designBoard } from "./board.ts";
-import { designDeliverables, designDeliverMessage } from "./deliverables.ts";
-import { DESIGN_CONNECTIONS } from "./connections.tsx";
+import { designUpload } from "./attachments.tsx";
+import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
+import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
@@ -28,20 +31,19 @@ import { BoardConnectionsView } from "#views/board/connections.tsx";
 import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
 import { BoardMemoryView } from "#views/board/memory.tsx";
 import { BoardOverviewView } from "#views/board/overview.tsx";
-import { BoardSkillsView } from "#views/board/skills.tsx";
+import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
 import { MachinesView } from "#views/machines.tsx";
-import type { ChatImpact } from "@minibot/protocol/api";
+import type { Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
 import { commonTimezones } from "#lib/text/timezones.ts";
-
-import { useDesignSkills } from "./skills.ts";
+import { DESIGN_SKILLS } from "./skills.ts";
 
 const BASE = "/design";
 const to = paths(BASE);
@@ -53,6 +55,25 @@ const TIMEZONES = [
   "America/Los_Angeles",
   "UTC",
 ];
+
+const CONNECTION_IDS = new Set(DESIGN_CONNECTIONS.map((c) => c.id));
+
+// 只留这个 Bot 自己的技能和连接。
+const ownedBy = (botId: string, owner: Owner) => owner.kind === "bot" && owner.botId === botId;
+
+// 预览文件：报告和脚本有假内容，别的文件显示成没取到。
+function DesignFileText({ file }: { file: FileRef }) {
+  const text = designFileText(file.id);
+  return (
+    <FileTextView
+      file={file}
+      text={text}
+      error={text === undefined ? "设计稿里没有这个文件的内容" : undefined}
+    />
+  );
+}
+
+const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
 
 function useDir(): ConversationDirectory {
   const s = useDesign();
@@ -66,6 +87,7 @@ function useDir(): ConversationDirectory {
           .filter((b) => b.machineId && !s.machines.find((m) => m.id === b.machineId)?.online)
           .map((b) => b.id),
       ),
+      connections: CONNECTION_IDS,
     }),
     [s.meId, s.bots, s.members, s.machines],
   );
@@ -87,7 +109,10 @@ function useCandidates(): MentionCandidate[] {
 
 function DesignShell({ children }: { children: ReactNode }) {
   const s = useDesign();
-  useDesignSkills(s.bots);
+  const looks = useMemo(
+    () => new Map(s.bots.flatMap((b) => (b.avatar ? [[b.id, b.avatar] as const] : []))),
+    [s.bots],
+  );
   const now = useNow(false);
   const navigate = useNavigate();
   const [newBot, setNewBot] = useState(false);
@@ -108,23 +133,27 @@ function DesignShell({ children }: { children: ReactNode }) {
     />
   );
   return (
-    <Shell sidebar={sidebar}>
-      {children}
-      <NewBotDialog
-        open={newBot}
-        onOpenChange={setNewBot}
-        machines={s.machines}
-        providers={s.providers}
-        defaultModel={s.defaultModel}
-        takenNames={new Set(s.bots.map((b) => b.name))}
-        onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
-      />
-      <NewChatDialog
-        open={newChat}
-        onOpenChange={setNewChat}
-        onCreate={(name) => navigate(to.chat(actions.createChat(name)))}
-      />
-    </Shell>
+    <BotLooksProvider value={looks}>
+      <FileTextProvider value={renderDesignFileText}>
+        <Shell sidebar={sidebar}>
+          {children}
+          <NewBotDialog
+            open={newBot}
+            onOpenChange={setNewBot}
+            machines={s.machines}
+            providers={s.providers}
+            defaultModel={s.defaultModel}
+            takenNames={new Set(s.bots.map((b) => b.name))}
+            onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
+          />
+          <NewChatDialog
+            open={newChat}
+            onOpenChange={setNewChat}
+            onCreate={(name) => navigate(to.chat(actions.createChat(name)))}
+          />
+        </Shell>
+      </FileTextProvider>
+    </BotLooksProvider>
   );
 }
 
@@ -158,6 +187,8 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           now={now}
           onSend={(text) => actions.send(bot.chatId, text)}
           onStop={actions.stop}
+          onFillSecret={designFillSecret}
+          upload={designUpload}
         />
       )}
       {tab === "routines" && (
@@ -201,6 +232,8 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           takenNames={new Set(s.bots.filter((b) => b.id !== bot.id).map((b) => b.name))}
           routineCount={routines.length}
           now={now}
+          skills={{ list: DESIGN_SKILLS.list.filter((skill) => ownedBy(bot.id, skill.owner)) }}
+          connections={{ list: DESIGN_CONNECTIONS.filter((c) => ownedBy(bot.id, c.owner)) }}
           onSave={(draft) => actions.updateBot(bot.id, draft)}
           onMove={(machineId) => actions.moveBot(bot.id, machineId)}
           onDelete={() => {
@@ -233,6 +266,8 @@ function DesignChat() {
       candidates={candidates}
       onSend={(text) => actions.send(chat.id, text)}
       onStop={actions.stop}
+      onFillSecret={designFillSecret}
+      upload={designUpload}
       menu={{
         impact: impact ? { data: impact } : {},
         botName: (botId) => dir.bots.get(botId)?.name,
@@ -279,6 +314,41 @@ function DesignMachines() {
   );
 }
 
+// 看板「技能」：地址里有 `skillId` 时是这条技能的详情，否则是列表。文件的内容直接从假数据里找。
+function DesignSkills({
+  skills,
+  bots,
+  now,
+}: {
+  skills: readonly Skill[];
+  bots: readonly Bot[];
+  now: number;
+}) {
+  const { skillId } = useParams();
+  if (!skillId) return <BoardSkillsView skills={skills} bots={bots} now={now} />;
+  const skill = DESIGN_SKILLS.details.find((d) => d.id === skillId);
+  if (!skill) return <NotFound what="技能" />;
+  const botName = (id: string | undefined) =>
+    id ? bots.find((b) => b.id === id)?.name : undefined;
+  return (
+    <SkillDetailView
+      skill={skill}
+      ownerName={skill.owner.kind === "bot" ? botName(skill.owner.botId) : undefined}
+      updatedByName={botName(skill.updatedBy)}
+      now={now}
+      renderContent={(file) => (
+        <SkillFileView
+          file={file}
+          content={
+            DESIGN_SKILLS.files.find((f) => f.id === skill.id && f.content.path === file.path)
+              ?.content
+          }
+        />
+      )}
+    />
+  );
+}
+
 // 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的，「连接」用 `connections.tsx` 的；地址带 ?empty 时看空状态。
 function DesignBoard({ tab }: { tab: BoardTab }) {
   const s = useDesign();
@@ -301,7 +371,9 @@ function DesignBoard({ tab }: { tab: BoardTab }) {
         />
       )}
       {tab === "memory" && <BoardMemoryView memory={board.memory} bots={bots} now={now} />}
-      {tab === "skills" && <BoardSkillsView />}
+      {tab === "skills" && (
+        <DesignSkills skills={empty ? [] : DESIGN_SKILLS.list} bots={bots} now={now} />
+      )}
       {tab === "connections" && (
         <BoardConnectionsView connections={DESIGN_CONNECTIONS} bots={bots} chats={chats} />
       )}

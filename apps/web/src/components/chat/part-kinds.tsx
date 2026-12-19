@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { DeliverableCard, placeDeliverables } from "./deliverable-card.tsx";
 import { Bubble, EventLine } from "./parts.tsx";
-import { SecretCard, SecretFilledLine } from "./secret-card.tsx";
+import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
@@ -18,14 +18,15 @@ import { zh } from "#lib/text/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
 /**
- * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，按 id 查成员和 Bot 的名称（`dir`），
- * 以及这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，见 `placeDeliverables`）。
+ * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，按 id 查成员和 Bot 的名称、连接还在不在（`dir`），
+ * 这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，见 `placeDeliverables`），以及凭证卡片保存时调用的 `onFillSecret`。
  */
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
-  dir: Pick<ConversationDirectory, "bots" | "members">;
+  dir: Pick<ConversationDirectory, "bots" | "members" | "connections">;
   parts: readonly Part[];
+  onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 };
 
 type PartView<K extends Part["kind"]> = (
@@ -80,18 +81,28 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       );
     const event = routineEventText(part);
     if (event) return <EventLine key={part.id}>{event}</EventLine>;
-    if (skillEventText(part)) return <SkillEventLine key={part.id} part={part} />;
+    const skillOwner = part.skill?.owner;
+    if (skillEventText(part))
+      return (
+        <SkillEventLine
+          key={part.id}
+          part={part}
+          ownerName={skillOwner?.kind === "bot" ? dir.bots.get(skillOwner.botId)?.name : undefined}
+        />
+      );
     return <WorkLog key={part.id} steps={[part]} />;
   },
   deliverable: (part, key, { parts }) =>
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (
       <DeliverableCard key={key} part={part} />
     ),
-  secret: (part, key, { dir }) => (
+  secret: (part, key, { dir, onFillSecret }) => (
     <SecretCard
       key={key}
       part={part}
       filledBy={part.filledBy ? dir.members.get(part.filledBy)?.name : undefined}
+      connectionExists={dir.connections?.has(part.connectionId)}
+      onFill={onFillSecret}
     />
   ),
   "secret-filled": (part, key, { dir }) => (

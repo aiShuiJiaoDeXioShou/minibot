@@ -2,30 +2,19 @@
  * Bot 设置里「自己的技能」一节（D4）：列出这个 Bot 自己的技能（名称和说明），点一行进看板里的详情，标题旁链接到看板的「技能」。
  * 只读，没有新建、导入、删除。
  *
- * 这一节自己从 `lib/skills/queries.ts` 取数据：它嵌在「设置」标签（D1 的 `settings.tsx`）里，那边只传 `bot`。
- * 界面部分是只收数据的 `BotSkillsList`。
+ * 这一节嵌在「设置」标签（D1 的 `settings.tsx`）里，只接收数据：技能列表由 Bot 页（`pages/bot.tsx`）取好、只留这个 Bot 自己的再交进来。
  */
-import type { Bot, Skill } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
+import type { Skill } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
-import { errorText } from "#lib/api.ts";
 import { usePaths } from "#lib/paths.ts";
-import { skillQueries } from "#lib/skills/queries.ts";
 
-/**
- * 「自己的技能」一节的界面。
- * @param props.skills 这个 Bot 自己的技能；还没取到时不传
- * @param props.error 没取到时的原因
- */
-function BotSkillsList({
-  skills,
-  error,
-}: {
-  skills?: readonly Skill[] | undefined;
-  error?: string | undefined;
-}) {
+/** 「自己的技能」一节要显示的：这个 Bot 自己的技能，还没取到时没有 `list`；没取到时 `error` 是原因。 */
+export type OwnSkills = { list?: readonly Skill[] | undefined; error?: string | undefined };
+
+/** 「自己的技能」一节。 */
+export function BotSkillsSection({ list, error }: OwnSkills) {
   const paths = usePaths();
   return (
     <Card>
@@ -41,15 +30,15 @@ function BotSkillsList({
       <CardDescription>要改，到「对话」里告诉它。</CardDescription>
       {error ? (
         <p className="text-body-sm text-destructive">没取到：{error}</p>
-      ) : !skills ? (
+      ) : !list ? (
         <p className="text-body-sm text-muted-foreground">正在读取</p>
-      ) : skills.length === 0 ? (
+      ) : list.length === 0 ? (
         <p className="text-body-sm text-muted-foreground">
           它还没有自己的技能。在对话里给它一个地址，或者让它把刚才的做法存成技能。
         </p>
       ) : (
         <ul className="-mx-2 flex flex-col">
-          {skills.map((skill) => (
+          {list.map((skill) => (
             <li key={skill.id}>
               <Link
                 to={paths.skill(skill.id)}
@@ -66,19 +55,5 @@ function BotSkillsList({
         </ul>
       )}
     </Card>
-  );
-}
-
-/**
- * 「自己的技能」一节：取全部技能，只留这个 Bot 自己的。
- * @param props.bot 这个 Bot
- */
-export function BotSkillsSection({ bot }: { bot: Bot }) {
-  const skills = useQuery(skillQueries.list());
-  return (
-    <BotSkillsList
-      skills={skills.data?.filter((s) => s.owner.kind === "bot" && s.owner.botId === bot.id)}
-      error={skills.isError && !skills.data ? errorText(skills.error) : undefined}
-    />
   );
 }

@@ -2,29 +2,15 @@
  * 打开着的对话什么时候算读过（D3，PRD C-13）：未读、消息区滚动在底部、标签页可见时，把它读到最后一条消息。
  * 不在底部时来了新消息不算读过，滚到底才算；标签页不可见时不算，回到前台并且在底部时再算。
  *
- * 「是否在底部」由 `ChatPane` 报上来（`reportAtBottom`）。同一时刻只有一个对话的消息区，所以用一个模块级的值，
- * 不用一层层传 props；新打开的消息区一开始在底部。判断本身是 `reads.ts` 的 `shouldMarkRead`。
+ * 「是否在底部」由 `ChatPane` 报到 `at-bottom.ts`，判断本身是 `reads.ts` 的 `shouldMarkRead`。
+ * 这里会读写请求缓存、发请求，只给页面用。
  */
 import type { Message } from "@minibot/protocol/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useAtBottom } from "./at-bottom.ts";
 import { chatQueries, useMarkRead } from "./queries.ts";
 import { clearUnread, readMark, shouldMarkRead } from "./reads.ts";
-
-let atBottom = true;
-const bottomListeners = new Set<() => void>();
-
-/** 消息区报告自己是不是滚动在底部。值没变时什么都不做。 */
-export function reportAtBottom(value: boolean): void {
-  if (value === atBottom) return;
-  atBottom = value;
-  for (const listener of bottomListeners) listener();
-}
-
-function subscribeBottom(listener: () => void) {
-  bottomListeners.add(listener);
-  return () => bottomListeners.delete(listener);
-}
 
 function subscribeVisibility(listener: () => void) {
   document.addEventListener("visibilitychange", listener);
@@ -43,7 +29,7 @@ function useVisible(): boolean {
 export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]): void {
   const client = useQueryClient();
   const chats = useQuery(chatQueries.list());
-  const bottom = useSyncExternalStore(subscribeBottom, () => atBottom);
+  const bottom = useAtBottom();
   const visible = useVisible();
   const markRead = useMarkRead();
   const { mutate } = markRead;

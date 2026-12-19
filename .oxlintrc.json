@@ -53,6 +53,8 @@
         "minibot/no-raw-svg": "off"
       }
     },
+    // 网页的依赖方向（docs/architecture.md 第 5、7 节）。overrides 里的 no-restricted-imports 会整个替换前面同名的配置，
+    // 所以后面三组都把「跨包用包名」和「不写 ../」再写一遍；同一个文件匹配几组时，以写在最后的那一组为准。
     {
       "files": ["apps/web/src/**"],
       "rules": {
@@ -67,6 +69,97 @@
               {
                 "group": ["..", "../**"],
                 "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #lib/api.ts，不写 ../。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/pages/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #lib/api.ts，不写 ../。"
+              },
+              {
+                "group": ["#design/**"],
+                "message": "正式代码不引用设计稿（design/）：设计稿单独打包，只在 /design 下加载。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/lib/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #lib/api.ts，不写 ../。"
+              },
+              {
+                "group": ["#design/**"],
+                "message": "正式代码不引用设计稿（design/）：设计稿单独打包，只在 /design 下加载。"
+              },
+              {
+                "group": ["#components/**", "#views/**", "#pages/**"],
+                "message": "lib/ 不引用 components/、views/、pages/：依赖只能从界面指向 lib。界面和 lib 都要用的类型放在 lib 里。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/views/**", "apps/web/src/components/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #lib/api.ts，不写 ../。"
+              },
+              {
+                "group": ["#design/**"],
+                "message": "正式代码不引用设计稿（design/）：设计稿单独打包，只在 /design 下加载。"
+              },
+              {
+                // 发请求、读写请求缓存、连 /ws 的代码。几个 hook 按文件列出：领域目录里别的文件都是纯函数，可以引用。
+                "group": [
+                  "@tanstack/react-query",
+                  "#lib/api.ts",
+                  "#lib/query-client.ts",
+                  "#lib/**/queries.ts",
+                  "#lib/live/**",
+                  "#lib/chats/use-read-tracking.ts",
+                  "#lib/notify/use-notifications.ts",
+                  "#lib/settings/use-model-login.ts",
+                  "#pages/**"
+                ],
+                "message": "views/、components/ 不取数据：数据和回调由 pages/ 取好，经 props 传进来（很多处都要的经 Provider，见 pages/shell.tsx），设计稿传假的。"
               }
             ]
           }

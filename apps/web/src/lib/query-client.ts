@@ -3,7 +3,7 @@
  */
 import type { SessionState } from "@minibot/protocol/api";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
-import { ApiFailure, isUnauthorized } from "./api.ts";
+import { ApiFailure, isUnauthorized } from "./errors.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 
 /**

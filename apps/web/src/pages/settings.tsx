@@ -5,7 +5,7 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { paths } from "#lib/paths.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import {

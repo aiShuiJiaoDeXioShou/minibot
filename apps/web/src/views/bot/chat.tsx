@@ -5,6 +5,7 @@
  */
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer } from "#components/chat/composer.tsx";
+import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
   Conversation,
   type ConversationDirectory,
@@ -14,6 +15,7 @@ import { EmptyState } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
 import { Link } from "react-router";
+import type { Uploader } from "#lib/chats/attachments.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { zh } from "#lib/text/spacing.ts";
@@ -26,6 +28,8 @@ const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", 
  * @param props.older 还有更早的消息时怎么取；不给时不分页
  * @param props.onSend 发一条消息。返回 Promise 时等它的结果，失败的原因显示在输入框上面，写的内容不清空
  * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
+ * @param props.onFillSecret 保存凭证卡片里填的值；要是稳定的函数（见 `Conversation`）
+ * @param props.upload 上传一个附件，见 `Composer`
  */
 export function BotChatView({
   bot,
@@ -37,6 +41,8 @@ export function BotChatView({
   now,
   onSend,
   onStop,
+  onFillSecret,
+  upload,
 }: {
   bot: Bot;
   machine?: Machine | undefined;
@@ -47,6 +53,8 @@ export function BotChatView({
   now: number;
   onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
   onStop: (runId: string) => Promise<unknown> | void;
+  onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
+  upload: Uploader;
 }) {
   const send = useAction(onSend);
   const paths = usePaths();
@@ -67,6 +75,7 @@ export function BotChatView({
         pending={send.pending}
         error={send.error}
         onSend={send.run}
+        upload={upload}
       />
     </div>
   );
@@ -106,7 +115,14 @@ export function BotChatView({
           )}
         </EmptyState>
       ) : (
-        <Conversation messages={messages} variant="bot" dir={dir} now={now} onStop={onStop} />
+        <Conversation
+          messages={messages}
+          variant="bot"
+          dir={dir}
+          now={now}
+          onStop={onStop}
+          onFillSecret={onFillSecret}
+        />
       )}
     </ChatPane>
   );

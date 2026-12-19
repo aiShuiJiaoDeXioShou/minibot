@@ -3,15 +3,21 @@
  * 成员是灰色圆形加名字的第一个字。形状不同，所以不靠颜色也分得出是人还是 Bot。
  *
  * Bot 的形状和颜色是新建时选的（`Bot.avatar`）；之前建的没有，由 id 算出来，改名后头像不变。
- * 只给了 id 时，到 Bot 列表的缓存里找它选的头像，所以调用的地方不用都传 `avatar`。动作的关键帧在 index.css（`.bot-avatar`），这里只设 `data-mood`。
+ * 只给了 id 时，按 id 到外层 `BotLooksProvider` 给的表里找它选的头像，所以调用的地方不用都传 `avatar`；
+ * 这张表由页面从 Bot 列表里取好放进来（登录后的外框、设计稿的外框），这里不取数据。动作的关键帧在 index.css（`.bot-avatar`），这里只设 `data-mood`。
  * 两种跟鼠标有关的动作：鼠标悬停在头像或它所在的链接、按钮上时跳两下（纯 CSS）；28px 以上的头像眼睛朝鼠标看，
  * 由这里一个全局的 `pointermove` 监听算出方向，写成 `<svg>` 上的 `--gaze-x`、`--gaze-y`，哪些神态跟着看由 CSS 决定。
  * 这是插画不是图标，不走 `<Icon>`；.oxlintrc.json 对这个文件关掉了 no-raw-svg。
  */
 import type { BotAvatarLook } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
-import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
-import { botQueries } from "#lib/bots/queries.ts";
+import {
+  createContext,
+  type CSSProperties,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { cn } from "#lib/utils.ts";
 
 /** 身体的形状。 */
@@ -58,14 +64,18 @@ export function botLook(id: string): BotAvatarLook {
   };
 }
 
-// 只订阅缓存，不发请求：缓存里没有（登录前、设计稿）就按 id 算。
+const BotLooks = createContext<ReadonlyMap<string, BotAvatarLook>>(new Map());
+
+/**
+ * 设定它下面的 Bot 头像按 id 查到的样子：Bot 的 id → 它新建时选的头像，没选过的不用放。
+ * 值要在有 Bot 换了头像时才换成新的 Map，否则每次换都会让全部头像重画一遍。
+ */
+export const BotLooksProvider = BotLooks.Provider;
+
+// 表里没有（登录前、没选过头像的 Bot）就按 id 算。
 function useLook(id: string, avatar: BotAvatarLook | undefined): BotAvatarLook {
-  const cached = useQuery({
-    ...botQueries.list(),
-    enabled: false,
-    select: (bots) => bots.find((b) => b.id === id)?.avatar,
-  }).data;
-  return avatar ?? cached ?? botLook(id);
+  const looks = useContext(BotLooks);
+  return avatar ?? looks.get(id) ?? botLook(id);
 }
 
 /** 这个 Bot 的头像色作为文字颜色的类名。只给「执行中」的三个圆点用（DESIGN.md 的 Colors 一节）。 */

@@ -1,28 +1,44 @@
 /**
  * 文件的预览（DESIGN.md「预览弹窗」）：成果和附件（D2、D7）共用，只认 `FileRef`。
  * 点开占满整个窗口（盖住 Bot 聊天框），顶部保留文件名、大小、下载和关闭，内容区按类型显示：
- * 文字和 Markdown 从 server 取内容（`lib/files/queries.ts` 的 `fileQueries.text`，只在打开时取），图片直接用预览地址；
+ * 文字和 Markdown 要先取到文件的内容（只在打开时取），图片直接用预览地址；
  * HTML 同样按纯文本取回，放进禁用脚本、不同源的沙箱 iframe 里渲染，不把文件内容当页面插进本站。
  * 这里不会收到 `pdf`（调用方直接用浏览器默认方式打开）和不能预览的文件（调用方直接下载）。
+ *
+ * 取内容的不在这里：预览可能开在对话、成果列表等很深的地方，所以由外层用 `FileTextProvider` 放进来一个函数，
+ * 它给出取内容的元素，取到后交给 `FileTextView` 显示。正式页面放的那个向 server 取（`pages/shell.tsx`），设计稿放的那个给假内容。
  */
 import type { FileRef } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
+import { createContext, type ReactNode, useContext } from "react";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Loading } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#components/ui/dialog.tsx";
-import { errorText } from "#lib/api.ts";
 import { fileUrl, formatFileSize } from "#lib/files/files.ts";
-import { fileQueries } from "#lib/files/queries.ts";
 
-function TextContent({ file }: { file: FileRef }) {
-  const text = useQuery(fileQueries.text(file.id));
-  if (text.data === undefined)
-    return text.isError ? (
+/**
+ * 按文字预览时的内容区：还没取到时是加载中，没取到时是原因和「重试」，取到了按 `file.preview` 显示。
+ * @param props.text 文件的内容；还没取到时不传
+ * @param props.error 没取到的原因；还在取时不传
+ * @param props.onRetry 点了「重试」
+ */
+export function FileTextView({
+  file,
+  text,
+  error,
+  onRetry,
+}: {
+  file: FileRef;
+  text?: string | undefined;
+  error?: string | undefined;
+  onRetry?: (() => void) | undefined;
+}) {
+  if (text === undefined)
+    return error !== undefined ? (
       <div className="flex flex-col items-center gap-3 py-10 text-body-sm text-muted-foreground">
-        <p role="alert">没有取到内容：{errorText(text.error)}</p>
-        <Button variant="outline" size="sm" onClick={() => void text.refetch()}>
+        <p role="alert">没有取到内容：{error}</p>
+        <Button variant="outline" size="sm" onClick={onRetry}>
           重试
         </Button>
       </div>
@@ -32,17 +48,17 @@ function TextContent({ file }: { file: FileRef }) {
   if (file.preview === "markdown")
     return (
       <div className="mx-auto w-full max-w-content px-4 py-6 md:px-6">
-        <Markdown text={text.data} />
+        <Markdown text={text} />
       </div>
     );
   if (file.preview === "html")
-    return text.data ? (
+    return text ? (
       // 空 sandbox：禁用脚本，也不给同源权限，文件里的代码碰不到本站的页面和登录态。
       <iframe
         title={file.name}
         sandbox=""
         referrerPolicy="no-referrer"
-        srcDoc={text.data}
+        srcDoc={text}
         className="size-full border-0 bg-white"
       />
     ) : (
@@ -51,11 +67,22 @@ function TextContent({ file }: { file: FileRef }) {
   return (
     <div className="mx-auto w-full max-w-content px-4 py-6 md:px-6">
       <pre className="rounded-lg bg-muted px-3.5 py-2.5 font-mono text-mono-sm break-words whitespace-pre-wrap">
-        {text.data || "（空文件）"}
+        {text || "（空文件）"}
       </pre>
     </div>
   );
 }
+
+/**
+ * 预览里怎么显示文字内容：收到要预览的文件，返回一个元素，这个元素自己取内容，再交给 `FileTextView`。只在预览打开时调用。
+ */
+type FileTextSource = (file: FileRef) => ReactNode;
+
+// 外层没有放取内容的方法时，内容区一直是加载中。
+const FileText = createContext<FileTextSource>((file) => <FileTextView file={file} />);
+
+/** 设定它下面打开的预览怎么取文字内容。 */
+export const FileTextProvider = FileText.Provider;
 
 /**
  * 预览。`file.preview` 为 `pdf` 或没有值时不该打开它（调用方直接打开或下载）。
@@ -71,6 +98,7 @@ export function FilePreviewDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const html = file.preview === "html";
+  const renderText = useContext(FileText);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -112,7 +140,7 @@ export function FilePreviewDialog({
                 />
               </div>
             ) : (
-              <TextContent file={file} />
+              renderText(file)
             )}
           </div>
         )}

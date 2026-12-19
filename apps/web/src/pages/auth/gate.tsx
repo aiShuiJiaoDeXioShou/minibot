@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 import { PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { accountQueries, useLogin } from "#lib/account/queries.ts";
 import { AppShell } from "#pages/shell.tsx";

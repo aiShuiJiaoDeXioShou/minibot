@@ -1,6 +1,7 @@
 /**
  * 设计稿里成果（D2）的假数据：几份不同时间、不同类型的成果（含一份已删除群聊里的），和一段带文件卡片的假对话。
- * 文件的内容取不到（设计稿没有 server），预览弹窗会显示「没有取到内容」，图片显示成破图，用来看样子足够了。
+ * 报告和脚本按文字预览时显示 `designFileText` 给的假内容；别的文件取不到内容（设计稿没有 server），
+ * 预览弹窗显示「没有取到内容」，图片显示成破图，用来看样子足够了。
  */
 import type { Deliverable, FileRef, Message } from "@minibot/protocol/api";
 
@@ -20,6 +21,33 @@ const DUMP = file(
 );
 const ARCHIVE = file("f-tar", "nginx-logs.tar.gz", 13_800_000, "application/gzip");
 const SCRIPT = file("f-script", "cleanup.sh", 1_204, "text/plain", "text");
+
+const TEXTS: Record<string, string> = {
+  [REPORT.id]: `# 磁盘和内存检查报告
+
+## 结论
+
+- \`/var/log\` 占了 41 GB，主要是没有轮转的 \`nginx/access.log\`。
+- 内存正常：近 24 小时峰值 71%，没有被 OOM 杀掉的进程。
+
+## 建议
+
+1. 给 nginx 的日志配上 logrotate，保留 14 天。
+2. 清理 \`/tmp\` 里一个月没动过的文件，见 \`cleanup.sh\`。
+`,
+  [SCRIPT.id]: `#!/bin/sh
+# 清理 /tmp 里 30 天没动过的文件
+find /tmp -type f -mtime +30 -print -delete
+`,
+};
+
+/**
+ * 预览一个文件时的假内容。
+ * @returns 只有报告和脚本有；别的文件返回 `undefined`，预览里显示成没取到
+ */
+export function designFileText(fileId: string): string | undefined {
+  return TEXTS[fileId];
+}
 
 /**
  * 全团队的假成果，最新的在前。

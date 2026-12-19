@@ -1,10 +1,9 @@
 /**
  * 凭证卡片（D5）和填完之后的那一行。卡片写明是哪条连接要什么凭证、去哪里拿，一个密码输入框和「保存」；
- * 保存走 `PUT /api/connections/:id/secrets/:name`，值不进对话。填完后卡片变成「已填写」，对话里多一行「张三填写了 …」。
+ * 保存由调用方交给 server（`PUT /api/connections/:id/secrets/:name`），值不进对话。填完后卡片变成「已填写」，对话里多一行「张三填写了 …」。
  * 卡片的状态由 server 改（`part` 事件），这里只管输入和保存中、保存失败两个本地状态。
  * 从看板「到对话里填写」跳过来时地址带着 `#secret-<连接 id>`，还在等的卡片滚到自己并聚焦输入框。
  */
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { Bubble } from "./parts.tsx";
@@ -14,7 +13,6 @@ import { Button } from "#components/ui/button.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { secretAnchor, secretFilledText } from "#lib/connections/connections.ts";
 import { formatTime } from "#lib/text/format.ts";
-import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { useAction } from "#lib/use-action.ts";
 import type { Part } from "@minibot/protocol/api";
 
@@ -41,12 +39,20 @@ const frame = "flex w-full max-w-[440px] flex-col gap-3 rounded-xl border bg-car
 const line =
   "flex w-full max-w-[440px] flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3";
 
-function WaitingCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
+/** 成员填的一条凭证：哪条连接的哪个凭证，填的值。 */
+export type SecretFill = { connectionId: string; name: string; value: string };
+
+function WaitingCard({
+  part,
+  onFill,
+}: {
+  part: Extract<Part, { kind: "secret" }>;
+  onFill: (secret: SecretFill) => Promise<unknown> | void;
+}) {
   const [value, setValue] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const fill = useFillSecret();
   const save = useAction(async () => {
-    await fill.mutateAsync({ connectionId: part.connectionId, name: part.name, value });
+    await onFill({ connectionId: part.connectionId, name: part.name, value });
     setValue("");
   });
   const { hash } = useLocation();
@@ -99,9 +105,13 @@ function WaitingCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
 }
 
 // 不再需要的卡片：连接还在说明只是不再引用这条凭证，否则是连接被删了。
-function VoidCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
-  const connections = useQuery(connectionQueries.list());
-  const exists = connections.data?.some((c) => c.id === part.connectionId);
+function VoidCard({
+  part,
+  exists,
+}: {
+  part: Extract<Part, { kind: "secret" }>;
+  exists: boolean | undefined;
+}) {
   return (
     <div className={line}>
       <Icon name="key" className="shrink-0 text-muted-foreground" />
@@ -117,16 +127,22 @@ function VoidCard({ part }: { part: Extract<Part, { kind: "secret" }> }) {
  * 一张凭证卡片：待填、已填写、不再需要三种样子。
  * @param props.part 回复里的那一段
  * @param props.filledBy 填的成员的名称，查不到时不写
+ * @param props.connectionExists 这条连接还在不在，不再需要的卡片据此说明原因；还不知道时不给，按已删除写
+ * @param props.onFill 保存填的值。返回 Promise 时等它的结果：成功后清空输入框，被拒绝时在卡片里显示原因
  */
 export function SecretCard({
   part,
   filledBy,
+  connectionExists,
+  onFill,
 }: {
   part: Extract<Part, { kind: "secret" }>;
   filledBy?: string | undefined;
+  connectionExists?: boolean | undefined;
+  onFill: (secret: SecretFill) => Promise<unknown> | void;
 }) {
-  if (part.state === "waiting") return <WaitingCard part={part} />;
-  if (part.state === "void") return <VoidCard part={part} />;
+  if (part.state === "waiting") return <WaitingCard part={part} onFill={onFill} />;
+  if (part.state === "void") return <VoidCard part={part} exists={connectionExists} />;
   const when = part.filledAt ? formatTime(part.filledAt) : undefined;
   return (
     <div className={line}>

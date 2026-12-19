@@ -1,5 +1,6 @@
 /**
- * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字、发送和停止。
+ * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字，
+ * 以及交给 view 的操作：发送、停止、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -7,18 +8,21 @@ import { useCallback, useMemo } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
-import { errorText } from "./api.ts";
-import { flattenMessages } from "#lib/chats/messages.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { flattenMessages } from "#lib/chats/messages.ts";
 import { chatQueries, useSendMessage, useStopRun } from "#lib/chats/queries.ts";
-import { machineQueries } from "#lib/machines/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
+import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
+import { errorText } from "#lib/errors.ts";
+import { uploadFile } from "#lib/files/queries.ts";
+import { machineQueries } from "#lib/machines/queries.ts";
 
 /**
  * 一个对话要显示的全部东西。
  * @returns `messages` 是已经取到的消息，从早到晚；`loading`、`error` 是第一页和成员列表的状态，两样都有了才能排对话
- *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onStop` 是稳定的函数，失败时抛 `ApiFailure`
+ *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onStop`、`onFillSecret` 是稳定的函数，失败时抛 `ApiFailure`；
+ *   `upload` 交给输入框上传附件
  */
 export function useConversation(chatId: string) {
   const query = useInfiniteQuery(chatQueries.messages(chatId));
@@ -28,12 +32,21 @@ export function useConversation(chatId: string) {
   const session = useQuery(accountQueries.session());
   const send = useSendMessage(chatId);
   const stop = useStopRun();
+  const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
   const onSend = useCallback(
     (text: string, attachments: string[]) =>
       sendBody({ text, ...(attachments.length > 0 && { attachments }) }),
     [sendBody],
   );
+
+  const messages = useMemo(() => flattenMessages(query.data), [query.data]);
+  // 不再需要的凭证卡片要说明连接还在不在：对话里有这种卡片时才取连接列表。
+  const hasVoidSecret = useMemo(
+    () => messages.some((m) => m.parts.some((p) => p.kind === "secret" && p.state === "void")),
+    [messages],
+  );
+  const connections = useQuery({ ...connectionQueries.list(), enabled: hasVoidSecret });
 
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
   const dir = useMemo<ConversationDirectory>(() => {
@@ -46,8 +59,9 @@ export function useConversation(chatId: string) {
       offline: new Set(
         bots.data?.filter((b) => b.machineId && !online.has(b.machineId)).map((b) => b.id),
       ),
+      connections: connections.data && new Set(connections.data.map((c) => c.id)),
     };
-  }, [meId, bots.data, members.data, machines.data]);
+  }, [meId, bots.data, members.data, machines.data, connections.data]);
 
   const candidates = useMemo<MentionCandidate[]>(
     () =>
@@ -65,7 +79,6 @@ export function useConversation(chatId: string) {
     [bots.data, machines.data],
   );
 
-  const messages = useMemo(() => flattenMessages(query.data), [query.data]);
   useMarkReadWhenSeen(chatId, messages);
   const older: OlderMessages = {
     hasMore: query.hasNextPage,
@@ -87,5 +100,7 @@ export function useConversation(chatId: string) {
     candidates,
     onSend,
     onStop: stop.mutateAsync,
+    onFillSecret: fill.mutateAsync,
+    upload: uploadFile,
   };
 }

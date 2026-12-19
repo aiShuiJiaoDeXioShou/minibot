@@ -8,11 +8,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
-import { errorText } from "#lib/api.ts";
+import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries, useDeleteChat } from "#lib/chats/queries.ts";
-import { useConversation } from "#lib/use-conversation.ts";
+import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
 import { GroupChatHeader, GroupChatView } from "#views/chat/group-chat.tsx";
@@ -66,6 +66,8 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       candidates={c.candidates}
       onSend={c.onSend}
       onStop={c.onStop}
+      onFillSecret={c.onFillSecret}
+      upload={c.upload}
       menu={menu}
     />
   );
