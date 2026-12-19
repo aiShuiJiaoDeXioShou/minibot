@@ -296,8 +296,11 @@
         ]
       }
     },
+    // server 的依赖方向（docs/architecture.md 第 3、7 节），管 apps/server/src 下的全部文件。
+    // 第一段是正式代码的默认限制，后面几段按文件放开它能用的那一项、其余照抄；同一个文件匹配几段时以最后一段为准。
+    // testing/ 和测试文件写在最后：它们要直接查表、建假模型、起 HTTP 服务来断言，只守跨包用包名和不写 ../。
     {
-      "files": ["apps/server/src/features/**"],
+      "files": ["apps/server/src/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -327,7 +330,41 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/server/src/app.ts", "apps/server/src/main.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/src/**"],
+                "message": "跨包引用请用包名（@minibot/…），并在本包的 package.json 里声明依赖。"
+              },
+              {
+                "group": ["..", "../**"],
+                "message": "跨目录用 # 别名（定义在本包 package.json 的 imports 里），如 #core/db/client.ts，不写 ../。"
+              },
+              {
+                "group": ["drizzle-orm", "drizzle-orm/**"],
+                "allowTypeImports": true,
+                "message": "drizzle-orm 只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "regex": "^#core/db/schema/",
+                "allowTypeImports": true,
+                "message": "表定义只能在 *.repository.ts 和 core/db/ 里 import（只引类型的可以）：查库写进本功能的 repository。"
+              },
+              {
+                "group": ["@earendil-works/**"],
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               }
             ]
           }
@@ -355,7 +392,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               }
             ]
           }
@@ -389,7 +426,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               },
               {
                 "regex": "\\.repository(\\.ts)?$",
@@ -431,7 +468,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               },
               {
                 "regex": "\\.repository(\\.ts)?$",
@@ -477,7 +514,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               }
             ]
           }
@@ -509,7 +546,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               }
             ]
           }
@@ -547,7 +584,7 @@
               },
               {
                 "group": ["@earendil-works/**"],
-                "message": "pi 的包只能在 core/llm/ 里 import。"
+                "message": "pi 的包只能在 core/llm/ 里 import：server 和 pi 打交道的代码只放在那里。"
               }
             ]
           }
@@ -593,7 +630,7 @@
       }
     },
     {
-      "files": ["apps/server/src/core/**/*.test.ts", "apps/server/src/features/**/*.test.ts"],
+      "files": ["apps/server/src/testing/**", "apps/server/src/**/*.test.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",

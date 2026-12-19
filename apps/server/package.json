@@ -6,7 +6,8 @@
   "imports": {
     "#core/*": "./src/core/*",
     "#features/*": "./src/features/*",
-    "#testing/*": "./src/testing/*"
+    "#testing/*": "./src/testing/*",
+    "#app.ts": "./src/app.ts"
   },
   "exports": {
     ".": "./src/main.ts",

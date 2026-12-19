@@ -6,12 +6,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type App, assemble } from "#app.ts";
 import type { Db } from "#core/db/client.ts";
 import type { Models } from "#core/llm/llm.ts";
+import type { Clock } from "#features/routines/scheduler.service.ts";
 import { createJoinKeyService, type JoinKeyService } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
-import { type App, assemble } from "../app.ts";
-import type { Clock } from "#features/routines/scheduler.service.ts";
 import { testModels } from "./models.ts";
 import { shareCredentials, TEST_HOST_KEY, TEST_JOIN_KEY } from "./runner.ts";
 

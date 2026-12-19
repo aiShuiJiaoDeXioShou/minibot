@@ -1,7 +1,8 @@
 /**
- * server 端与 pi 的全部接触面：用 pi 的 `ModelRuntime` 读取 `<数据目录>/pi` 里的凭证和模型目录。分五段：
+ * server 端与 pi 的全部接触面：用 pi 的 `ModelRuntime` 读取 `<数据目录>/pi` 里的凭证和模型目录。分六段：
  * 凭证目录和运行时；provider 列表和模型校验；网页登录（把 pi 登录过程中的提问和通知转成 `LoginStep`）和退出；
- * 主机 runner 不该继承的环境变量；runner 的 `streamProxy` 所请求的 `POST /api/stream`。
+ * 终端命令 `minibot auth`（转给 pi 自己的 `auth` 命令）；主机 runner 不该继承的环境变量；
+ * runner 的 `streamProxy` 所请求的 `POST /api/stream`。
  *
  * - 「已接入」以 pi 的判断为准，三种来源都算：存下的凭证（网页或 `minibot auth` 登录）、环境变量、`models.json`。
  *   已存的凭证优先于环境变量：两样都有时，退出只删掉存的那份，之后 pi 改用环境变量，provider 仍然是已接入。
@@ -26,6 +27,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import {
   CredentialSynchronizationError,
+  main as piMain,
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -521,6 +523,22 @@ export function settleCredentials(models: Models, limitMs = 3000): Promise<void>
     models.settleCredentialWrites().catch(() => {}),
     new Promise<void>((done) => setTimeout(done, limitMs).unref()),
   ]);
+}
+
+// ---- 终端命令 minibot auth ----
+
+/**
+ * 执行 pi 自己的 `auth` 命令，是 `minibot auth` 实际做事的一步。调用的是 pi-coding-agent 导出的 `main`，也就是 `pi` 命令本身，
+ * 不起子进程；登录过程中的提示是 pi 输出的英文原文，直接打印到终端，失败时由 pi 设置 `process.exitCode`。
+ * 副作用：把环境变量 `PI_CODING_AGENT_DIR` 设成 `piDir`，凭证写进 server 读的那个目录，不碰这台机器上 pi 自己的 `~/.pi`。
+ * pi 的 `--agent-dir` 会把凭证目录改到别处，调用方要先拒绝它。
+ * @param args `auth` 后面的参数，原样交给 pi
+ */
+export async function runPiAuth(args: string[]): Promise<void> {
+  // pi 每次用到凭证目录时才读这个环境变量，不在加载时记下，所以加载 pi 之后再设也有效。
+  process.env.PI_CODING_AGENT_DIR = piDir;
+  // 第一个参数固定是 auth：pi 的 main 只有在这时才不会进入它自己的对话界面。
+  await piMain(["auth", ...args]);
 }
 
 // ---- 主机 runner 不该继承的环境变量 ----
