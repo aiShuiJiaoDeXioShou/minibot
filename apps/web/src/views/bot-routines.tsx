@@ -215,9 +215,6 @@ export function BotRoutinesView({
             />
           ))
         )}
-        <p className="pt-2 text-center text-label-sm text-muted-foreground">
-          这里不能新建和修改。要改，到「对话」里告诉它。
-        </p>
       </div>
     </div>
   );

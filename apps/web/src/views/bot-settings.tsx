@@ -109,11 +109,11 @@ function MachineCard({
       ) : moved?.to === current && choice === current ? (
         <FieldHint>{moved.text}</FieldHint>
       ) : null}
-      <p className="text-label-sm text-muted-foreground">
-        {bot.running
-          ? "它正在执行任务，等它做完或者先停止，再换机器。"
-          : "换过去后，对话、记忆、例行任务、技能、连接、成果都跟着它；原来的工作日志留在原处，新机器上从新的上下文开始。"}
-      </p>
+      {bot.running && (
+        <p className="text-label-sm text-muted-foreground">
+          它正在执行任务，等它做完或者先停止，再换机器。
+        </p>
+      )}
     </Card>
   );
 }
