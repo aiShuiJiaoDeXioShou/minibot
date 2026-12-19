@@ -139,7 +139,8 @@ export function MarkdownBlock({
 /** 整篇显示，块与块之间空一行。 */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cn("space-y-3 text-body-md", className)}>
+    // 长路径、长链接这类没有空格的串在哪里都可以断开，不撑出气泡（`break-words` 在 flex 里不起作用）。
+    <div className={cn("space-y-3 text-body-md wrap-anywhere", className)}>
       {parseBlocks(text).map((block, i) => (
         <MarkdownBlock key={i} block={block} />
       ))}
