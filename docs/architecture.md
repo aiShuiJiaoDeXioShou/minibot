@@ -19,7 +19,7 @@
 |---|---|
 | TypeScript 严格选项、`#` 别名 | 已完成 |
 | `packages/protocol` 改用 zod | 已完成 |
-| web | 未开始 |
+| web | 已完成 |
 | runner | 未开始 |
 | server | 未开始 |
 | lint 规则 | 未开始 |
@@ -252,7 +252,11 @@ apps/runner/src/
 apps/web/src/
 ├── main.tsx  routes.tsx  index.css
 ├── pages/            路由组件：取数据、处理跳转，把数据和回调交给 views
+│   ├── auth/         登录前的几页：gate（按登录状态分流）、setup、invite、reset
+│   ├── shell.tsx     登录后的外框：/ws 连接、通知，以及组件里很多处要用的 Provider
+│   └── use-*.ts      几个页面共用的取数据（use-conversation.ts：对话页和群聊页）
 ├── views/            页面的界面：只接收数据和回调，正式页面和设计稿共用；子目录和 pages/ 对应
+│                     （auth/、bot/、chat/、settings/、board/）
 ├── components/
 │   ├── ui/           从 shadcn/ui 拷进来的组件
 │   ├── graphics/     图标、logo、Bot 头像：全站只有这里能写 <svg>
@@ -261,14 +265,21 @@ apps/web/src/
 │   └── *.tsx         不属于任何领域的通用零件
 ├── lib/              不含界面的代码，按领域分，目录名和 server 的 features 一致
 │   ├── <领域>/       queries.ts（查询键和 queryOptions 写在一起），以及这类资源的纯函数
+│   │                 （account、bots、chats、machines、files、skills、connections、routines、team-memory、settings；
+│   │                 另有 notify：浏览器通知，server 没有对应的功能）
 │   ├── live/         /ws：会重连的连接、事件怎么合进缓存的纯函数、接到 QueryClient 上
 │   ├── text/         和业务无关的文字处理：时间格式、中英文空格、markdown、时区
-│   └── *.ts          全站共用：api.ts（唯一发请求的地方）、query-client.ts、paths.ts、theme.ts 等
+│   └── *.ts          全站共用：api.ts（唯一发请求的地方）、errors.ts（请求失败的错误和给人看的原因）、
+│                     query-client.ts、paths.ts、theme.ts 等
 └── design/           设计稿：假数据和模拟的 Bot 执行
 ```
 
 - `pages/` 取数据，`views/` 只显示。设计稿给 views 喂假数据就能跑起来，所以 views 和 components 不能直接取数据。这一条是我们自己的业务要求：bulletproof-react 让功能组件自己取数据，这一点我们不照搬。
+- 很多处都要、又不便一层层传的数据，由页面经 Provider 放进来，组件只读 Provider：每个 Bot 选的头像（`BotLooksProvider`）、预览文件时怎么取文字内容（`FileTextProvider`）。登录后的外框（`pages/shell.tsx`）放真的，设计稿的外框放假的。
 - 每个领域的查询写成一个 query factory：只有查询键的条目用来分层和作废缓存，叶子条目用 `queryOptions` 生成（TanStack Query 官方文档、TkDodo 的「The Query Options API」）。查询键不再集中放在一个文件里。
+  - 写法：`lib/<领域>/queries.ts` 导出 `<领域>Queries`，如 `botQueries.list()`、`chatQueries.messages(chatId)`；只有键的条目叫 `all` 或 `allXxx`，如 `skillQueries.all()`、`chatQueries.allMessages()`。修改（`useXxx()`）写在同一个文件里。
+  - 键的值沿用拆分前的，没有按领域加前缀：`changed` 事件作废的范围因此不变。`changed` 的每种资源对应哪个键，写在 `lib/live/events.ts` 的一张表里。
+- 会发请求、读写缓存的 hook 也只给 `pages/` 用（`chats/use-read-tracking.ts`、`notify/use-notifications.ts`、`settings/use-model-login.ts`），lint 按文件名列出它们。
 - `/ws` 推来的事件由纯函数合进缓存，形式是 `(旧数据, 事件) => 新数据`，并写测试（t3code 的 `shellReducer`、outline 的 WebsocketProvider）。
 - 只给一个组件用的纯逻辑，放在这个组件旁边的 `<组件名>.logic.ts`，测试写在它旁边（t3code 的做法）。
 - 依赖方向：

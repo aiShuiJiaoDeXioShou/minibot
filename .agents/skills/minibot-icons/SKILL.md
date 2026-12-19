@@ -5,7 +5,7 @@ description: 给 minibot 的网页加图标、画新图标、改已有图标，�
 
 # minibot 图标
 
-图标是自己画的，不用第三方图标库。全部图形在 `apps/web/src/components/icon-glyphs.ts`，用 `<Icon name="…" />` 显示。取值以 `DESIGN.md` 的 Shapes 一节为准。
+图标是自己画的，不用第三方图标库。全部图形在 `apps/web/src/components/graphics/icon-glyphs.ts`，用 `<Icon name="…" />` 显示。取值以 `DESIGN.md` 的 Shapes 一节为准。
 
 ## 先复用
 
