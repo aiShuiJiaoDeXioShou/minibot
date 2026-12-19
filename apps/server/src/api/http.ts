@@ -18,7 +18,6 @@ import { HttpError } from "#core/http/errors.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import { type Models, modelProblem } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
-import type { HostBotService } from "#features/bots/host-bot.service.ts";
 import type { Connections } from "../connections.ts";
 import type { FileStore } from "../files.ts";
 import type { JoinKey } from "../join-key.ts";
@@ -50,8 +49,6 @@ export type ApiDeps = {
   joinKey: JoinKey;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）：机器和外部系统访问 server 用的地址。没设时是 `undefined`，按请求推断。 */
   serverUrl: string | undefined;
-  /** 主机 Bot（`features/bots/host-bot.service.ts`）：建好第一个账号之后检查要不要建。 */
-  hostBot: HostBotService;
 };
 
 /**

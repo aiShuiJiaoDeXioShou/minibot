@@ -10,7 +10,7 @@
  * - 下发任务时由各功能提供的字段（`job-context.ts`）由这里交给 `runs`，功能不 import 它。
  * - 迁进 `features/` 的功能的 service 在它们用到的旧模块之后建；旧模块的方法作为函数交给它们（如 `runs.exclusive`），
  *   所以 `features/` 里不 import 旧模块。
- * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话，出错统一由 `handleError` 转成响应。
+ * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   旧接口文件收整个 `ApiDeps`，迁进 `features/` 的功能的 routes 只收自己的 service。
  */
 import { Hono } from "hono";
@@ -24,9 +24,14 @@ import { createHub } from "#core/hub/hub.ts";
 import { type Models, streamHandler } from "#core/llm/llm.ts";
 import { createEvents } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
+import { type AccountService, createAccountService } from "#features/account/account.service.ts";
+import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createMembersRoutes } from "#features/account/members.routes.ts";
+import { createPasswordRoutes } from "#features/account/password.routes.ts";
+import { createSessionRoutes } from "#features/account/session.routes.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
-import { createHostBotService } from "#features/bots/host-bot.service.ts";
+import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
 import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
 import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
@@ -35,20 +40,15 @@ import { connectionsApi } from "./api/connections.ts";
 import { deliverablesApi } from "./api/deliverables.ts";
 import { filesApi } from "./api/files.ts";
 import type { ApiDeps } from "./api/http.ts";
-import { invitesApi } from "./api/invites.ts";
 import { machinesApi } from "./api/machines.ts";
-import { membersApi } from "./api/members.ts";
 import { memoryApi } from "./api/memory.ts";
 import { messagesApi } from "./api/messages.ts";
-import { passwordApi } from "./api/password.ts";
 import { providersApi } from "./api/providers.ts";
 import { readsApi } from "./api/reads.ts";
 import { hooksApi, routinesApi } from "./api/routines.ts";
-import { sessionApi } from "./api/session.ts";
 import { settingsApi } from "./api/settings.ts";
 import { skillsApi } from "./api/skills.ts";
 import { uploadsApi } from "./api/uploads.ts";
-import { findSession } from "./auth.ts";
 import { createConnections } from "./connections.ts";
 import { createFileStore } from "./files.ts";
 import { jobContext } from "./job-context.ts";
@@ -91,6 +91,10 @@ export type Services = {
   bots: BotsService;
   /** 看板概况（bots）。 */
   overview: OverviewService;
+  /** 首次初始化时建主机 Bot（bots）。 */
+  hostBot: HostBotService;
+  /** 登录会话、成员、邀请、密码（account）。 */
+  account: AccountService;
 };
 
 /**
@@ -174,6 +178,7 @@ export function assemble(config: AppConfig): App {
     pruneConnections: () => connections.prune(),
   });
   const overview = createOverviewService({ db, hub });
+  const account = createAccountService({ db, events, hostBot });
   const deps: ApiDeps & Services = {
     db,
     hub,
@@ -186,10 +191,11 @@ export function assemble(config: AppConfig): App {
     files,
     joinKey,
     serverUrl,
-    hostBot,
     messages,
     bots,
     overview,
+    hostBot,
+    account,
   };
 
   const http = new Hono();
@@ -204,7 +210,7 @@ export function assemble(config: AppConfig): App {
     teamMemory,
     skills,
     authenticate: async (cookie) => {
-      const session = await findSession(db, cookie);
+      const session = await account.findSession(cookie);
       return session && { sessionId: session.id, member: session.member };
     },
     http,
@@ -241,13 +247,13 @@ const PUBLIC: [method: string, path: RegExp][] = [
  * @param deps 接口用到的依赖：旧接口文件原样收它，迁进 `features/` 的只收自己的 service
  */
 export function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
-  const { db, routines, serverUrl } = deps;
+  const { account, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
   api.onError(handleError);
 
   api.use("/api/*", async (c, next) => {
-    const session = await findSession(db, c.req.header("cookie"));
+    const session = await account.findSession(c.req.header("cookie"));
     c.set("member", session?.member);
     c.set("sessionId", session?.id);
     if (session?.renewed) setSessionCookie(c, session.token);
@@ -259,10 +265,10 @@ export function createApi(deps: ApiDeps & Services): Hono<ApiEnv> {
   });
 
   const routes = [
-    sessionApi(deps),
-    invitesApi(deps),
-    membersApi(deps),
-    passwordApi(deps),
+    createSessionRoutes(account),
+    createInvitesRoutes(account),
+    createMembersRoutes(account),
+    createPasswordRoutes(account),
     machinesApi(deps),
     createBotsRoutes(deps.bots),
     chatsApi(deps),

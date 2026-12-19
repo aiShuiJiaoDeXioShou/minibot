@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { describe, mock, test } from "node:test";
-import { createUser } from "../auth.ts";
-import { runResetPassword } from "./reset-password.ts";
-import { resetStatus } from "../resets.ts";
+import { before, describe, mock, test } from "node:test";
+import type { AccountService } from "#features/account/account.service.ts";
+import { testDeps } from "#testing/app.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { runResetPassword } from "./reset-password.ts";
 
 // 跑一次命令，收下它打印的内容。
 async function run(args: string[], env: NodeJS.ProcessEnv) {
@@ -41,12 +41,20 @@ test("reset-password：没有 DATABASE_URL 时说明怎么设", async () => {
 
 describe("reset-password 命令", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
+  let account: AccountService;
+  before(async () => {
+    account = (await testDeps(t.db)).account;
+  });
 
   test("还没有任何账号、邮箱不存在时失败并说明", async () => {
     const empty = await run(["boss@example.com"], { DATABASE_URL: t.url });
     assert.equal(empty.code, 1);
     assert.match(empty.err, /现在还没有任何账号/);
-    await createUser(t.db, { name: "老板", email: "Boss@Example.com", password: "correct horse" });
+    await account.createMember({
+      name: "老板",
+      email: "Boss@Example.com",
+      password: "correct horse",
+    });
     const wrong = await run(["nobody@example.com"], { DATABASE_URL: t.url });
     assert.equal(wrong.code, 1);
     assert.match(wrong.err, /没有邮箱是 nobody@example.com 的成员/);
@@ -62,7 +70,7 @@ describe("reset-password 命令", { skip: skipWithoutDatabase }, () => {
     const token = /https:\/\/bot\.example\.com\/reset\/([\w-]{43})/.exec(configured.out)?.[1];
     assert.ok(token, configured.out);
     assert.doesNotMatch(configured.out, /没有设置 MINIBOT_URL/);
-    const status = await resetStatus(t.db, token);
+    const status = await account.resetStatus(token);
     assert.ok(status.valid && status.member.email === "boss@example.com");
 
     const local = await run(["boss@example.com"], { DATABASE_URL: t.url, PORT: "3995" });
@@ -70,6 +78,6 @@ describe("reset-password 命令", { skip: skipWithoutDatabase }, () => {
     assert.match(local.out, /http:\/\/localhost:3995\/reset\/[\w-]{43}/);
     assert.match(local.out, /没有设置 MINIBOT_URL/);
     // 新的一条让上一条作废。
-    assert.equal((await resetStatus(t.db, token)).valid, false);
+    assert.equal((await account.resetStatus(token)).valid, false);
   });
 });

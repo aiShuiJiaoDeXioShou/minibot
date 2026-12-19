@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Invite, InviteStatus, Member, SessionState } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { hashToken } from "../auth.ts";
+import { hashToken } from "./passwords.ts";
 import { invites, users } from "#core/db/schema/index.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";

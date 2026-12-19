@@ -12,7 +12,7 @@ import type {
   SessionState,
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { hashToken } from "../auth.ts";
+import { hashToken } from "./passwords.ts";
 import { sessions } from "#core/db/schema/index.ts";
 import { FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
