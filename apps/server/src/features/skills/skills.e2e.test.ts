@@ -20,10 +20,10 @@ import type { Bot, MessagePage, Part, Skill } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
-import { skipWithoutDatabase, useTestDatabase } from "./database.ts";
-import { TEST_HOST_KEY } from "./runner.ts";
-import { testClient } from "./client.ts";
-import { testDeps, type TestDeps } from "./app.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { TEST_HOST_KEY } from "#testing/runner.ts";
+import { testClient } from "#testing/client.ts";
+import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-skill-e2e-"));
 // 机器上准备好的技能文件夹，带一个可执行的脚本和一个应当被跳过的 .git。
@@ -108,7 +108,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     closeServer = () => server.close();
     const { port } = server.address() as AddressInfo;
 
-    const cli = fileURLToPath(new URL("../../../cli/src/cli.ts", import.meta.url));
+    const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
     const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
       env: { ...process.env, MINIBOT_HOME: home },
